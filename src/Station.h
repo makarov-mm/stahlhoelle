@@ -1,6 +1,7 @@
 #pragma once
 // Puzzle state of the station: gates, consoles, the optical bench and the star chart.
 
+#include "Decks.h"
 #include "Workshop.h"
 
 #include <array>
@@ -56,7 +57,7 @@ inline constexpr std::array<Gate, 17> gates{{{11.15f, -7, 1u << 2},
                                              {wingStart + 7 * cellWidth, -10.f, 0u},
                                              {wingStart + 8 * cellWidth, 1.f, 0u},
                                              {wingStart + 9 * cellWidth, -10.f, 0u}}};
-inline constexpr int roomCount = int(gates.size()) + 1;
+inline constexpr int roomCount = totalRooms;
 inline constexpr float floorY = 1.2f, gateHeight = 3.5f, gateHalfWidth = 1.9f, gateTravel = 3.82f;
 
 // A console the player operates with E. `name` is engraved on its front.
@@ -177,12 +178,17 @@ class Station {
     float phase{};     // resonance sweep, 0..1
     unsigned stars{};  // plates of the star route visited so far
     Workshop wing;
+    Decks decks;
 
     [[nodiscard]] bool finished() const { return (wing.cleared & (1u << (wingRooms - 1))) != 0; }
-    [[nodiscard]] bool gateOpen(int i) const {
+    [[nodiscard]] bool localDone(int i) const {
+        if (i >= mainRooms)
+            return decks.complete(i);
+
         return i < wingFirst ? (state & gates[i].unlock) != 0 : (wing.cleared & (1u << (i - wingFirst))) != 0;
     }
 
+    bool gateOpen(int i) const { return i < 17 ? (localDone(i) && decks.wingsDone(i)) : localDone(parentRoom(i + 1)); }
     // Operates console `id`; ignored unless its room is reachable and still unsolved.
     void use(int id);
     void advanceOptics(float dt);

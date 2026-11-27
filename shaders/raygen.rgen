@@ -7,6 +7,7 @@ layout(set=0,binding=kBindingGuide,rgba32f) uniform writeonly image2D guide;
 layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
 layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
 layout(set=0,binding=kBindingLamps,std430) readonly buffer Lamps {Lamp lamps[];};
+layout(std430,set=0,binding=9) readonly buffer DeckStatus {DeckPacket deck;};
 layout(push_constant) uniform Inputs {FrameConstants frame;};
 layout(location=0) rayPayloadEXT HitPayload hit;
 layout(location=1) rayPayloadEXT uint shadowed;
@@ -111,7 +112,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
         vec3 delta=lamps[i].position.xyz-p;
         float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
-        vec3 irradiance=lamps[i].energy.rgb*(ndl/(2.+d2));
+        vec3 irradiance=lampEnergy(lamps[i])*(ndl/(2.+d2));
         fill+=irradiance;
         float s=luminance(irradiance);
         if(s>scores.x){scores=scores.xxy; ids=ids.xxy; scores.x=s; ids.x=int(i);}
@@ -121,7 +122,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     vec3 lit=color*(vec3(.055,.073,.077)*(1.+.30*n.y)+.14*fill);
     for(int i=0;i<3;i++) {
         if(ids[i]<0) break;
-        Lamp lamp=lamps[ids[i]];
+        Lamp lamp=lamps[ids[i]];lamp.energy.rgb=lampEnergy(lamp);
         vec3 delta=lamp.position.xyz-p;
         float visibility;
         vec3 origin=p+n*eps;
@@ -150,7 +151,7 @@ vec3 waterGlint(vec3 p,vec3 reflected) {
         vec3 delta=lamps[i].position.xyz-p;
         float d2=max(dot(delta,delta),.01);
         float lobe=pow(max(0.,dot(delta*inversesqrt(d2),reflected)),135.);
-        glint+=lamps[i].energy.rgb*lobe/(1.+d2)*1.8;
+        glint+=lampEnergy(lamps[i])*lobe/(1.+d2)*1.8;
     }
     return glint;
 }
@@ -266,7 +267,7 @@ vec3 scattering(vec3 o,vec3 d,float farT) {
         if(t<0. || t>farT+1.8) continue;
         vec3 off=rel-t*d;
         float d2=dot(off,off);
-        sum+=lamps[i].energy.rgb*(.0016*exp(-d2*1.5)+.0005*exp(-d2*.14))
+        sum+=lampEnergy(lamps[i])*(.0016*exp(-d2*1.5)+.0005*exp(-d2*.14))
             *smoothstep(-1.8,.9,farT-t);
     }
     return sum;

@@ -144,6 +144,9 @@ void Window::onKeyDown(WPARAM key) {
     case 'E':
         input_.interact = true;
         break;
+    case 'M':
+        input_.audio = true;
+        break;
     case VK_F1:
         input_.help = true;
         break;

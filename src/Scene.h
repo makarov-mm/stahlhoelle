@@ -22,6 +22,13 @@ struct Mesh {
 // How the renderer places an instance every frame.
 enum class Motion {
     Fixed,
+    BranchDoor,
+    Platform,
+    InstrumentDial,
+    Orbit,
+    MeterColumn,
+    Cloth,
+    Mote,
     Rotor,
     Door,
     Fan,
@@ -57,7 +64,29 @@ struct Box {
     Vec3 lo, hi;
 };
 
+struct PoolSurface {
+    int room;
+    Vec3 center;
+    float w, d;
+    bool tidal{};
+};
 struct Scene {
+    uint64_t visited{}, solved{}, unlocked{};
+    float clock{}, rippleClock{};
+    int pressedPlate = -1;
+    std::array<float, annexCount> extraLift{}, platformHeight{};
+    std::array<Reading, annexCount> meters{};
+    std::array<size_t, annexCount> extraDoors{}, elevators{};
+    std::vector<PoolSurface> pools;
+    std::array<gpu::vec4, 8> ripples{};
+    unsigned rippleHead{}, impactSerial{}, geometryRevision{};
+    bool freezeFx{};
+    std::array<std::vector<size_t>, totalRooms> solids;
+    std::vector<Vec3> ladderFeet;
+    std::array<Vec3, 24> fabric{}, previousFabric{};
+    void animateFabric(float dt, int room);
+    void disturb(Vec3 point, float strength);
+
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
     // Static boxes first, then one box per actor in actorSpecs() order.

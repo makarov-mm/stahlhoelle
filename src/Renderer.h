@@ -28,8 +28,9 @@ struct FrameState {
     OpticsPose pose = homePose;
     BeamPath beam{};
     float phase{}, exhibitTime{};
-    unsigned stars{};           // plates of the star route visited
-    unsigned workshopHud{};     // cleared cells << 3 | score << 13 | switches << 18 | carrying << 20 | pointing << 21
+    unsigned stars{};       // plates of the star route visited
+    unsigned workshopHud{}; // cleared cells << 3 | score << 13 | switches << 18 | carrying << 20 | pointing << 21
+    unsigned geometryRevision{};
     unsigned physicsRevision{}; // Workshop::revision
     gpu::vec4 splash{};         // x, z and strength of a new ripple
     std::uint32_t flags{};
@@ -77,7 +78,7 @@ class Renderer {
                 const FrameState &state) const;
 
     const VulkanContext &context_;
-    Buffer waves_, lamps_;
+    Buffer waves_, lamps_, deckBuffer_;
     const Scene &level_;
     std::array<unsigned, roomCount + 1> lampOffsets_{}; // first lamp of each room; the last entry is the total
     std::uint32_t waveTick_{};
@@ -93,7 +94,8 @@ class Renderer {
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
-    FrameState previous_{};                                     // state of the last frame presented
+    std::array<std::array<bool, totalRooms>, totalRooms> visibleRooms_{};
+    FrameState previous_{}; // state of the last frame presented
 
     // Pipeline and shader binding table.
     UniqueDescriptorSetLayout descriptorSetLayout_;

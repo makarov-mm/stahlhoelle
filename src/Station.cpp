@@ -28,7 +28,13 @@ int roomAt(float x) {
 }
 
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
-    const int room = roomAt(feet.x);
+    const int room = roomAt(feet);
+    if (room >= mainRooms) {
+        int k = nearDevice(room, feet);
+        return k < 0 ? -1 : 24 + (room - mainRooms) * 4 + k;
+    }
+    if (room == rooms::polarCrane && length(feet - Vec3{cellX(room) + 7, floorY, 0}) < 2.35f)
+        return 192;
     int best = -1;
     float bestPriority = 4.f;
     for (int i = 0; i < int(terminals.size()); ++i) {
@@ -85,13 +91,24 @@ void Station::advanceOptics(float dt) {
 }
 
 void Station::use(int id) {
+    if (id == 192) {
+        if (gateOpen(16))
+            wing.control(17, 2);
+        return;
+    }
+    if (id >= 24 && id < 24 + annexCount * 4) {
+        int room = 18 + (id - 24) / 4;
+        if (gateOpen(edgeFor(room)))
+            decks.use(room, (id - 24) % 4);
+        return;
+    }
     if (id < 0 || id >= int(terminals.size()))
         return;
     const int room = terminals[id].room;
     if (room > 0 && !gateOpen(room - 1))
         return;
     // A solved room of the old station is locked in; the optical bench and the wing stay live.
-    if (room < wingFirst && room != rooms::optics && gateOpen(room))
+    if (room < wingFirst && room != rooms::optics && localDone(room))
         return;
     errorTime = 0;
     if (room >= wingFirst) {
@@ -184,12 +201,28 @@ void Station::use(int id) {
 
 void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     errorTime = std::max(0.f, errorTime - dt);
-    const int room = roomAt(p.x);
+    const int room = roomAt(p);
     // The sweep speeds up with every latch that has been set.
-    if (room == rooms::resonance && !gateOpen(rooms::resonance))
+    if (room == rooms::resonance && !localDone(rooms::resonance))
         phase = std::fmod(phase + dt * (.38f + .12f * latches.get(state)), 1.f);
-    wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(room - 1));
+    if (room < mainRooms)
+        wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(room - 1));
 
+    if (room >= mainRooms)
+        wing.held = -1;
+    decks.clock = std::fmod(decks.clock + dt, 7200.f);
+    decks.visited |= 1ull << room;
+    int contact = -1;
+    if (room >= 18)
+        for (int key = 0; key < 3; ++key)
+            if (floorInput(room, key)) {
+                Vec3 d = p - devicePosition(room, key);
+                if (std::abs(d.x) < .78f && std::abs(d.z) < .78f && std::abs(d.y) < .23f)
+                    contact = (room - 18) * 4 + key;
+            }
+    if (contact >= 0 && contact != decks.plate)
+        use(24 + contact);
+    decks.plate = contact;
     // Star chart: the plates of the route have to be stepped on in order.
     int plate = -1;
     if (room == rooms::launchDock && gateOpen(rooms::resonance) && !(state & flightPathAccepted) &&
@@ -214,6 +247,43 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     }
     lastPlate = plate;
 
+    scene.visited = decks.visited;
+    scene.solved = 0;
+    scene.unlocked = 0;
+    for (int r = 0; r < totalRooms; ++r) {
+        if (localDone(r))
+            scene.solved |= 1ull << r;
+        if (r && gateOpen(edgeFor(r)))
+            scene.unlocked |= 1ull << edgeFor(r);
+    }
+    for (int i = 0; i < annexCount; ++i) {
+        auto d = deckRoom(18 + i);
+        auto delta = p - d.entrance;
+        float target = gateOpen(17 + i) && std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f ? 3.9f : 0.f;
+        decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
+        auto &box = scene.collision[scene.extraDoors[i]];
+        box.lo.y = d.entrance.y + decks.doors[i];
+        box.hi.y = box.lo.y + 3.8f;
+        if (hasElevator(18 + i)) {
+            float desired = decks.ascending[i] ? 3.15f : 0.f;
+            auto &h = decks.drive[i];
+            h += std::clamp(desired - h, -dt * 1.5f, dt * 1.5f);
+            auto &platform = scene.collision[scene.elevators[i]];
+            platform.hi.y = d.base + .10f + h;
+            platform.lo.y = platform.hi.y - .17f;
+        }
+    }
+    if (scene.extraLift != decks.doors || scene.platformHeight != decks.drive || scene.meters != decks.meters)
+        ++scene.geometryRevision;
+    scene.extraLift = decks.doors;
+    scene.platformHeight = decks.drive;
+    scene.meters = decks.meters;
+    scene.clock = decks.clock;
+    scene.pressedPlate = contact;
+    if (!scene.freezeFx)
+        scene.rippleClock = std::fmod(scene.rippleClock + dt, 7200.f);
+    if (room >= 18 && !scene.freezeFx)
+        scene.animateFabric(dt, room);
     // Unlocked gates rise as the player approaches and close behind; the wider release distance prevents chatter.
     for (std::size_t i = 0; i < gates.size(); i++) {
         const Gate &g = gates[i];
@@ -231,7 +301,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
 
 void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, Vec3 aim) {
     const Vec3 feet = player.position();
-    const int room = roomAt(feet.x);
+    const int room = roomAt(feet);
     const CameraView camera = player.view(1);
     const Vec3 forward = normalize(Vec3{camera.forward.x, 0, camera.forward.z});
     const Vec3 drive = normalize(forward * move.advance + normalize(camera.right) * move.strafe) *
@@ -239,7 +309,7 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
     // An actor under the feet carries the player along with whatever it moves by in this step.
     int support = -1;
     Vec3 lastSupport{};
-    if (!move.jump && room >= wingFirst)
+    if (!move.jump && room >= wingFirst && room < mainRooms)
         for (std::size_t i = 0; i < actorSpecs().size(); ++i) {
             const ActorSpec &spec = actorSpecs()[i];
             if (spec.room != room || int(i) == wing.held)
@@ -253,7 +323,17 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
                 break;
             }
         }
+    bool riding = false;
+    float oldTop = 0;
+    if (hasElevator(room) && !move.jump) {
+        const auto &b = scene.collision[scene.elevators[room - 18]];
+        oldTop = b.hi.y;
+        riding = std::abs(feet.y - oldTop) < .045f && feet.x > b.lo.x - .12f && feet.x < b.hi.x + .12f &&
+                 feet.z > b.lo.z - .12f && feet.z < b.hi.z + .12f;
+    }
     tick(scene, feet, dt, drive, aim);
+    if (riding)
+        player.ride({0, scene.collision[scene.elevators[room - 18]].hi.y - oldTop, 0});
     if (support >= 0)
         player.ride(wing.poses[support].p - lastSupport);
     player.move(scene, move, dt);
@@ -264,7 +344,11 @@ void Station::reset(Scene &scene) {
     const unsigned revision = wing.revision;
     *this = Station{};
     wing.revision = revision + 1;
-    for (int r = 1; r < roomCount; ++r)
+    for (int r = 1; r < mainRooms; ++r)
         wing.resetCell(scene, r);
+    scene.ripples = {};
+    scene.rippleHead = 0;
+    scene.fabric = {};
+    scene.previousFabric = {};
     tick(scene, {}, 0);
 }

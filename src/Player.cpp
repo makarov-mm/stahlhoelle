@@ -53,17 +53,35 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     const Vec3 travel = wish * ((wading() ? kWadeSpeed : input.run ? kRunSpeed : kWalkSpeed) * dt);
 
     // Moves along one axis unless something is in the way; low obstacles are stepped onto.
+    const auto &nearby = scene.solids[roomAt(feet_)];
+    for (auto bottom : scene.ladderFeet) {
+        auto d = feet_ - bottom;
+        if (std::abs(d.x) < .52f && std::abs(d.z) < .68f && d.y >= -.08f && d.y < 3.24f && input.advance != 0 &&
+            forward.z < -.30f) {
+            feet_.z = bottom.z + .10f;
+            feet_.y = std::clamp(feet_.y + input.advance * dt * 2.8f, bottom.y, bottom.y + 3.16f);
+            if (input.advance > 0 && feet_.y >= bottom.y + 3.15f)
+                feet_.z = bottom.z - .79f;
+            if (input.advance < 0 && feet_.y <= bottom.y + .02f)
+                feet_.z = bottom.z + .72f;
+            vertical_ = 0;
+            grounded_ = true;
+            return;
+        }
+    }
     const auto slide = [&](Vec3 delta) {
         Vec3 next = feet_ + delta;
         float top = next.y;
-        for (const Box &b : scene.collision)
+        for (auto i : nearby) {
+            const auto &b = scene.collision[i];
             if (inside(scene, next, b))
                 top = std::max(top, b.hi.y);
+        }
         if (top > next.y && (!grounded_ || top - next.y > stepHeight))
             return;
         next.y = top;
-        for (const Box &b : scene.collision)
-            if (inside(scene, next, b))
+        for (auto i : nearby)
+            if (inside(scene, next, scene.collision[i]))
                 return;
         feet_ = next;
     };
@@ -78,7 +96,8 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     vertical_ = std::max(vertical_ - kGravity * dt, -kTerminalSpeed);
     float y = feet_.y + vertical_ * dt;
     grounded_ = false;
-    for (const Box &b : scene.collision) {
+    for (auto i : nearby) {
+        const auto &b = scene.collision[i];
         if (!footprint(scene, feet_, b))
             continue;
         if (vertical_ <= 0 && feet_.y >= b.hi.y - tolerance && y <= b.hi.y + tolerance) {
@@ -92,11 +111,13 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     // Walking off a low edge keeps the feet on the ground instead of starting a fall.
     if (startedGrounded && !input.jump && !grounded_ && vertical_ <= 0) {
         float support = feet_.y - stepHeight - tolerance;
-        for (const Box &b : scene.collision)
+        for (auto i : nearby) {
+            const auto &b = scene.collision[i];
             if (footprint(scene, feet_, b) && b.hi.y <= feet_.y + tolerance && b.hi.y >= support) {
                 support = b.hi.y;
                 grounded_ = true;
             }
+        }
         if (grounded_) {
             stepped += support - feet_.y;
             y = support;

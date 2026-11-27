@@ -8,6 +8,10 @@
 #include <iterator>
 #include <numbers>
 #include <string_view>
+#ifdef UNDERTOW_WALKTHROUGH
+#include <format>
+#include <stdexcept>
+#endif
 #include <utility>
 
 namespace {
@@ -72,6 +76,16 @@ enum Finish {
     WingTrim,
     SensorPlate,
     BasinTile,
+    Plaster,
+    Limestone,
+    Enamel,
+    Linen,
+    Interlock,
+    Filament,
+    Viewport,
+    PulseLamp,
+    DeckPlate,
+    Spectrum,
     Count
 };
 constexpr Finish nth(Finish first, int offset) { return static_cast<Finish>(first + offset); }
@@ -134,7 +148,17 @@ constexpr FinishData finishes[]{{{.245f, .229f, .19f}, .025f, kConcrete, 1},
                                 {{1, 1, 1}, 0, kWingGate, 4},
                                 {{1, 1, 1}, 0, kWingTrim, 4},
                                 {{1, 1, 1}, 0, kWingSensor, 4},
-                                {{.18f, .42f, .37f}, .10f, kBasinTile, 1}};
+                                {{.18f, .42f, .37f}, .10f, kBasinTile, 1},
+                                {{.82f, .85f, .82f}, .035f, kLabPanel, 1},
+                                {{.29f, .25f, .18f}, .015f, kConcrete, 1},
+                                {{.38f, .54f, .61f}, .5f, kSteel, 1},
+                                {{.67f, .22f, .12f}, .008f, kWoven, 1},
+                                {{1, 1, 1}, 0, kInterlock, 4},
+                                {{1, 1, 1}, 0, kFilament, 4},
+                                {{1, 1, 1}, 0, kViewport, 4},
+                                {{1, 1, 1}, 0, kPulseLamp, 4},
+                                {{1, 1, 1}, 0, kDeckPlate, 4},
+                                {{1, 1, 1}, 0, kSpectrum, 4}};
 static_assert(std::size(finishes) == Count);
 
 // Collects geometry into one mesh per finish. group() closes the current set of meshes and starts
@@ -142,6 +166,14 @@ static_assert(std::size(finishes) == Count);
 class Builder {
   public:
     Scene scene;
+#ifdef UNDERTOW_WALKTHROUGH
+    struct Inscription {
+        Vec3 top, right;
+        float width, height;
+        std::string name;
+    };
+    std::vector<Inscription> inscriptions;
+#endif
     std::array<Mesh, Count> batches;
     int room = 0, lastRoom = 0;
     Motion motion = Motion::Fixed;
@@ -204,6 +236,20 @@ class Builder {
     }
     // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
     void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0}) {
+#ifdef UNDERTOW_WALKTHROUGH
+        const float width = pixel * float(text.size() * 6 - 1), height = pixel * 7;
+        for (const auto &old : inscriptions) {
+            Vec3 delta = topLeft - old.top, normal = {-right.z, 0, right.x};
+            if (dot(right, old.right) < .999f || std::abs(dot(delta, normal)) > .025f)
+                continue;
+            float x = dot(delta, right);
+            if (x < old.width - .012f && x + width > .012f && delta.y - height < -.012f &&
+                delta.y > -old.height + .012f)
+                throw std::runtime_error(
+                    std::format("Overlapping inscriptions in room {}: {} and {}", room, old.name, text));
+        }
+        inscriptions.push_back({topLeft, right, width, height, std::string(text)});
+#endif
         const Vec3 down{0, -pixel, 0}, step = right * pixel;
         for (char c : text) {
             // The font starts at the space character; anything outside it is left blank.
@@ -252,6 +298,28 @@ class Builder {
         for (const ActorSpec &s : actorSpecs()) {
             scene.actorPoses.push_back({s.origin});
             scene.collision.push_back({s.origin - s.half, s.origin + s.half});
+        }
+        for (int r = 0; r < totalRooms; r++) {
+            auto c = roomCenter(r);
+            float x0, x1, z0, z1;
+            if (r < 18) {
+                x0 = r ? gates[r - 1].x : -12;
+                x1 = r < 17 ? gates[r].x : wingEnd;
+                z0 = r ? -16.f : -20.f;
+                z1 = r ? 10.f : 20.f;
+            } else {
+                x0 = c.x - 7;
+                x1 = c.x + 7;
+                z0 = c.z - 9;
+                z1 = c.z + 9;
+            }
+            for (size_t i = 0; i < scene.collision.size(); ++i) {
+                auto b = scene.collision[i];
+                if (i >= scene.firstActorBox
+                        ? actorSpecs()[i - scene.firstActorBox].room == r
+                        : b.hi.x >= x0 - 1 && b.lo.x <= x1 + 1 && b.hi.z >= z0 - 1 && b.lo.z <= z1 + 1)
+                    scene.solids[r].push_back(i);
+            }
         }
         return std::move(scene);
     }
@@ -450,10 +518,10 @@ void annex(Builder &b) {
         // Keep the entire sampled emitter between the tank lid and the ceiling fixture.
         b.light({15, 6.23f, z}, {2.8f, 13.3f, 12.6f}, .24f);
     }
-    b.sign(Mark, "PRESSURE TRIM", {12.3f, 4.75f, -15.72f}, .08f);
-    b.sign(Mark, "TRIM TO 4", {12.05f, 4.08f, -15.71f}, .082f);
+    b.sign(Mark, "PRESSURE TRIM", {18.20f, 5.68f, -14.96f}, .072f, {0, 0, 1});
+    b.sign(Mark, "TRIM TO 4", {18.20f, 4.94f, -14.96f}, .072f, {0, 0, 1});
     for (int i = 0; i < 4; ++i)
-        b.box(nth(Gauge1, i), {13.f + i * .47f, 3.04f, -15.63f}, {.34f, .17f, .07f});
+        b.box(nth(Gauge1, i), {18.16f, 4.13f, -14.60f + i * .47f}, {.09f, .17f, .34f});
 }
 void consoles(Builder &b, int room) {
     for (int i = 0; i < int(terminals.size()); i++) {
@@ -474,8 +542,10 @@ void consoles(Builder &b, int room) {
         b.box(display, a + Vec3{-.20f, 1.39f, .435f}, {.78f, .28f, .032f});
         for (int j = 0; j < 3; j++)
             b.box(Ivory, a + Vec3{.38f, 1.27f + j * .12f, .435f}, {.20f, .042f, .04f});
-        const std::string_view name = terminals[i].name;
-        const float pixel = name.size() > 2 ? .041f : .069f;
+        const std::string_view name = i == terminal::relayA   ? "IGNITION"
+                                      : i == terminal::relayB ? "PRIMER"
+                                                              : terminals[i].name;
+        const float pixel = std::min(.069f, .202f / float(name.size()));
         b.sign(Mark, name, a + Vec3{-float(name.size()) * 3.f * pixel, .99f, .398f}, pixel);
     }
 }
@@ -528,12 +598,21 @@ void shell(Builder &b, float x0, float x1, float roof, Finish floor) {
     float mid = (x0 + x1) * .5f, width = x1 - x0;
     b.box(floor, {mid, .86f, -3}, {width, .68f, 26.0f}, true);
     b.box(Gunmetal, {mid, roof + .22f, -3}, {width, .44f, 26.6f}, true);
-    for (float z : {-16.f, 10.f})
-        b.box(Wall, {mid, (roof + floorY) * .5f, z}, {width, roof - floorY, .46f}, true);
+    for (float z : {-16.f, 10.f}) {
+        if (branchIndex(b.room) < 0) {
+            b.box(Wall, {mid, (roof + floorY) * .5f, z}, {width, roof - floorY, .46f}, true);
+            continue;
+        }
+        float x = x0 + 2.14f;
+        for (auto [lo, hi] : {std::pair{x0, x - 1.42f}, std::pair{x + 1.42f, x1}})
+            b.box(Wall, {(lo + hi) * .5f, (roof + floorY) * .5f, z}, {hi - lo, roof - floorY, .46f}, true);
+        b.box(Wall, {x, (roof + floorY + 3.8f) * .5f, z}, {2.84f, roof - floorY - 3.8f, .46f}, true);
+    }
     for (float x = x0 + 1.4f; x < x1; x += 3.5f) {
         b.box(Iron, {x, roof - .16f, -3}, {.32f, .32f, 25.6f});
         for (float z : {-15.65f, 9.65f})
-            b.box(Iron, {x, (roof + floorY) * .5f, z}, {.34f, roof - floorY, .32f});
+            if (branchIndex(b.room) < 0 || std::abs(x - x0 - 2.14f) > 1.63f)
+                b.box(Iron, {x, (roof + floorY) * .5f, z}, {.34f, roof - floorY, .32f});
     }
 }
 void band(Builder &b, Finish f, Vec3 c, float r, float thickness, int segments = 40) {
@@ -634,8 +713,11 @@ void optics(Builder &b) {
 }
 void induction(Builder &b) {
     shell(b, 35.8f, 52.8f, 9.8f, Walkway);
-    b.sign(Mark, "INDUCTION GRID", {37.8f, 8.35f, -15.74f}, .146f);
-    b.sign(Mark, "LINKED CIRCUITS", {39.9f, 6.73f, -15.73f}, .074f);
+    b.box(Black, {44.35f, 7.73f, -10.64f}, {9.62f, 1.41f, .16f});
+    for (float x : {39.92f, 48.78f})
+        b.tube(Iron, {x, 8.35f, -10.64f}, {x, 9.8f, -10.64f}, .043f);
+    b.sign(Mark, "INDUCTION GRID", {40.1f, 8.22f, -10.543f}, .095f);
+    b.sign(Mark, "LINKED CIRCUITS", {40.1f, 7.44f, -10.543f}, .045f);
     for (int j = 0; j < 3; j++) {
         float x = terminals[7 + j].position.x;
         Vec3 p{x, 1.2f, -12.55f};
@@ -656,7 +738,7 @@ void induction(Builder &b) {
     }
     for (int i = 0; i < 4; i++) {
         float y = 2.25f + i * .62f;
-        b.tube(i % 2 ? Copper : Iron, {36.25f, y, 9.39f}, {52.35f, y, 9.39f}, .18f);
+        b.tube(i % 2 ? Copper : Iron, {39.65f, y, 9.39f}, {52.35f, y, 9.39f}, .18f);
     }
 }
 void observatory(Builder &b) {
@@ -683,11 +765,14 @@ void observatory(Builder &b) {
             b.box(i % 3 == 1 ? Amber : Jade, {x - .25f, 2.12f + .56f * i, -13.21f}, {.20f, .05f, .025f});
         }
     }
-    b.sign(Mark, "DEEP RANGE", {60.f, 7.84f, -15.72f}, .1f);
+    b.sign(Mark, "DEEP RANGE", {55.8f, 8.42f, -15.72f}, .077f);
 }
 void cryogenics(Builder &b) {
     shell(b, 69.f, 85.6f, 8.35f, Tile);
-    b.sign(Mark, "CRYOGENIC EXCHANGE", {70.1f, 7.46f, -15.73f}, .115f);
+    b.box(Gunmetal, {77.1f, 6.89f, -9.69f}, {10.24f, 1.44f, .20f});
+    for (float x : {72.25f, 81.95f})
+        b.tube(Iron, {x, 7.48f, -9.69f}, {x, 8.35f, -9.69f}, .045f);
+    b.sign(Mark, "CRYOGENIC EXCHANGE", {72.34f, 7.46f, -9.578f}, .086f);
     for (int i = 0; i < 2; i++) {
         float x = i ? 79.6f : 74.9f, cap = i ? 3.f : 5.f, top = 1.75f + cap * .72f;
         Vec3 p{x, 0, -12.f};
@@ -716,9 +801,9 @@ void cryogenics(Builder &b) {
         b.box(Ivory, {x, 7.68f, -5.5f}, {.18f, .075f, 7.4f});
         b.light({x, 7.28f, -6.7f}, {6.5f, 8.f, 10.f}, .28f);
     }
-    b.sign(Mark, "A  5L", {72.92f, 6.15f, -14.85f}, .078f);
-    b.sign(Mark, "B  3L", {78.55f, 5.12f, -14.85f}, .078f);
-    b.sign(Mark, "TARGET  A  4L", {73.55f, 3.26f, -15.7f}, .084f);
+    b.sign(Mark, "A  5L", {72.37f, 6.67f, -9.578f}, .049f);
+    b.sign(Mark, "B  3L", {75.46f, 6.67f, -9.578f}, .049f);
+    b.sign(Mark, "TARGET A 4L", {78.12f, 6.67f, -9.578f}, .049f);
 }
 void resonance(Builder &b) {
     shell(b, 85.6f, 102.4f, 9.45f, Gunmetal);
@@ -779,6 +864,9 @@ void launchDock(Builder &b) {
     b.sign(Mark, "DEPARTURES", {106.0f, 9.48f, -15.71f}, .109f);
 }
 #include "WorkshopScene.inl"
+
+// Deck exhibits use the workshop geometry helpers.
+#include "DeckScene.inl"
 } // namespace
 Scene buildPumpingStation() {
     Builder station;
@@ -786,7 +874,7 @@ Scene buildPumpingStation() {
     turbine(station);
     mechanicalDetails(station);
     consoles(station, rooms::intake);
-    station.sign(Mark, "START B / A / PUMP", {-4.8f, 2.67f, -18.29f}, .08f);
+    station.sign(Mark, "PRIME BEFORE IGNITION", {-4.8f, 2.67f, -18.29f}, .065f);
 
     using Hall = void (*)(Builder &);
     constexpr Hall halls[]{annex, optics, induction, observatory, cryogenics, resonance, launchDock};
@@ -796,7 +884,7 @@ Scene buildPumpingStation() {
         consoles(station, r);
         serviceGallery(station, r);
     }
-    for (int r = wingFirst; r < roomCount; ++r) {
+    for (int r = wingFirst; r < mainRooms; ++r) {
         station.group(r);
         physicalHall(station, r);
         consoles(station, r);
@@ -810,5 +898,7 @@ Scene buildPumpingStation() {
         const float roof = intake || i >= 7 ? 12.f : i == 1 ? 8.15f : 10.15f;
         bulkhead(station, i, intake ? -18.9f : -16.25f, intake ? 18.9f : 10.25f, roof);
     }
+    for (int r = mainRooms; r < totalRooms; r++)
+        buildDeck(station, r);
     return station.finish();
 }

@@ -64,6 +64,7 @@ struct Workshop {
     unsigned revision{}; // changes whenever something the renderer draws has moved
     std::array<unsigned, wingRooms> switches{}, score{};
     std::array<float, wingRooms> machine{};
+    float track{};
     int held = -1; // actor carried by the player
     std::vector<ActorPose> poses;
 

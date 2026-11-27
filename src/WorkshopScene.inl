@@ -26,16 +26,18 @@ void blower(Builder &b, int room, Vec3 c, float radius) {
                c + Vec3{-j * radius * .83f, radius * .7f, -.24f}, .027f, 6);
 }
 void basin(Builder &b, float x, float z, float w, float d, float waterY) {
-    b.box(BasinTile, {x, 1.27f, z}, {2 * w, .14f, 2 * d}, true);
+    const float dy = waterY - 1.81f;
+    b.scene.pools.push_back({b.room, {x, waterY, z}, w, d});
+    b.box(BasinTile, {x, 1.27f + dy, z}, {2 * w, .14f, 2 * d}, true);
     b.quad(Water, {x - w, waterY, z - d}, {x - w, waterY, z + d}, {x + w, waterY, z + d}, {x + w, waterY, z - d});
     for (float side : {-1.f, 1.f}) {
-        b.box(Iron, {x + side * w, 1.57f, z}, {.17f, .76f, 2 * d + .16f}, true);
-        b.box(Copper, {x + side * w, 1.98f, z}, {.20f, .075f, 2 * d + .20f});
-        b.box(Iron, {x, 1.57f, z + side * d}, {2 * w, .76f, .17f}, true);
-        b.box(Jade, {x, 1.88f, z + side * (d - .12f)}, {2 * w - .21f, .065f, .042f});
+        b.box(Iron, {x + side * w, 1.57f + dy, z}, {.17f, .76f, 2 * d + .16f}, true);
+        b.box(Copper, {x + side * w, 1.98f + dy, z}, {.20f, .075f, 2 * d + .20f});
+        b.box(Iron, {x, 1.57f + dy, z + side * d}, {2 * w, .76f, .17f}, true);
+        b.box(Jade, {x, 1.88f + dy, z + side * (d - .12f)}, {2 * w - .21f, .065f, .042f});
     }
     for (int j = -3; j <= 3; j++)
-        b.box(Walkway, {x + j * .145f, 2.04f, z}, {.12f, .16f, 2 * d + .44f}, true);
+        b.box(Walkway, {x + j * .145f, 2.04f + dy, z}, {.12f, .16f, 2 * d + .44f}, true);
 }
 void serviceGallery(Builder &b, int r) {
     float x0 = gates[r - 1].x, x1 = r < int(gates.size()) ? gates[r].x : wingEnd;
@@ -44,7 +46,8 @@ void serviceGallery(Builder &b, int r) {
     if (r != 1 && (r % 2 == 0 || r == 5))
         blower(b, r, {x + 3.05f, 4.9f, 9.51f}, .72f);
     for (float y : {2.15f, 2.67f})
-        b.tube(y > 2.5f ? Copper : Iron, {x0 + .7f, y, 9.44f}, {x1 - .65f, y, 9.44f}, .103f);
+        b.tube(y > 2.5f ? Copper : Iron, {x0 + (branchIndex(r) >= 0 ? 3.8f : .7f), y, 9.44f}, {x1 - .65f, y, 9.44f},
+               .103f);
     if (r == 3 || r == 4 || r == 6 || r == 10 || r == 14 || r == 17)
         basin(b, x, 6.24f, std::min(5.25f, (x1 - x0) * .28f), 1.55f, 1.81f);
     if (r >= 2) {
@@ -195,7 +198,9 @@ void physicalHall(Builder &b, int room) {
                          {.10f, .72f, 1}, {1, .32f, .13f},    {.30f, .58f, 1},    {.85f, .31f, 1}, {.16f, .95f, .82f}};
     const auto color = hues[k];
     shell(b, x - 12, x + 12, 11.45f, k % 3 == 0 ? Gunmetal : k % 3 == 1 ? Tile : Walkway);
-    b.sign(Mark, wingNames[k], {x - 8.7f, 9.61f, -15.73f}, .15f);
+    float signWidth = float(wingNames[k].size()) * .66f;
+    b.box(Black, {x - 8.7f + signWidth * .5f, 9.33f, -14.84f}, {signWidth + .42f, 1.08f, .18f});
+    b.sign(Mark, wingNames[k], {x - 8.7f, 9.74f, -14.739f}, .11f);
     for (int i = -1; i <= 1; ++i) {
         float a = x + i * 7.4f;
         b.box(Black, {a, 10.93f, -5.3f}, {.82f, .52f, 12.4f});
@@ -211,6 +216,7 @@ void physicalHall(Builder &b, int room) {
     auto rail = [&](float x1, float x2, float y, float z) { b.tube(Pearl, {x + x1, y, z}, {x + x2, y, z}, .085f, 10); };
     if (k == 0) {
         pad(4.5f, -6, 1.64f);
+        pad(4.5f, -1.6f, 1.64f);
         for (float z : {-7.15f, -4.85f}) {
             b.box(Iron, {x, 7.43f, z}, {16.8f, .36f, .29f});
             for (float a : {-7.3f, 7.3f})
@@ -303,6 +309,7 @@ void physicalHall(Builder &b, int room) {
         b.box(BasinTile, {x + 2, 1.245f, -8}, {6.12f, .024f, 5.81f});
         for (float a : {-.84f, 4.84f})
             b.box(Jade, {x + a, 1.28f, -8}, {.08f, .035f, 5.55f});
+        b.scene.pools.push_back({room, {x + 2, 1.5f, -8}, 3.06f, 2.905f, true});
         b.group(room, Motion::Flood);
         b.box(Water, {x + 2, .5f, -8}, {6.12f, 1.f, 5.81f});
         b.group(room);
@@ -338,6 +345,11 @@ void physicalHall(Builder &b, int room) {
                 b.box(Iron, {x + dx, 4.07f, z}, {.30f, 5.73f, .32f}, true);
         }
         pad(4, -8, 1.56f);
+        pad(4, -3, 1.56f);
+        b.box(Black, {x + 7, 1.96f, 0}, {1.45f, 1.52f, .85f}, true);
+        b.sign(Mark, "TRACK", {x + 6.46f, 2.43f, .435f}, .035f);
+        for (float a : {-5.8f, 5.8f})
+            b.box(Iron, {x + a, 7.13f, -5.5f}, {.36f, .37f, 7.48f});
         for (float z : {-9.2f, -6.8f}) {
             b.box(Gunmetal, {x, 7.37f, z}, {12.5f, .55f, .42f});
             b.box(Amber, {x, 7.35f, z + .22f}, {11.9f, .056f, .04f});

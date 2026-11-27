@@ -44,6 +44,7 @@ const std::vector<ActorSpec> &actorSpecs() {
         // Wing props are placed relative to the centre of their cell.
         const auto prop = [&](int room, Role r, float x, float y, float z, Vec3 h, float mass, bool ball = false,
                               bool carry = false) { add(room, r, cellX(room) + x, y, z, h, mass, ball, carry); };
+        prop(rooms::loadCell, Role::Freight, -4, 1.95f, -1.6f, {.85f, .75f, .78f}, 32);
         prop(rooms::loadCell, Role::Freight, -4, 1.95f, -6, {.85f, .75f, .78f}, 32);
         prop(rooms::shotSilo, Role::Hatch, -2, 2.55f, -8, {.16f, 1.30f, 1.57f}, 0);
         for (int i = 0; i < 12; i++)
@@ -63,6 +64,7 @@ const std::vector<ActorSpec> &actorSpecs() {
         prop(rooms::impactLine, Role::Striker, -5.3f, 1.75f, -8, {.55f, .55f, .55f}, 3, true, true);
         prop(rooms::impactLine, Role::Relay, -.4f, 1.75f, -8, {.55f, .55f, .55f}, 2.2f, true);
         prop(rooms::polarCrane, Role::Armature, -4, 1.87f, -8, {.80f, .67f, .78f}, 15);
+        prop(rooms::polarCrane, Role::Armature, -4, 1.87f, -3, {.80f, .67f, .78f}, 15);
         prop(rooms::polarCrane, Role::Carriage, -4, 6.55f, -8, {.94f, .37f, .86f}, 0);
         for (int r = wingFirst; r < wingFirst + wingRooms; ++r)
             prop(r, Role::Loose, 7.8f, 1.72f, 5.1f, {.48f, .52f, .53f}, 5, false, true);
@@ -123,6 +125,8 @@ void Workshop::resetCell(Scene &scene, int room) {
         score[k] = 0;
         switches[k] = 0;
         machine[k] = 0;
+        if (room == rooms::polarCrane)
+            track = 0;
         dwell[k] = 0;
         if (room == rooms::springSpan)
             lastStep = -1;
@@ -255,11 +259,12 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         scene.floodLevel = kFloodFloor + machine[k];
     }
     if (room == rooms::polarCrane) {
+        track += std::clamp(((sw & 4) ? 5.f : 0.f) - track, -dt * 2.4f, dt * 2.4f);
         const float travel = (sw & 2) ? 8.f : 0.f;
         machine[k] += std::clamp(travel - machine[k], -dt * 2.4f, dt * 2.4f);
     }
 
-    unsigned load = 0, platform = 0, marbles = 0;
+    unsigned load = 0, platform = 0, marbles = 0, occupied = 0;
     bool achieved = false, changed = false;
 
     // ---- Kinematic supports ------------------------------------------------------
@@ -302,8 +307,10 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         }
         if (s.role == Role::Hatch)
             b.height = std::clamp(b.height + ((sw & 1) ? 1. : -1.) * dt * 2.6, double(s.origin.y), 5.4);
-        if (s.role == Role::Carriage)
+        if (s.role == Role::Carriage) {
             b.p.x = cx - 4 + machine[k];
+            b.p.z = -8 + track;
+        }
     }
 
     // ---- Forces and vertical motion of the loose bodies -----------------------
@@ -345,7 +352,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             ay += (gravity * area * depth - (depth > 0 ? 3.0 * b.verticalSpeed * area : 0.)) * b.invMass;
         }
         if (s.role == Role::Armature && (sw & 1)) {
-            const Vec3 magnet{cx - 4 + machine[k], 5.20f, -8};
+            const Vec3 magnet{cx - 4 + machine[k], 5.20f, -8 + track};
             if (planar(p, magnet) < 4.0f) {
                 const Vec3 d = magnet - p;
                 ax += d.x * 13 - b.v.x * 5;
@@ -388,6 +395,8 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             if (other != &b && other->height < b.height)
                 support(other->p.x, other->p.z, other->halfW, other->halfH, other->height + other->verticalExtent * .5);
         if (b.height - s.half.y <= floor) {
+            if (b.verticalSpeed < -2.3 && !carried)
+                ++scene.impactSerial;
             b.height = floor + s.half.y + .0001;
             b.verticalSpeed = b.verticalSpeed < -.90 ? -b.verticalSpeed * b.restitution : std::max(0., b.verticalSpeed);
         }
@@ -454,9 +463,20 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         const Vec3 p = centre(b);
         changed |= length(p - poses[i].p) > .00001f || std::abs(float(b.angle) - poses[i].yaw) > .00001f ||
                    spin[i] != poses[i].roll;
+        auto oldPose = poses[i].p;
+        for (const auto &water : scene.pools)
+            if (water.room == room && std::abs(p.x - water.center.x) < water.w &&
+                std::abs(p.z - water.center.z) < water.d) {
+                float y = water.tidal ? scene.floodLevel : water.center.y;
+                if (oldPose.y - s.half.y >= y && p.y - s.half.y < y)
+                    scene.disturb(p, .35f);
+            }
         sync(scene, i);
-        if (s.role == Role::Freight)
-            achieved = planar(p, {cx + 4.5f, 0, -6}) < 1.58f && b.v.length() < .8;
+        if (s.role == Role::Freight && b.v.length() < .8) {
+            for (int j = 0; j < 2; j++)
+                if (planar(p, {cx + 4.5f, 0, -6.f + 4.4f * j}) < 1.58f)
+                    occupied |= 1u << j;
+        }
         if (s.role == Role::Marble && p.x > cx + 5.6f && std::abs(p.z + 8) < 1.65f)
             ++marbles;
         if (s.role == Role::Sail)
@@ -465,8 +485,15 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             achieved = (sw % 2 == 0) && std::abs(p.y - 4.32f) < .24f && std::abs(b.verticalSpeed) < .16;
         if (s.role == Role::Relay)
             achieved = relayHit && planar(p, {cx + 5.5f, 0, -8}) < 1.4f;
-        if (s.role == Role::Armature)
-            achieved = !(sw & 1) && planar(p, {cx + 4, 0, -8}) < 1.05f && p.y < 2.05f && std::abs(b.verticalSpeed) < 1;
+        if (s.role == Role::Armature && !(sw & 1) && p.y < 2.05f && std::abs(b.verticalSpeed) < 1) {
+            for (int j = 0; j < 2; j++)
+                if (planar(p, {cx + 4, 0, -8.f + 5.f * j}) < 1.05f)
+                    occupied |= 1u << j;
+        }
+    }
+    if (room == rooms::loadCell || room == rooms::polarCrane) {
+        score[k] = (occupied & 1u) + (occupied >> 1);
+        achieved = occupied == 3;
     }
     if (room == rooms::shotSilo) {
         score[k] = marbles;

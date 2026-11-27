@@ -1,6 +1,7 @@
 // Entry point: the game loop, the command line and the capture mode used for screenshots.
 #include "Player.h"
 #include "Renderer.h"
+#include "Sound.h"
 #include "VulkanContext.h"
 #include "Window.h"
 
@@ -99,6 +100,21 @@ std::optional<Vec3> aimAtPool(const Scene &scene, const CameraView &v) {
 }
 
 // Camera of the ending: eases from where the player stood to a fixed view of the departure window.
+bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &view) {
+    if (view.forward.y >= -.015f)
+        return false;
+    float y = pool.tidal ? scene.floodLevel : pool.center.y;
+    float t = (y - view.eye.y) / view.forward.y;
+    Vec3 hit = view.eye + view.forward * t;
+    if (t <= 0 || std::abs(hit.x - pool.center.x) >= pool.w || std::abs(hit.z - pool.center.z) >= pool.d)
+        return false;
+    for (size_t n : scene.solids[pool.room])
+        if (hitBefore(view.eye, view.forward, scene.collision[n], t - .015f))
+            return false;
+    scene.disturb(hit, .38f);
+    return true;
+}
+
 CameraView departureView(const CameraView &from, float seconds, float aspect) {
     float t = std::clamp(seconds / 4.2f, 0.f, 1.f);
     t = t * t * (3 - 2 * t);
@@ -128,6 +144,9 @@ void run(const Options &opt) {
         return;
     }
 #endif
+    Sound sound(!capture);
+    float pace = 0, impactCooldown = 0;
+    std::array<int, portalCount> doorDirection{};
     Player player;
     Station station;
     Vec3 lastEye{};
@@ -155,10 +174,13 @@ void run(const Options &opt) {
 
         // ---- Input ---------------------------------------------------------------
         Input input = window.takeInput();
+        if (input.audio)
+            sound.toggle();
         if (input.path) {
             state.flags ^= kPathTraced;
             render.resetAccumulation();
         }
+        scene.freezeFx = (state.flags & kPathTraced) != 0;
         if (input.help) {
             state.flags ^= kHelpShown;
             state.flags &= ~kHudHidden;
@@ -187,8 +209,19 @@ void run(const Options &opt) {
         // ---- Simulation at a fixed step ------------------------------------------
         const Vec3 old = player.position();
         const bool previouslyWet = player.wading();
-        if (const int room = roomAt(old.x); input.localReset && room >= wingFirst && !ending)
+        if (const int room = roomAt(old); input.localReset && room >= wingFirst && room < mainRooms && !ending)
             station.wing.resetCell(scene, room);
+        if (input.localReset && roomAt(old) >= 18) {
+            int i = roomAt(old) - 18;
+            station.decks.meters[i] = {};
+            station.decks.ascending[i] = false;
+        }
+        const int beforePlate = station.decks.plate, previousBeat = pulsePhase(station.decks.clock);
+        const unsigned beforeImpacts = scene.impactSerial, beforeRipples = scene.rippleHead;
+        const auto beforeDoors = station.decks.doors;
+        const auto beforeLifts = station.lift;
+        const auto beforeSolved = scene.solved;
+        float startLift = hasElevator(roomAt(old)) ? station.decks.drive[roomAt(old) - 18] : 0;
         const Vec3 aim = player.view(1).forward;
         for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
             move.jump = std::exchange(jumping, false);
@@ -201,7 +234,7 @@ void run(const Options &opt) {
 
         // ---- Consoles and carried objects ----------------------------------------
         const int nearby = nearbyTerminal(p, v.forward);
-        int object = station.wing.pointed(roomAt(p.x), v.eye, v.forward);
+        int object = station.wing.pointed(roomAt(p), v.eye, v.forward);
         if (object >= 0) {
             // Nothing can be picked up through a wall.
             const float reach = length(station.wing.poses[object].p - v.eye) - actorSpecs()[object].half.x;
@@ -216,6 +249,7 @@ void run(const Options &opt) {
                 station.wing.grab(object);
         }
         if (!ending && input.ripple && station.wing.held >= 0) {
+            sound.play(Cue::Throw);
             station.wing.release(v.forward, true);
             input.ripple = false; // the click threw the object; it does not also stir the water
         }
@@ -232,8 +266,11 @@ void run(const Options &opt) {
                 ending = false;
             else
                 v = departureView(departureStart, endTime, aspect);
-        } else if (input.interact)
+        } else if (input.interact && nearby >= 0) {
             station.use(nearby);
+            sound.play(station.errorTime > 0 ? Cue::Reject : Cue::Switch);
+        }
+
         station.advanceOptics(dt);
         if (ending)
             state.flags |= kEnding;
@@ -242,14 +279,18 @@ void run(const Options &opt) {
 
         // ---- Frame state ---------------------------------------------------------
         // Anything that changes the picture restarts the path tracer's accumulation.
-        const int room = roomAt(v.eye.x);
+        const int room = roomAt(v.eye);
         if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.stations != station.state ||
             state.lift != station.lift || room != state.room || state.pose != station.pose ||
-            state.physicsRevision != station.wing.revision || state.stars != station.stars ||
-            (room == rooms::resonance && state.phase != station.phase) || ending)
+            state.geometryRevision != scene.geometryRevision || state.physicsRevision != station.wing.revision ||
+            state.stars != station.stars || (room == rooms::resonance && state.phase != station.phase) || ending)
+            render.resetAccumulation();
+        if ((state.flags & kPathTraced) && graphDistance(room, 36) <= 1 &&
+            pulsePhase(station.decks.clock) != previousBeat)
             render.resetAccumulation();
         lastEye = v.eye;
         state.room = room;
+        state.geometryRevision = scene.geometryRevision;
         state.lift = station.lift;
         state.stations = station.state;
         state.pose = station.pose;
@@ -257,10 +298,10 @@ void run(const Options &opt) {
         state.phase = station.phase;
         state.stars = station.stars;
         state.physicsRevision = station.wing.revision;
-        const int cell = std::max(0, room - wingFirst);
+        const int cell = std::clamp(room - wingFirst, 0, wingRooms - 1);
         state.workshopHud = (station.wing.cleared << 3) | (station.wing.score[cell] << 13) |
-                            (station.wing.switches[cell] << 18) | (unsigned(station.wing.held >= 0) << 20) |
-                            (unsigned(object >= 0) << 21);
+                            ((station.wing.switches[cell] & 3u) << 18) | ((station.wing.switches[cell] & 4u) << 20) |
+                            (unsigned(station.wing.held >= 0) << 20) | (unsigned(object >= 0) << 21);
         const bool pathTraced = (state.flags & kPathTraced) != 0;
         if (room >= rooms::pressureTrim && (!pathTraced || ending))
             exhibitClock = std::fmod(exhibitClock + dt, 7200.f);
@@ -287,6 +328,54 @@ void run(const Options &opt) {
             const bool pumping = station.gateOpen(rooms::intake);
             state.rotorAngle =
                 std::fmod(state.rotorAngle + (pumping ? 2.25f : .085f) * float(state.waveSteps) / 60.f, tau);
+        }
+        sound.ambience(room);
+        impactCooldown -= dt;
+        if (scene.impactSerial != beforeImpacts && impactCooldown <= 0) {
+            sound.play(Cue::Impact);
+            impactCooldown = .10f;
+        }
+        if (scene.rippleHead != beforeRipples)
+            sound.play(Cue::Splash);
+        if (station.decks.plate != beforePlate && station.decks.plate >= 0)
+            sound.play(Cue::Switch);
+        if (beforeSolved != scene.solved)
+            sound.play(Cue::Chime);
+        if (input.jump)
+            sound.play(Cue::Step);
+        pace += std::hypot(p.x - old.x, p.z - old.z);
+        bool footstep = pace > .95f;
+        if (footstep) {
+            pace = 0;
+            sound.play(Cue::Step);
+        }
+        if (pendingSplash.z > 0 && state.waveSteps)
+            sound.play(Cue::Splash);
+        if (hasElevator(room) && std::abs(startLift - station.decks.drive[room - 18]) > .0001f &&
+            int(station.decks.drive[room - 18] * 3) != int(startLift * 3))
+            sound.play(Cue::Lift);
+        for (int i = 0; i < portalCount; i++) {
+            float delta = i < 17 ? station.lift[i] - beforeLifts[i] : station.decks.doors[i - 17] - beforeDoors[i - 17];
+            int direction = (delta > 0) - (delta < 0);
+            if (direction && direction != doorDirection[i])
+                sound.play(Cue::Gate);
+            doorDirection[i] = direction;
+        }
+        for (auto &water : scene.pools) {
+            if (water.room != room)
+                continue;
+            float y = water.tidal ? scene.floodLevel : water.center.y;
+            auto inside = [&](Vec3 q) {
+                return std::abs(q.x - water.center.x) < water.w && std::abs(q.z - water.center.z) < water.d;
+            };
+            if (footstep && inside(p) && p.y < y + .06f) {
+                scene.disturb(p, .24f);
+                sound.play(Cue::Splash);
+            }
+            if (input.ripple && disturbFromView(scene, water, v)) {
+                sound.play(Cue::Splash);
+                render.resetAccumulation();
+            }
         }
         state.splash = pendingSplash;
 

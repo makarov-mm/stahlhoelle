@@ -48,7 +48,11 @@ vec2 simSlope(vec2 world) {
            vec2(kWaveX,kWaveZ)/(4.*vec2(kPoolHalfX,kPoolHalfZ));
 }
 vec3 liquidNormal(vec2 p) {
-    if(p.x>10.){float t=frame.effects.x;vec2 slope=.055*cos(p*.97+vec2(t,-t*.83))+.033*cos(p.yx*2.7+t*1.2);return normalize(vec3(-slope.x,1.,-slope.y));}
+    if(p.x>10.){float t=frame.effects.x;vec2 kick=vec2(0);
+        for(int j=0;j<8;j++){vec4 w=deck.ripples[j];if(w.w<=0.||w.z>2.8)continue;
+            vec2 delta=p-w.xy;float r=max(.02,length(delta)),q=r-2.6*w.z;
+            kick+=delta/r*w.w*cos(10.*q)*exp(-2.6*q*q-1.3*w.z);}
+        vec2 slope=kick+.055*cos(p*.97+vec2(t,-t*.83))+.033*cos(p.yx*2.7+t*1.2);return normalize(vec3(-slope.x,1.,-slope.y));}
     float t=frame.effects.x;
     vec2 grad=simSlope(p);
     grad+=vec2(.055,.037)*cos(dot(p,vec2(2.3,1.55))+t*1.74+sin(p.y*.92));
@@ -122,8 +126,31 @@ vec3 flightTile(vec3 p) {
     vec3 tint=lit?vec3(.16,3.1,1.65):id==0?vec3(2.7,1.24,.15):vec3(.23,.61,1.02);
     return vec3(.045,.078,.105)+ink*tint;
 }
+float flicker(float t,float seed){float p=fract(t*.39+sin(seed)*4.);return p>.77&&p<.89?.14+.65*pow(sin(t*32.),2.):1.;}
+vec3 spectrumColour(){
+    uint mask=deck.telemetry.z;
+    return vec3(float(mask&1u),float((mask>>1)&1u),float((mask>>2)&1u));
+}
+vec3 lampEnergy(Lamp lamp){
+    if(lamp.energy.w<0.)return lamp.energy.rgb*spectrumColour();
+    return lamp.energy.rgb*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.position.x):1.);
+}
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material,s=frame.state.y;
+    if(m==kInterlock){int id=int(h.albedo.x+.5);return ((deck.route[id/32]>>uint(id%32))&1u)!=0u?vec3(.08,3.8,.62):vec3(4.,.09,.02);}
+    if(m==kSpectrum)return vec3(.045)+3.2*spectrumColour();
+    if(m==kViewport){
+        vec2 sky=d.xy/max(.3,abs(d.z));sky+=p.xy*.013;
+        float f=noise3(vec3(sky*3.6,1.9))+.42*noise3(vec3(sky*7.7,6.4));
+        vec2 cells=sky*154.;float stars=float(hash3(ivec3(floor(cells),41))>>8u)/16777216.;
+        float arc=length((sky-vec2(-.14,-.83))*vec2(.83,1.));
+        return vec3(.013,.028,.08)+vec3(.105,.28,.39)*pow(clamp(f,0.,1.),4.)
+             +vec3(.17,.85,1.6)*exp(-37.*abs(arc-.54))+vec3(.78,.92,1.4)*smoothstep(.97,1.,stars)*exp(-20.*dot(fract(cells)-.5,fract(cells)-.5));
+    }
+    if(m==kPulseLamp){int code=int(h.albedo.x+.5);const uint seq[4]=uint[](2u,0u,1u,3u);
+        return seq[deck.telemetry.x]==uint(code)?vec3(.35,4.4,2.5):vec3(.075,.16,.15);}
+    if(m==kDeckPlate)return deck.telemetry.y==uint(h.albedo.x+.5)+1u?vec3(.18,3.2,.54):vec3(.61,.46,.16);
+    if(m==kFilament)return vec3(3.6,1.55,.52)*flicker(frame.effects.x,p.x);
     if(m==kWingGate || m==kWingSensor || m==kWingTrim){
         int k=clamp(int(floor((p.x-120.4)/24.)),0,9);
         if(m==kWingTrim){
@@ -173,7 +200,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint bit=m==kRelayA?1u:m==kRelayB?2u:4u;
     return (s&bit)!=0u?vec3(.15,3.7,2.):vec3(3.3,.62,.09);
 }
-bool emissive(uint m){return m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
+bool emissive(uint m){return m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
 vec3 finish(HitPayload h,vec3 p) {
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);
@@ -185,7 +212,11 @@ vec3 finish(HitPayload h,vec3 p) {
                     (float(gl_LaunchSizeEXT.y)*max(.12,abs(dot(toEye/distance,h.normal))));
     float grain=finishGrain(uv,footprint,h.material);
     vec3 base=h.albedo;
-    if(h.material==kConcrete) {
+    if(h.material==kWoven){
+        vec2 weave=sin(uv*195.);base*=.79+.18*(1.-smoothstep(.002,.019,footprint))*weave.x*weave.y;
+    }else if(h.material==kLabPanel){
+        vec2 p=uv/vec2(2.4,1.45);base=mix(vec3(.73,.80,.79),vec3(.25,.32,.33),.49*max(seam(p.x,.003),seam(p.y,.003)));
+    }else if(h.material==kConcrete) {
         vec2 panel=(uv+vec2(floor(uv.y/1.7)*1.43,0))/vec2(3.66,1.7);
         float joint=max(seam(panel.x,.003),seam(panel.y,.005));
         float run=noise3(vec3(uv.x*3.5,uv.y*.22,8.));

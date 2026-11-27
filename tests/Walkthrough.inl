@@ -7,9 +7,10 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         return CameraView{eye,forward,right*(.665f*size.width/size.height),cross(right,forward)*.665f};
     };
     auto shot=[&](const char* tag,CameraView camera,int ticks=5,bool pt=false,bool splash=false){
-        if(roomAt(camera.eye.x)<8 && std::string_view(tag)!="gallery" && std::string_view(tag)!="pressure")return;
-        state.flags=(pt?1u:0u)|4u;
-        state.room=roomAt(camera.eye.x);state.stations=game.state;state.lift=game.lift;state.pose=game.pose;state.beam=game.beam;state.phase=game.phase;state.stars=game.stars;state.exhibitTime=4.1f;
+
+        if(GetEnvironmentVariableW(L"UNDERTOW_QA_FAST",nullptr,0))return;
+        state.flags=(pt?1u:0u)|(std::string_view(tag).starts_with("hud-")?0u:4u);
+        state.geometryRevision=scene.geometryRevision;state.room=roomAt(camera.eye);state.stations=game.state;state.lift=game.lift;state.pose=game.pose;state.beam=game.beam;state.phase=game.phase;state.stars=game.stars;state.exhibitTime=4.1f;
         state.workshopHud=game.wing.cleared<<3;state.physicsRevision=game.wing.revision;state.nearby=0;state.errorTime=0;
         renderer.resetAccumulation();
         using BenchClock=std::chrono::steady_clock;
@@ -24,10 +25,23 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         if(ticks>=16)std::printf("%s steady submission interval: %.2f ms/frame over %d frames\n",tag,std::chrono::duration<double,std::milli>(BenchClock::now()-begin).count()/(ticks-8),ticks-8);
         renderer.captureBmp(opt.capture.parent_path()/(std::string(tag)+".bmp"));
         unsigned active=0,lights=0;
-        for(const auto& e:scene.instances)active+=e.firstRoom<=state.room+1 && e.lastRoom>=state.room-1;
-        for(int i=0;i<roomCount;i++)if(std::abs(i-state.room)<=1)lights+=scene.lightCounts[i];
+        for(const auto& e:scene.instances)active+=graphDistance(e.firstRoom,state.room)<=1 || graphDistance(e.lastRoom,state.room)<=1;
+        for(int i=0;i<roomCount;i++)if(graphDistance(i,state.room)<=1)lights+=scene.lightCounts[i];
         std::printf("%s -> room %d, %u/%zu instances, %u/%zu lamps\n",tag,state.room,active,scene.instances.size(),lights,scene.lamps.size());
     };
+    for(auto pool:scene.pools){
+        Vec3 top=pool.center+Vec3{pool.w*.61f,1.5f,pool.d*.42f};
+        if(pool.tidal)top.y=scene.floodLevel+1.5f;
+        require(disturbFromView(scene,pool,{top,{0,-1,0},{},{}}),"decorative pool did not react to click");
+        if(!pool.tidal)require(!disturbFromView(scene,pool,{{pool.center.x,top.y,pool.center.z},{0,-1,0},{},{}}),"click passed through bridge");
+    }
+    scene.ripples={};scene.rippleHead=0;
+    std::printf("Water input verified for %zu pools\n",scene.pools.size());
+    if(GetEnvironmentVariableW(L"UNDERTOW_QA_AUDIO",nullptr,0)){
+        Sound sound(true);sound.play(Cue::Switch);sound.play(Cue::Splash);
+        for(int j=0;j<80&&sound.blocksPlayed.load()<8;j++)Sleep(20);
+        require(sound.blocksPlayed.load()>=8,"audio output did not accept stereo samples");std::puts("Stereo audio device accepted ambient and effects");
+    }
     Vec3 aim{0,0,-1};float maxTickRise=0;bool measure=false;
     auto tick=[&](Movement m){
         float before=player.view(1).eye.y;
@@ -48,6 +62,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         return false;
     };
     auto use=[&](int id){int actual=nearbyTerminal(player.position()); if(actual!=id)throw std::runtime_error(std::format("expected terminal {} got {}",id,actual));game.use(actual);};
+#include "DeckRoute.inl"
     moveTo(-7.4f,12.4f);moveTo(-7.4f,4.6f);use(0);require(game.errorTime>0 && !(game.state&7u),"wrong order");
     moveTo(-7.4f,-4);moveTo(7.15f,-4);moveTo(7.15f,-8.18f);moveTo(10,-8.18f);moveTo(10,-7);
     require(!moveTo(12.3f,-7,false) && roomAt(player.position().x)==0 && game.lift[0]==0,"locked door bypass");
@@ -105,8 +120,8 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
 
     require(!(game.state&gates[2].unlock),"wrong detent opened door");
     shot("detent1",bench,16);
-    
-    
+
+
     use(crystalControl);idle(15);require(!(game.state&gates[2].unlock),"unsettled unlock");idle(28);
     require(game.beam.received && (game.state&gates[2].unlock) && (game.state&gpu::kReceiverLit),"RX failed");
     shot("optics",bench,18);
@@ -123,7 +138,9 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     use(7);require(coilLights(game.state)==1,"left bus");moveTo(48.6f,-7.2f);use(9);
     require(coilLights(game.state)==7 && (game.state&(1u<<14)),"grid");
     shot("gallery",viewAt({39.3f,3.0f,.5f},{44.85f,3.09f,7.36f}),12);
+    shot("hud-junction",viewAt({38.5f,3.0f,-2.6f},{44.6f,3.75f,-12.1f}));
     shot("grid",viewAt({38.5f,3.0f,-2.6f},{44.6f,3.75f,-12.1f}));
+    branchTour(3);moveTo(51,-5.f);
     moveTo(51,-7.2f);moveTo(51,-11.6f);moveTo(55,-11.6f);moveTo(56,-6.5f);
     moveTo(59.1f,-5.8f);use(10);moveTo(63,-5.8f);use(11);require(game.errorTime>0,"mismatch");
     moveTo(59.1f,-5.8f);use(10);moveTo(63,-5.8f);use(11);require(game.state&(1u<<17),"final uplink");
@@ -142,6 +159,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         if(j==1)shot("phase",viewAt({89.1f,3.35f,-3.2f},{94.7f,4.57f,-12.7f}),20);
         use(16);require(((game.state>>28)&3)==j+1,"latch");
     }
+    branchTour(6);moveTo(99.f,-5.f);
     moveTo(99.f,-5.75f);moveTo(100.5f,.4f);moveTo(104.6f,.4f);
     shot("dock",viewAt({104.5f,3.23f,.8f},{111.f,3.4f,-10.8f}),20);
     moveTo(110.65f,.4f);moveTo(110.65f,-3);idle(2);
@@ -160,7 +178,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         go(-9.65f,2.7f);aim={0,0,-1};
         if(r==8){
             game.wing.resetCell(scene,r);require(!game.wing.cleared && game.gateOpen(7),"room reset broke entry");
-            go(-7.3f,-6);go(3.45f,-6);idle(170);
+            go(-7.3f,-6);go(3.45f,-6);idle(170);require(!game.gateOpen(8),"one crate bypass");go(-7.3f,-6);go(-7.3f,-1.6f);go(3.45f,-1.6f);idle(170);
             cam("freight",{-5.5f,3.35f,-.15f},{3.6f,2.5f,-7.8f});
         }else if(r==9){
             go(-6,1.6f);use(17);idle(4);use(17);idle(100);require(!game.gateOpen(r),"empty silo bypass");use(17);idle(142);cam("silo",{4.85f,4.86f,-1.45f},{-3.24f,3.97f,-8.25f});idle(1400);require(!game.gateOpen(r),"open outlet bypass");use(17);idle(200);
@@ -194,18 +212,19 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
             cam("impact",{-6.f,3.03f,-3.55f},{2.7f,2.05f,-8.5f});
         }else{
             go(-5,1.6f);use(22);idle(360);go(3,1.6f);use(23);idle(380);
-            cam("polar",{-3.7f,3.35f,-.9f},{1.45f,4.65f,-10.3f});idle(400);go(-5,1.6f);use(22);idle(400);
+            cam("polar",{-3.7f,3.35f,-.9f},{1.45f,4.65f,-10.3f});idle(400);go(-5,1.6f);use(22);idle(400);require(!game.finished(),"one core bypass");go(3,1.6f);use(23);go(7,1.6f);use(192);idle(550);go(-5,1.6f);use(22);idle(360);go(3,1.6f);use(23);idle(700);go(-5,1.6f);use(22);idle(400);
         }
         if(!(game.wing.cleared&(1u<<(r-8)))){dump();throw std::runtime_error(std::format("unsolved room {} score {} switches {} feet {},{},{}",r,game.wing.score[r-8],game.wing.switches[r-8],player.position().x-x,player.position().y,player.position().z));}
-        if(r<17){if(r==8)go(2.9f,-3);if(r==15)go(6,-7);if(r==16){go(-8.9f,-8);go(-8.9f,2.7f);}go((r==8||r==10||r==12||r==15)?(player.position().x-x):9.6f,2.7f);go(9.65f,2.7f);go(9.65f,gates[r].z);moveTo(gates[r].x+2.35f,gates[r].z);}
+        if(r==11||r==15){if(r==15){go(6,-7);go(6,2.7f);}else go(3,2.7f);branchTour(r);go(-9.65f,2.7f);}
+        if(r<17){if(r==8)go(2.9f,-3);if(r==15)go(6,2.7f);if(r==16){go(-8.9f,-8);go(-8.9f,2.7f);}go((r==8||r==10||r==12||r==15)?(player.position().x-x):9.6f,2.7f);go(9.65f,2.7f);go(9.65f,gates[r].z);moveTo(gates[r].x+2.35f,gates[r].z);}
     }
-    require(game.wing.cleared==1023 && game.finished(),"final");
+    require(game.wing.cleared==1023 && game.finished() && scene.solved==((1ull<<totalRooms)-1) && scene.visited==scene.solved,"final completion or visits missing");
     auto cine=departureView(player.view(float(size.width)/size.height),4.6f,float(size.width)/size.height);
     shot("departure",cine,24,true);state.flags=8;state.errorTime=4.6f;renderer.render(cine,size,state);renderer.captureBmp(opt.capture.parent_path()/"ending.bmp");
     game.wing.resetCell(scene,17);require(game.finished(),"local reset erased progression");
     moveTo(cellX(17)-9.65f,2.7f);moveTo(cellX(17)-9.65f,-10);moveTo(gates[16].x-5.7f,-10);
     idle(150);require(roomAt(player.position().x)==16 && game.finished() && game.lift[16]==0,"return after departure");
     game.reset(scene);require(!game.finished() && !game.wing.cleared && !game.stars && game.lift.back()==0,"restart");
-    std::printf("PASS 18 rooms, 17 gates, all ten physical solutions, reset and final. %u frames.\n",frameNumber);
+    std::printf("PASS 50 rooms, 49 gates, all ten physical solutions, reset and final. %u frames.\n",frameNumber);
 }
 

@@ -16,7 +16,7 @@
 // One-shot actions and relative mouse motion since the previous frame.
 struct Input {
     float dx{}, dy{};
-    bool interact{}, jump{}, path{}, help{}, hud{}, reset{}, grab{}, localReset{}, ripple{};
+    bool audio{}, interact{}, jump{}, path{}, help{}, hud{}, reset{}, grab{}, localReset{}, ripple{};
 };
 
 class Window {

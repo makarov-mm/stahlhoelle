@@ -96,6 +96,8 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="src\Decks.cpp" />
+    <ClCompile Include="src\Sound.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Renderer.cpp" />
     <ClCompile Include="src\Scene.cpp" />
@@ -110,6 +112,9 @@
     <ClCompile Include="src\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Decks.h" />
+    <ClInclude Include="src\DeckScene.inl" />
+    <ClInclude Include="src\Sound.h" />
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Player.h" />
     <ClInclude Include="shaders\lettering.h" />
@@ -136,6 +141,7 @@
     <None Include="compile_shaders.bat" />
     <None Include="README.md" />
     <None Include="tests\Walkthrough.inl" />
+    <None Include="tests\DeckRoute.inl" />
     <None Include="shaders\display.comp" />
     <None Include="shaders\water.comp" />
     <None Include="shaders\surfaces.glsl" />

@@ -1,0 +1,311 @@
+void buildDeck(Builder &b, int r) {
+    const auto d = deckRoom(r);
+    const int i = r - 18;
+    const auto c = d.center;
+    const int side = d.side;
+    const float low = d.slot == 0 ? std::min(floorY, floorY + side * 5.4f) : d.base;
+    const float high = (d.slot == 0 ? std::max(floorY, floorY + side * 5.4f) : d.base) + 7.1f;
+    constexpr int finishesByRoom[]{3, 0, 1, 1, 2, 2, 3, 2, 0, 3, 0, 1, 2, 2, 3, 2,
+                                   1, 3, 1, 0, 2, 3, 1, 3, 1, 3, 0, 1, 2, 0, 3, 0};
+    int style = finishesByRoom[i];
+    Finish wall = style == 0 ? Plaster : style == 1 ? Enamel : style == 2 ? Limestone : Gunmetal;
+    Finish trim = style == 0 ? Jade : style == 1 ? Violet : style == 2 ? Amber : Ivory;
+    auto W = [&](float x, float y, float z) { return c + Vec3{x, y, z}; };
+    b.group(r);
+    auto wallPanel = [&](bool nx, int sign, bool opening, float bottom) {
+        float length = nx ? 18.f : 14.f, limit = length * .5f;
+        auto piece = [&](float a, float z, float y0, float y1) {
+            if (y1 - y0 < .02f)
+                return;
+            Vec3 p{c.x, (y0 + y1) * .5f, c.z};
+            if (nx) {
+                p.x += sign * 6.90f;
+                p.z += (a + z) * .5f;
+            } else {
+                p.z += sign * 8.90f;
+                p.x += (a + z) * .5f;
+            }
+            b.box(wall, p, nx ? Vec3{.20f, y1 - y0, z - a} : Vec3{z - a, y1 - y0, .20f}, true);
+        };
+        if (!opening) {
+            piece(-limit, limit, low - .4f, high);
+            return;
+        }
+        piece(-limit, -1.42f, low - .4f, high);
+        piece(1.42f, limit, low - .4f, high);
+        piece(-1.42f, 1.42f, low - .4f, bottom);
+        piece(-1.42f, 1.42f, bottom + 3.8f, high);
+    };
+    for (int s : {-1, 1}) {
+        wallPanel(true, s, d.slot == 1 || (d.slot == 2 && s == 1) || (d.slot == 3 && s == -1), d.base);
+        wallPanel(false, s, d.slot == 0 || (d.slot == 1 && s == -side),
+                  d.slot == 0 && s == side ? floorY + side * 5.4f : d.base);
+    }
+    b.box(Gunmetal, {c.x, high + .14f, c.z}, {14, .28f, 18}, true);
+    if (d.slot == 0) {
+        auto step = [&](float a, float end, float y) {
+            float z = d.entrance.z + side * (a + end) * .5f;
+            b.box(style == 2 ? Limestone : Walkway, {c.x, y - .21f, z}, {13.75f, .42f, end - a + .008f}, true);
+        };
+        step(0, 4.5f, floorY);
+        for (int j = 0; j < 27; j++) {
+            float a = 4.5f + j * .4f, y = floorY + side * (j + 1) * .2f;
+            step(a, a + .4f, y);
+            b.box(j % 5 == 0 ? trim : Mark, {c.x, y + .009f, d.entrance.z + side * (a + .12f)}, {2.1f, .015f, .044f});
+        }
+        step(15.3f, 18, floorY + side * 5.4f);
+        for (float x : {-5.9f, 5.9f})
+            b.tube(Copper, {c.x + x, floorY + 1.0f, d.entrance.z + side * 4.5f},
+                   {c.x + x, floorY + 1.0f + side * 5.4f, d.entrance.z + side * 15.3f}, .075f);
+    } else
+        b.box(style == 2 ? Limestone : Tile, W(0, -.22f, 0), {14, .44f, 18}, true);
+    for (float x : {-5.8f, 5.8f}) {
+        b.box(Black, {c.x + x, high - .18f, c.z}, {.52f, .32f, 15.8f});
+        b.box(style == 2 ? Filament : trim, {c.x + x, high - .36f, c.z}, {.20f, .05f, 14.9f});
+        b.light({c.x + x, high - .68f, c.z},
+                style == 0   ? Vec3{14, 16, 18}
+                : style == 1 ? Vec3{8, 11, 20}
+                : style == 2 ? Vec3{17, 8, 3}
+                             : Vec3{7, 16, 14},
+                .28f);
+        if (style == 2)
+            b.scene.lamps.back().energy.w = 1.f + float(r % 7);
+    }
+    for (float z : {-6.f, -1.9f, 2.2f, 6.35f}) {
+        // Prefabricated ribs leave the centre aisle and all hatch openings clear.
+        if (style == 0) {
+            b.box(Pearl, {c.x, high - .20f, c.z + z}, {13.3f, .26f, .12f});
+            for (float sign : {-1.f, 1.f})
+                b.box(Black, {c.x + sign * 4.65f, high - .19f, c.z + z + .37f}, {1.72f, .27f, .54f});
+        } else if (style == 2) {
+            for (float sign : {-1.f, 1.f}) {
+                b.tube(Iron, {c.x + sign * 6.53f, high - 2.5f, c.z + z}, {c.x + sign * 4.55f, high - .30f, c.z + z},
+                       .14f, 8);
+            }
+            b.box(Copper, {c.x, high - .32f, c.z + z}, {9.4f, .14f, .15f});
+        } else if (style == 1) {
+            b.box(Silver, {c.x, high - .1f, c.z + z}, {11.3f, .08f, 2.14f});
+            b.box(Violet, {c.x, high - .20f, c.z + z + 1.16f}, {7.90f, .09f, .051f});
+        } else {
+            for (float sign : {-1.f, 1.f})
+                b.tube(Copper, {c.x + sign * 3.2f, high - .64f, c.z + z - 1.7f},
+                       {c.x + sign * 3.2f, high - .64f, c.z + z + 1.69f}, .17f);
+        }
+    }
+    if (d.slot != 0 && (i == 3 || i == 11 || i == 23 || i == 27 || i == 31)) {
+        auto port = W(-1.1f, 3.62f, -8.67f);
+        b.box(Iron, port, {8.4f, 4.2f, .20f});
+        b.box(Viewport, port + Vec3{0, 0, .12f}, {7.94f, 3.74f, .04f});
+        for (float x : {-2.05f, 2.05f})
+            b.box(Pearl, port + Vec3{x, 0, .187f}, {.15f, 3.87f, .11f});
+    }
+    float labelWidth = instrument(r).name.size() * .51f;
+    b.box(Black, {c.x + 6.787f, high - 1.24f, c.z - 6.65f + labelWidth * .5f}, {.022f, .82f, labelWidth + .24f});
+    b.sign(Mark, instrument(r).name, {c.x + 6.767f, high - .95f, c.z - 6.65f}, .085f, {0, 0, 1});
+    for (int k = 0; k < 3; k++) {
+        auto p = devicePosition(r, k);
+        auto label = instrument(r).labels[k];
+        if (floorInput(r, k)) {
+            b.box(Stripe, p + Vec3{0, .045f, 0}, {1.58f, .09f, 1.58f});
+            b.group(r, Motion::Fixed, -1, i * 4 + k);
+            b.box(DeckPlate, p + Vec3{0, .105f, 0}, {1.22f, .03f, 1.20f});
+            b.group(r);
+            float width = float(label.size()) * .15f;
+            b.box(Black, p + Vec3{0, .25f, .69f}, {width + .12f, .35f, .06f});
+            b.sign(Mark, label, p + Vec3{-width * .5f, .34f, .732f}, .025f);
+        } else {
+            b.box(Black, p + Vec3{0, .61f, 0}, {1.45f, 1.22f, .68f}, true);
+            b.box(Pearl, p + Vec3{0, 1.28f, 0}, {1.52f, .17f, .79f});
+            b.box(k == 0 ? Jade : k == 1 ? Amber : Violet, p + Vec3{0, 1.39f, 0}, {.35f, .09f, .36f});
+        }
+        if (i == 18) {
+            b.group(r, Motion::Fixed, -1, k);
+            b.tube(PulseLamp, p + Vec3{0, 1.49f, 0}, p + Vec3{0, 2.18f, 0}, .18f);
+            b.group(r);
+        }
+        if (!floorInput(r, k))
+            for (int f : {-1, 1})
+                b.sign(Mark, label, p + Vec3{-f * float(label.size()) * .075f, .98f, f * .352f}, .025f,
+                       {float(f), 0, 0});
+    }
+    // A passenger lift and an independent ladder serve the instrument balcony.
+    if (hasElevator(r)) {
+        Vec3 p = elevatorPosition(r);
+        b.box(Walkway, W(3, 3.f, -4.85f), {5.2f, .30f, 5.12f}, true);
+        for (float dx : {1.55f, 4.45f})
+            b.tube(Iron, W(dx, 0, -2.3f), W(dx, 4.85f, -2.3f), .09f);
+        Vec3 foot = W(5.1f, 0, -1.81f);
+        b.scene.ladderFeet.push_back(foot);
+        for (float dx : {-.40f, .40f})
+            b.tube(Copper, foot + Vec3{dx, 0, -.33f}, foot + Vec3{dx, 4.0f, -.33f}, .061f);
+        for (int j = 0; j <= 11; j++)
+            b.tube(Pearl, foot + Vec3{-.40f, .20f + j * .29f, -.32f}, foot + Vec3{.40f, .20f + j * .29f, -.32f}, .045f);
+        b.group(r, Motion::Platform, -1, i);
+        b.scene.elevators[i] = b.scene.collision.size();
+        b.box(Stripe, p + Vec3{0, .015f, 0}, {2.7f, .17f, 2.65f}, true);
+        b.group(r);
+    }
+    // Each instrument has a full-size physical display facing the aisle.
+    // Units occupy a service bay offset from all door planes, including the split-level foyer.
+    Vec3 rack{c.x - 5.65f, d.slot == 0 ? floorY + side * 5.4f : d.base, c.z + (d.slot == 0 ? side * 7.45f : -5.85f)};
+    b.box(Gunmetal, rack + Vec3{0, .20f, 0}, {1.72f, .40f, 3.04f}, true);
+    constexpr int families[]{0, 1, 0, 2, 3, 4, 5, 4, 5, 0, 3, 1, 4, 3, 6, 7,
+                             1, 0, 5, 4, 6, 4, 5, 2, 2, 6, 3, 1, 7, 3, 6, 5};
+    for (int k = 0; k < 3; k++) {
+        Vec3 a = rack + Vec3{0, 1.45f + .10f * k, float(k - 1) * .86f};
+        switch (families[i]) {
+        case 0: // Bearing housings, toothed wheels and crank pins
+            b.tube(Iron, a - Vec3{.55f, 0, 0}, a + Vec3{.39f, 0, 0}, .68f, 16);
+            break;
+        case 1: // Floating lenses with a silver back and a polished glass face
+            b.tube(Silver, a - Vec3{.30f, 0, 0}, a, .69f, 32);
+            b.tube(k % 2 ? GlassA : GlassB, a, a + Vec3{.31f, 0, 0}, .59f, 32);
+            break;
+        case 2: // Ephemeris rings, with three satellites on angled arms
+            for (int j = 0; j < 24; j++) {
+                auto orbit = [&](int n) {
+                    float t = tau * n / 24;
+                    return a + Vec3{.18f * std::sin(t), .61f * std::sin(t), .61f * std::cos(t)};
+                };
+                b.tube(Copper, orbit(j), orbit(j + 1), .032f, 6);
+            }
+            break;
+        case 3: // Graduated sample columns
+            b.tube(k % 2 ? GlassA : GlassB, a - Vec3{0, .96f, 0}, a + Vec3{0, 1.35f + .2f * k, 0}, .31f, 16);
+            for (int j = 0; j < 5; j++)
+                b.tube(Pearl, a + Vec3{0, j * .35f - .75f, 0}, a + Vec3{0, j * .35f - .72f, 0}, .33f, 12);
+            break;
+        case 4: // Tuned pipes with stepped lengths and bolted valve flanges
+            b.tube(Copper, a - Vec3{0, 1.02f, 0}, a + Vec3{0, 1.05f + k * .51f, 0}, .24f, 12);
+            b.tube(Iron, a, a + Vec3{.50f, 0, 0}, .38f, 12);
+            break;
+        case 5: // Relay modules with individually wired sockets
+            b.box(Black, a, {.82f, 1.7f, .71f});
+            for (int j = 0; j < 4; j++)
+                b.tube(j % 2 ? Copper : Pearl, a + Vec3{-.27f, .78f, .08f * j}, a + Vec3{-.72f, 1.48f, .08f * j}, .025f,
+                       6);
+            break;
+        case 6: // Sliding weights on guide rails
+            b.box(Pearl, a - Vec3{0, .36f, 0}, {1.04f, 1.17f, .68f});
+            b.tube(Copper, a - Vec3{0, 1.04f, 0}, a + Vec3{0, 1.52f, 0}, .089f);
+            break;
+        case 7: // A tension frame with taut warp threads / glowing kiln elements
+            b.box(Iron, a + Vec3{0, 1.12f, 0}, {.6f, .15f, .88f});
+            for (int j = 0; j < 6; j++)
+                b.tube(i == 28 ? Linen : Amber, a + Vec3{0, -.92f, .12f * j - .3f}, a + Vec3{0, 1.1f, .12f * j - .3f},
+                       .028f, 6);
+            break;
+        }
+        auto pivot = a + Vec3{.61f, 0, 0};
+        b.group(r, Motion::InstrumentDial, -1, k, pivot);
+        b.tube(Pearl, {-.12f, 0, 0}, {.09f, 0, 0}, .10f);
+        b.tube(k == 0 ? Jade : k == 1 ? Amber : Violet, {.11f, 0, 0}, {.11f, .51f, 0}, .046f, 8);
+        b.tube(Mark, {.11f, .49f, 0}, {.19f, .49f, 0}, .077f, 8);
+        b.group(r);
+    }
+    if (i == 1) {
+        Vec3 lens = W(0, 3.1f, 8.58f);
+        b.box(Iron, lens, {6.8f, 3.86f, .24f});
+        for (float dx : {-2.1f, 0.f, 2.1f}) {
+            auto a = lens + Vec3{dx, 0, -.22f};
+            b.tube(Spectrum, a, a + Vec3{0, 0, .06f}, .88f, 32);
+            verticalRing(b, Copper, a - Vec3{0, 0, .04f}, 1.02f, .10f);
+        }
+        b.light(lens + Vec3{0, 0, -1.28f}, {14, 14, 14}, .43f);
+        b.scene.lamps.back().energy.w = -1;
+    }
+    if (i == 24) {
+        Vec3 origin = rack + Vec3{1.5f, 2.65f, 0};
+        b.box(Black, origin + Vec3{0, 0, .10f}, {4.45f, 4.45f, .16f});
+        for (int k = 0; k < 2; k++) {
+            float radius = k ? 1.80f : 1.17f;
+            verticalRing(b, k ? Copper : Pearl, origin, radius, .042f);
+            b.group(r, Motion::Orbit, -1, k, origin - Vec3{0, 0, .21f});
+            b.tube(k ? Violet : Jade, {0, radius, 0}, {0, radius, .17f}, k ? .18f : .14f, 16);
+            b.group(r);
+        }
+        b.tube(Amber, origin - Vec3{0, 0, .35f}, origin, .28f, 24);
+    }
+    if (i == 13 || i == 29) {
+        for (int k = 0; k < 3; k++) {
+            Vec3 a = W(-2.3f + 1.65f * k, .45f, 7.f);
+            b.tube(Black, a - Vec3{0, .38f, 0}, a, .55f);
+            b.tube(GlassA, a, a + Vec3{0, 2.6f, 0}, .40f, 16);
+            b.group(r, Motion::MeterColumn, -1, k, a);
+            b.tube(Jade, {0, 0, 0}, {0, 1, 0}, .32f, 16);
+            b.group(r);
+        }
+    }
+    if (d.slot != 0 && (i == 6 || i == 13 || i == 26 || i == 29)) {
+        basin(b, c.x + 3.9f, c.z + 6.4f, 1.92f, 1.12f, d.base + .61f);
+    }
+    // Place exhibits in the wall bays, keeping all entrances and the stair centre clear.
+    if (d.slot != 0) {
+        auto p = W(-3.7f, 0, 5.6f);
+        if (i % 8 == 1 || i % 8 == 3) {
+            for (int j = 0; j < 3; j++)
+                b.box(Silver, p + Vec3{j * 1.35f, 2.65f, 0}, {1.16f, 3.65f, .12f});
+        } else if (i % 8 == 2 || i % 8 == 6) {
+            for (int j = 0; j < 6; j++) {
+                Vec3 a = p + Vec3{j * .48f, 1.1f + j * .30f, 0};
+                b.tube(j % 2 ? Copper : Pearl, a, p + Vec3{j * .48f, 5.85f, 0}, .14f);
+            }
+        } else {
+            for (int j = 0; j < 3; j++) {
+                Vec3 a = p + Vec3{j * 1.45f, 0, 0};
+                b.tube(Iron, a, a + Vec3{0, .48f, 0}, .65f);
+                b.tube(j % 2 ? GlassB : GlassA, a + Vec3{0, .49f, 0}, a + Vec3{0, 2.5f + j * .48f, 0}, .54f, 6 + j);
+            }
+        }
+        b.light(p + Vec3{1.3f, 2.8f, -1.5f}, style == 2 ? Vec3{2, 5, 4} : Vec3{8, 5, 11}, .22f);
+    }
+    if (i == 4 || i == 18 || i == 28) {
+        Vec3 pin = {c.x - 6.28f, high - 1.2f, c.z + 4.8f};
+        b.tube(Iron, pin, pin + Vec3{3.4f, 0, 0}, .066f);
+        b.group(r, Motion::Cloth, -1, 0, pin);
+        b.triangle(Linen, {0, 0, 0}, {1, 0, 0}, {0, 1, 0});
+        b.flush();
+        Instance tile = b.scene.instances.back();
+        for (int n = 1; n < 30; n++) {
+            tile.motionIndex = n;
+            b.scene.instances.push_back(tile);
+        }
+        b.group(r);
+    }
+    if (i % 3 == 1) {
+        Vec3 source = {c.x - 5.9f, low + .35f, c.z + 5.6f};
+        b.group(r, Motion::Mote, -1, 0, source);
+        b.box(style == 2 ? Pearl : Jade, {0, 0, 0}, {.033f, .056f, .033f});
+        b.flush();
+        Instance mote = b.scene.instances.back();
+        for (int j = 1; j < 20; j++) {
+            mote.motionIndex = j;
+            b.scene.instances.push_back(mote);
+        }
+        b.group(r);
+    }
+    // The door is shared by its two graph endpoints.
+    Vec3 p = d.entrance;
+    bool across = d.slot >= 2;
+    Vec3 width = across ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+    b.group(d.parent, Motion::Fixed, r);
+    for (float sign : {-1.f, 1.f})
+        b.box(Copper, p + width * (sign * 1.47f) + Vec3{0, 1.92f, 0},
+              across ? Vec3{.53f, 3.84f, .12f} : Vec3{.12f, 3.84f, .53f});
+    Vec3 normal = across ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
+    std::string_view plaque = d.slot == 0 ? (side > 0 ? "UPPER CIRCUIT" : "LOWER CIRCUIT") : instrument(r).name;
+    for (float f : {-1.f, 1.f}) {
+        Vec3 a = p + normal * (.44f * f) + Vec3{0, 4.16f, 0};
+        Vec3 right = across ? width * (-f) : width * f;
+        float size = .034f, w = float(plaque.size()) * size * 6.f;
+        b.box(Black, a, across ? Vec3{.09f, .54f, w + .26f} : Vec3{w + .26f, .54f, .09f});
+        b.sign(Mark, plaque, a + normal * (.051f * f) - right * (w * .5f) + Vec3{0, .12f, 0}, size, right);
+    }
+    b.group(d.parent, Motion::BranchDoor, r, i);
+    b.scene.extraDoors[i] = b.scene.collision.size();
+    b.box(Enamel, p + Vec3{0, 1.90f, 0}, across ? Vec3{.29f, 3.8f, 2.84f} : Vec3{2.84f, 3.8f, .29f}, true);
+    b.box(Stripe, p + Vec3{0, .55f, 0}, across ? Vec3{.32f, .17f, 2.68f} : Vec3{2.68f, .17f, .32f});
+    b.group(d.parent, Motion::Fixed, r, 17 + i);
+    b.box(Interlock, p + width * 1.57f + Vec3{0, 2.70f, 0}, across ? Vec3{.58f, .69f, .19f} : Vec3{.19f, .69f, .58f});
+    b.group(r);
+}
