@@ -1,3 +1,17 @@
+void addBenchBeam(Builder &b, int room) {
+    // Reuse the original beam and impact meshes so both benches share scattering and refraction materials.
+    const std::size_t previous = b.scene.instances.size();
+    for (std::size_t i = 0; i < previous; ++i) {
+        Instance v = b.scene.instances[i];
+        if (v.firstRoom != rooms::optics || (v.motion != Motion::Beam && v.motion != Motion::Impact))
+            continue;
+        v.firstRoom = v.lastRoom = room;
+        if (room == mirrorPool::room && v.motion == Motion::Beam && v.motionIndex >= 2)
+            continue;
+        b.scene.instances.push_back(v);
+    }
+}
+
 // Both galleries and the open throat use the tracer's coordinate frame.
 void buildLightWell(Builder &b) {
     using namespace lightWell;
@@ -104,15 +118,115 @@ void buildLightWell(Builder &b) {
                {0, 0, 1});
         box(landing ? Violet : Amber, {west - .14f, y + 2.82f, z - 1.47f}, {.08f, .52f, .055f});
     }
-    // Reuse the original beam and impact meshes so both benches share scattering and refraction materials.
-    const std::size_t previous = b.scene.instances.size();
-    for (std::size_t i = 0; i < previous; ++i) {
-        Instance v = b.scene.instances[i];
-        if (v.firstRoom != rooms::optics || (v.motion != Motion::Beam && v.motion != Motion::Impact))
-            continue;
-        v.firstRoom = v.lastRoom = room;
-        b.scene.instances.push_back(v);
+    addBenchBeam(b, room);
+}
+
+// A flooded optical bench in the space between two landings of the press gallery.
+void buildMirrorPool(Builder &b) {
+    using namespace mirrorPool;
+    const Vec3 c = deckRoom(room).center;
+    auto box = [&](Finish f, Vec3 at, Vec3 size, bool solid = false) { b.box(f, c + at, size, solid); };
+    auto tube = [&](Finish f, Vec3 a, Vec3 z, float r) { b.tube(f, c + a, c + z, r, 24); };
+    constexpr float end = 8.88f, roof = 4.15f, mid = (west + east) * .5f, w = east - west;
+    box(BasinTile, {mid, lower - .13f, 0}, {w, .26f, 2 * end}, true);
+    box(Gunmetal, {mid, roof + .12f, 0}, {w, .24f, 2 * end}, true);
+    box(Enamel, {east + .09f, (lower + roof) * .5f, 0}, {.18f, roof - lower, 2 * end}, true);
+    for (float z : {-end, end})
+        box(Gunmetal, {mid, (lower + roof) * .5f, z}, {w, roof - lower, .16f}, true);
+    auto deck = [&](float a, float h, float z, float k) {
+        box(Walkway, {(a + h) * .5f, -.12f, (z + k) * .5f}, {h - a, .24f, k - z}, true);
+    };
+    deck(west, x0, -end, end);
+    deck(x1, east, -end, end);
+    deck(x0, x1, -end, z0);
+    deck(x0, x1, z1, end);
+    for (float x : {x0, x1}) {
+        box(Copper, {x, .03f, (z0 + z1) * .5f}, {.12f, .06f, z1 - z0});
+        // A low glazed sill leaves the view from the hold valve unobstructed.
+        box(GlassA, {x, .28f, (z0 + z1) * .5f}, {.075f, .56f, z1 - z0}, true);
+        for (float z : {z0, z1})
+            tube(Iron, {x, lower, z}, {x, .70f, z}, .075f);
     }
+    for (float z : {z0, z1}) {
+        box(Black, {(x0 + x1) * .5f, .75f, z}, {x1 - x0, .07f, .08f}, true);
+        box(Amber, {(x0 + x1) * .5f, .015f, z}, {x1 - x0, .045f, .09f});
+    }
+    const float waterDepth = waterBase + maxLevel - lower + .12f;
+    for (float x : {x0, x1})
+        box(GlassA, {x, lower + waterDepth * .5f, (z0 + z1) * .5f}, {.09f, waterDepth, z1 - z0}, true);
+    for (float z : {z0, z1})
+        box(GlassA, {(x0 + x1) * .5f, lower + waterDepth * .5f, z}, {x1 - x0, waterDepth, .09f}, true);
+    // Basin steps meet the lower service walkway through a short stair over the rim.
+    for (int i = 0; i < 18; ++i) {
+        float h = (i + 1) * waterDepth / 18.f;
+        box(Iron, {x1 - .62f, lower + h * .5f, z0 + .35f + i * .39f}, {1.02f, h, .4f}, true);
+        box(Walkway, {x1 + .56f, lower + h * .5f, z0 + .35f + i * .39f}, {1.0f, h, .4f}, true);
+    }
+    box(Stripe, {x1, lower + waterDepth + .04f, z0 + 6.98f}, {2.14f, .08f, .88f}, true);
+    b.scene.pools.push_back(
+        {room, world({(x0 + x1) * .5f, waterBase, (z0 + z1) * .5f}), (x1 - x0) * .5f, (z1 - z0) * .5f, false, true});
+    b.group(room, Motion::MirrorWater);
+    b.quad(Water, world({x0, waterBase, z0}), world({x0, waterBase, z1}), world({x1, waterBase, z1}),
+           world({x1, waterBase, z0}));
+    b.group(room, Motion::MirrorFloat);
+    const Vec3 base{mirror.x, floatTop, mirror.z};
+    b.scene.mirrorFloatBox = b.scene.collision.size();
+    box(Stripe, base - Vec3{0, .125f, 0}, {2.39f, .25f, 2.38f}, true);
+    for (float side : {-1.f, 1.f}) {
+        tube(Copper, base + Vec3{side * .98f, -.20f, -1.12f}, base + Vec3{side * .98f, -.20f, 1.12f}, .21f);
+        tube(Iron, base + Vec3{side * .84f, 0, 0}, mirror + Vec3{side * .84f, 0, 0}, .048f);
+    }
+    const Vec3 dx{.81f, 0, 0}, slope{0, .73f * normal.y, -.73f * normal.z};
+    b.quad(Silver, world(mirror - dx - slope), world(mirror + dx - slope), world(mirror + dx + slope),
+           world(mirror - dx + slope));
+    for (float sign : {-1.f, 1.f}) {
+        tube(Pearl, mirror + dx * sign - slope, mirror + dx * sign + slope, .034f);
+        tube(Copper, mirror + slope * sign - dx, mirror + slope * sign + dx, .038f);
+    }
+    b.scene.mirrorFaceBox = b.scene.collision.size();
+    b.scene.collision.push_back({world(mirror - Vec3{.84f, .52f, .52f}), world(mirror + Vec3{.84f, .52f, .52f})});
+    b.group(room);
+    tube(Gunmetal, source, source + Vec3{0, .76f, 0}, .35f);
+    tube(Copper, source, source + Vec3{0, .14f, 0}, .40f);
+    box(Black, mirrorPool::receiver + Vec3{0, 0, .095f}, {1.96f, 4.88f, .19f}, true);
+    for (int j = -5; j <= 5; ++j)
+        box(j ? Pearl : Amber, mirrorPool::receiver + Vec3{.79f, j * .40f, -.025f}, {j ? .20f : .36f, .035f, .04f});
+    tube(Copper, mirrorPool::receiver + Vec3{0, 0, .018f}, mirrorPool::receiver - Vec3{0, 0, .012f}, radius + .07f);
+    tube(Black, mirrorPool::receiver - Vec3{0, 0, .013f}, mirrorPool::receiver - Vec3{0, 0, .024f}, radius);
+    b.sign(Mark, "RX", world(mirrorPool::receiver + Vec3{.21f, .71f, -.022f}), .025f, {-1, 0, 0});
+    b.group(room, Motion::PoolSignal);
+    tube(Beam, source, source - Vec3{0, .023f, 0}, .20f);
+    b.group(room, Motion::PoolSignal, -1, 1);
+    tube(Jade, mirrorPool::receiver - Vec3{0, 0, .025f}, mirrorPool::receiver - Vec3{0, 0, .035f}, radius);
+    b.group(room);
+    box(Gunmetal, pump + Vec3{0, .55f, 0}, {1.18f, 1.10f, .72f}, true);
+    box(Jade, pump + Vec3{0, 1.14f, 0}, {.35f, .09f, .34f});
+    b.sign(Mark, "PUMP", world(pump + Vec3{-.32f, .92f, .369f}), .023f);
+    const Vec3 outlet{x0 + .6f, waterBase + maxLevel + .24f, z0 + .4f};
+    tube(Copper, pump + Vec3{.46f, .61f, 0}, {outlet.x, lower + .61f, pump.z}, .17f);
+    tube(Copper, {outlet.x, lower + .61f, pump.z}, {outlet.x, outlet.y + .33f, pump.z}, .17f);
+    tube(Copper, {outlet.x, outlet.y + .33f, pump.z}, outlet + Vec3{0, .33f, 0}, .17f);
+    tube(Iron, outlet + Vec3{0, .33f, 0}, outlet, .20f);
+    b.group(room, Motion::ReturnJet, -1, 0, world(outlet));
+    b.tube(GlassB, {0, -1, 0}, {0, 0, 0}, .10f, 12);
+    b.group(room);
+    box(Black, valve + Vec3{0, .40f, 0}, {.46f, .80f, .45f}, true);
+    box(Amber, valve + Vec3{0, .84f, 0}, {.37f, .08f, .33f});
+    b.sign(Mark, "HOLD", world(valve + Vec3{.19f, .69f, -.235f}), .014f, {-1, 0, 0});
+    for (int i = 0; i < 2; ++i) {
+        const float y = i ? lower : 0, z = i ? -7.1f : 6.7f;
+        box(Black, {west - .11f, y + 3.58f, z}, {.12f, .47f, 2.92f});
+        b.sign(Mark, i ? "B1 PUMP" : "00 SIGHT", world({west - .18f, y + 3.75f, z - .78f}), .03f, {0, 0, 1});
+        box(i ? Jade : Amber, {mid, y + 3.72f, z}, {3.16f, .09f, .14f});
+        b.light(world({mid, y + 3.55f, z}), i ? Vec3{4, 14, 11} : Vec3{14, 9, 4}, .35f);
+    }
+    for (float z : {-2.5f, 3.35f}) {
+        box(Jade, {east - .14f, -2.48f, z}, {.07f, .07f, 3.02f});
+        b.light(world({east - .42f, -2.12f, z}), {3, 8, 12}, .24f);
+    }
+    b.light(world(mirrorPool::receiver), {3, 13, 9}, .17f);
+    b.scene.lamps.back().energy.w = gpu::kShaftSpot;
+    addBenchBeam(b, room);
 }
 
 // Freight shaft, pump landing and the flooded return through the relay gallery.
@@ -254,7 +368,7 @@ void buildDeck(Builder &b, int r) {
             }
             b.box(wall, p, nx ? Vec3{.20f, y1 - y0, z - a} : Vec3{z - a, y1 - y0, .20f}, true);
         };
-        if (nx && sign == 1 && r == lightWell::room) {
+        if (nx && sign == 1 && (r == lightWell::room || r == mirrorPool::room)) {
             // Two landings onto the same light well, one at each end of the existing staircase.
             piece(-limit, -8.50f, low - .4f, high);
             piece(-8.50f, -5.55f, low + 3.3f, high);
@@ -301,6 +415,8 @@ void buildDeck(Builder &b, int r) {
     buildPumpBay(b, r);
     if (r == lightWell::room)
         buildLightWell(b);
+    if (r == mirrorPool::room)
+        buildMirrorPool(b);
     for (float x : {-5.8f, 5.8f}) {
         b.box(Black, {c.x + x, high - .18f, c.z}, {.52f, .32f, 15.8f});
         b.box(style == 2 ? Filament : trim, {c.x + x, high - .36f, c.z}, {.20f, .05f, 14.9f});

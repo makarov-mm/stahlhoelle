@@ -274,3 +274,26 @@ BeamPath trace(const OpticsPose &pose) {
     return path;
 }
 } // namespace lightWell
+
+BeamPath mirrorPool::trace(float rise) {
+    const Vec3 centre = world(mirror + Vec3{0, rise, 0}), emitter = world(source);
+    const Vec3 incident{0, -1, 0};
+    Hit face;
+    intersectPanel(emitter, incident, face, centre, normal, {1, 0, 0}, .81f, .73f, Surface::Mirror1);
+    BeamPath path;
+    if (!std::isfinite(face.t))
+        return path;
+    const Vec3 bounce = emitter + incident * face.t;
+    path.segments[path.count++] = {emitter, bounce};
+    const Vec3 reflected = normalize(incident - normal * (2 * dot(normal, incident)));
+    Hit screen;
+    const Vec3 rx = world(receiver);
+    intersectPanel(bounce, reflected, screen, rx, {0, 0, -1}, {1, 0, 0}, .98f, 2.44f, Surface::Receiver);
+    if (!std::isfinite(screen.t))
+        return path;
+    const Vec3 spot = bounce + reflected * screen.t;
+    path.segments[path.count++] = {bounce, spot};
+    path.received = length(spot - rx) <= radius;
+    path.impactNormal = screen.normal;
+    return path;
+}

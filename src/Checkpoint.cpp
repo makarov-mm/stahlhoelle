@@ -108,6 +108,10 @@ void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float
         array(s.shaft.stops);
         array(s.shaft.pose);
     }
+    if (version >= 5) {
+        auto &f = s.floatCircuit;
+        visit(f.primed, f.started, f.held, f.draining, f.level, f.rise, f.speed, f.exposure);
+    }
     for (size_t i = 0; i < w.bodies.size(); ++i) {
         if (version < 3 && actorSpecs()[i].role == Role::Impeller)
             break;
@@ -125,9 +129,9 @@ bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
     values.imbue(std::locale::classic());
     values << std::setprecision(std::numeric_limits<double>::max_digits10);
     auto write = [&](const auto &...v) { ((values << v << ' '), ...); };
-    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 4);
+    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 5);
     const auto data = values.str();
-    const std::string bytes = "UNDERTOW 4 " + std::to_string(checksum(data)) + "\n" + data;
+    const std::string bytes = "UNDERTOW 5 " + std::to_string(checksum(data)) + "\n" + data;
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
@@ -165,7 +169,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const int version = bytes.starts_with("UNDERTOW 1 ")   ? 1
                         : bytes.starts_with("UNDERTOW 2 ") ? 2
                         : bytes.starts_with("UNDERTOW 3 ") ? 3
-                                                           : 4;
+                        : bytes.starts_with("UNDERTOW 4 ") ? 4
+                                                           : 5;
     if (bytes.substr(0, split) != "UNDERTOW " + std::to_string(version) + " " + std::to_string(checksum(payload)))
         return false;
     std::istringstream values(payload);
@@ -185,6 +190,16 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         return false;
     values >> std::ws;
     if (!values.eof())
+        return false;
+    auto &f = s.floatCircuit;
+    if (version < 5 && s.decks.complete(mirrorPool::room)) {
+        f.primed = f.started = f.held = true;
+        f.level = f.rise = mirrorPool::receiver.y - mirrorPool::mirror.y;
+        f.exposure = .55f;
+    }
+    if (f.level < 0 || f.level > mirrorPool::maxLevel || f.rise < 0 || f.rise > mirrorPool::maxLevel + .05f ||
+        std::abs(f.speed) > 3.f || f.exposure < 0 || f.exposure > .55f || (f.started && !f.primed) ||
+        (!f.started && (f.held || f.draining || f.level != 0 || f.rise != 0 || f.speed != 0 || f.exposure != 0)))
         return false;
     if (version < 4 && s.decks.complete(lightWell::room)) {
         s.shaft.powered = true;

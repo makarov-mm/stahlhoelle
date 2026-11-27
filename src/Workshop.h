@@ -10,6 +10,7 @@
 #include <vector>
 
 struct Scene;
+struct Box;
 
 // Rooms are numbered from west to east; gate `i` separates rooms `i` and `i + 1`.
 namespace rooms {
@@ -73,7 +74,9 @@ struct Workshop {
     float dockFill{}, pontoonRise{}, pontoonSpeed{};
     bool installImpeller();
     void updatePump(Scene &, Vec3 feet, float dt);
-    void moveLiftCargo(Scene &, int room, float oldTop, float newTop);
+    void moveLiftCargo(Scene &, int room, const Box &platform, float oldTop, float newTop);
+    void advanceFloat(const Scene &, int room, const Box &deck, Vec3 feet, float water, float &rise, float &speed,
+                      float dt) const;
     unsigned calibrated{};          // bit by annex index, latched once its physical calibration succeeds
     std::array<int, 2> scaleLoad{}; // kilograms on each track-scale pan
     float filterExposure{};

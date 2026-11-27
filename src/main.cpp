@@ -252,12 +252,17 @@ void run(const Options &opt) {
         if (input.localReset && !ending) {
             // Backspace puts the current room back; what has been unlocked stays unlocked.
             if (startRoom >= mainRooms) {
-                if (startRoom != lightWell::room || !station.decks.complete(startRoom)) {
+                if ((startRoom != lightWell::room && startRoom != mirrorPool::room) ||
+                    !station.decks.complete(startRoom)) {
                     station.decks.meters[startRoom - mainRooms] = {};
                 }
                 if (startRoom == lightWell::room) {
                     station.shaft = {};
                     station.shaft.powered = station.decks.complete(startRoom);
+                }
+                if (startRoom == mirrorPool::room) {
+                    station.floatCircuit = {};
+                    station.floatCircuit.primed = station.decks.complete(startRoom);
                 }
                 station.decks.ascending[startRoom - mainRooms] = false;
             }

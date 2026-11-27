@@ -317,7 +317,7 @@ class Builder {
                 z1 = r ? 10.f : 20.f;
             } else {
                 x0 = c.x - 7;
-                x1 = c.x + (r == lightWell::room ? lightWell::east : 7.f);
+                x1 = c.x + (r == lightWell::room ? lightWell::east : r == mirrorPool::room ? mirrorPool::east : 7.f);
                 z0 = c.z - (r == transferPump::dockRoom ? transferPump::galleryEnd : 9.f);
                 z1 = c.z + 9;
             }

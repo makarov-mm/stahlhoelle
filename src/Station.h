@@ -187,6 +187,23 @@ struct Optics {
 };
 } // namespace lightWell
 
+namespace mirrorPool {
+inline constexpr int room = mainRooms + sideRoom::sedimentPress, startPump = 200, holdValve = 201;
+inline constexpr float west = 6.9f, east = 16.f, lower = -5.4f, waterBase = -5.12f, maxLevel = 3.38f;
+inline constexpr float x0 = 9.15f, x1 = 14.65f, z0 = -3.95f, z1 = 5.70f;
+inline constexpr Vec3 mirror{11.85f, -4.03f, .15f}, source{mirror.x, 3.39f, mirror.z};
+inline constexpr Vec3 receiver{mirror.x, -1.88f, 4.68f}, normal{0, .70710678f, .70710678f};
+inline constexpr float radius = .34f, floatTop = waterBase + .18f;
+inline constexpr Vec3 pump{8.42f, lower, -6.28f}, valve{8.70f, 0, 1.48f};
+[[nodiscard]] inline Vec3 world(Vec3 p) { return deckRoom(room).center + p; }
+[[nodiscard]] BeamPath trace(float rise);
+struct Circuit {
+    bool primed{}, started{}, held{}, draining{};
+    float level{}, rise{}, speed{}, exposure{};
+    bool operator==(const Circuit &) const = default;
+};
+} // namespace mirrorPool
+
 // ---- Launch dock ---------------------------------------------------------------
 
 // Floor plates to step on, in order.
@@ -208,6 +225,7 @@ class Station {
     float phase{};     // resonance sweep, 0..1
     unsigned stars{};  // plates of the star route visited so far
     lightWell::Optics shaft;
+    mirrorPool::Circuit floatCircuit;
     Workshop wing;
     Decks decks;
 
@@ -234,6 +252,7 @@ class Station {
   private:
     friend class Checkpoint;
     void turnOptic(int axis);
+    void updateMirrorPool(Scene &, Vec3 feet, float dt);
 
     OpticsPose startPose = homePose, targetPose = homePose, turnTime{1, 1, 1};
     int lastPlate = -1;

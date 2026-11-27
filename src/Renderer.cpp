@@ -628,18 +628,35 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             continue;
         VkAccelerationStructureInstanceKHR e = templates_[i];
         const Vec3 p = part.pivot;
-        const BeamPath &beam = part.firstRoom == lightWell::room ? level_.shaftBeam : state.beam;
+        const BeamPath &beam = part.firstRoom == lightWell::room    ? level_.shaftBeam
+                               : part.firstRoom == mirrorPool::room ? level_.poolBeam
+                                                                    : state.beam;
         switch (part.motion) {
         case BranchDoor:
             e.transform.matrix[1][3] = level_.extraLift[part.motionIndex];
             break;
-        case ReturnJet:
-            if (!level_.pumpOnline)
+        case ReturnJet: {
+            const bool pool = part.firstRoom == mirrorPool::room;
+            if (pool ? !level_.mirrorCircuit.started || level_.mirrorCircuit.held || level_.mirrorCircuit.draining
+                     : !level_.pumpOnline)
                 e.mask = 0;
             e.transform.matrix[0][3] = p.x;
             e.transform.matrix[1][3] = p.y;
             e.transform.matrix[2][3] = p.z;
-            e.transform.matrix[1][1] = p.y - (deckRoom(transferPump::dockRoom).base + .15f + level_.dockFill);
+            e.transform.matrix[1][1] =
+                p.y - (pool ? mirrorPool::world({0, mirrorPool::waterBase + level_.mirrorCircuit.level, 0}).y
+                            : deckRoom(transferPump::dockRoom).base + .15f + level_.dockFill);
+            break;
+        }
+        case MirrorWater:
+            e.transform.matrix[1][3] = level_.mirrorCircuit.level;
+            break;
+        case MirrorFloat:
+            e.transform.matrix[1][3] = level_.mirrorCircuit.rise;
+            break;
+        case PoolSignal:
+            if (!(part.motionIndex ? level_.poolBeam.received : level_.mirrorCircuit.started))
+                e.mask = 0;
             break;
         case ReturnLevel:
             e.transform.matrix[1][3] = level_.dockFill;
@@ -1085,7 +1102,8 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
                         static_cast<std::uint32_t>(level_.pressedPlate + 1),
                         static_cast<std::uint32_t>(mixer.a | (mixer.b << 1) | (mixer.c << 2)),
                         static_cast<uint32_t>(level_.solved >> mainRooms)};
-    const auto &shaft = level_.shaftBeam;
+    // The two optical annexes never share a visibility set; both use the same strike-light slot.
+    const auto &shaft = visibleRooms_[state.room][mirrorPool::room] ? level_.poolBeam : level_.shaftBeam;
     if (shaft.count && shaft.impactNormal != Vec3{})
         packet.shaftSpot = toVec4(shaft.segments[shaft.count - 1].b + shaft.impactNormal * .14f, 1.f);
     const Reading &scale = level_.meters[sideRoom::trackScale];
@@ -1148,9 +1166,27 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             hint = prismLit ? "LIGHT BELOW / TURN THE PRISM TOWARD RX."
                             : "SHUTTER OPEN / STEER BOTH UPPER MIRRORS INTO THE WELL.";
         }
+        if (state.room == mirrorPool::room && level_.mirrorCircuit.primed) {
+            const auto &f = level_.mirrorCircuit;
+            if (done(state.room) && f.started && f.exposure >= .55f)
+                hint = "OPTICAL LOCK LATCHED / CARRIER WAVE HATCH OPEN.";
+            else if (!f.started)
+                hint = "FILTER READY / START THE CIRCULATION PUMP ON B1.";
+            else if (f.held && !level_.poolBeam.received)
+                hint = "LEVEL HELD / RELEASE THE VALVE FOR ANOTHER PASS.";
+            else
+                hint = "SIGHT THROUGH THE DECK OPENING / HOLD THE SPOT ON RX.";
+        }
         line(1, hint);
         const int beat = pulsePhase(level_.clock);
-        if (state.room == lightWell::room && level_.emitterOpen) {
+        if (state.room == mirrorPool::room && level_.mirrorCircuit.started) {
+            const auto &f = level_.mirrorCircuit;
+            line(2, std::format("{}   RX {}",
+                                f.held       ? "HOLD"
+                                : f.draining ? "RETURN"
+                                             : "FILL",
+                                level_.poolBeam.received ? "LIT" : "DARK"));
+        } else if (state.room == lightWell::room && level_.emitterOpen) {
             const float lowerFace = deckRoom(lightWell::room).base - lightWell::slab;
             const bool down =
                 std::ranges::any_of(rays, [&](const BeamSegment &leg) { return leg.b.y < lowerFace - .01f; });
@@ -1168,7 +1204,11 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             line(2, records[state.room - mainRooms - sideRoom::loomTension]);
         }
         // FrameState::nearby is the device id + 1.
-        if (state.nearby > lightWell::firstConsole && state.nearby <= lightWell::firstConsole + 3) {
+        if (state.nearby == mirrorPool::startPump + 1)
+            line(3, level_.mirrorCircuit.started ? "PUMP ONLINE" : "E   START PUMP");
+        else if (state.nearby == mirrorPool::holdValve + 1)
+            line(3, level_.mirrorCircuit.held ? "E   RELEASE LEVEL" : "E   HOLD LEVEL");
+        else if (state.nearby > lightWell::firstConsole && state.nearby <= lightWell::firstConsole + 3) {
             constexpr std::string_view names[]{"E   TURN AZIMUTH MIRROR", "E   TILT SHAFT MIRROR",
                                                "E   ROTATE RETURN PRISM"};
             line(3, names[state.nearby - lightWell::firstConsole - 1]);

@@ -53,6 +53,9 @@ int roomAt(Vec3 p) {
     const Vec3 bay = p - deckRoom(lightWell::room).center;
     if (bay.x >= lightWell::west && bay.x <= lightWell::east && std::abs(bay.z) <= lightWell::endZ)
         return lightWell::room;
+    const Vec3 cistern = p - deckRoom(mirrorPool::room).center;
+    if (cistern.x >= mirrorPool::west && cistern.x <= mirrorPool::east && std::abs(cistern.z) <= 8.88f)
+        return mirrorPool::room;
     const Vec3 dock = deckRoom(transferPump::dockRoom).center;
     if (p.z < dock.z - 9 && p.z >= dock.z - transferPump::galleryEnd && std::abs(p.x - dock.x) < 1.85f)
         return transferPump::dockRoom;
@@ -137,7 +140,8 @@ DeviceResult Decks::use(int room, int key) {
     if (complete(room))
         return DeviceResult::idle;
     const auto result = operate(i, meters[i], key, pulsePhase(clock));
-    if (result == DeviceResult::solved && room != transferPump::dockRoom && room != lightWell::room)
+    if (result == DeviceResult::solved && room != transferPump::dockRoom && room != lightWell::room &&
+        room != mirrorPool::room)
         solved |= 1u << i;
     return result;
 }

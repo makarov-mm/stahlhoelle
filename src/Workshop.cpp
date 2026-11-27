@@ -221,10 +221,9 @@ bool Workshop::installImpeller() {
     return true;
 }
 
-void Workshop::moveLiftCargo(Scene &scene, int room, float oldTop, float newTop) {
+void Workshop::moveLiftCargo(Scene &scene, int room, const Box &deck, float oldTop, float newTop) {
     if (std::abs(oldTop - newTop) < .000001f)
         return;
-    const Box &deck = scene.collision[scene.elevators[room - mainRooms]];
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const auto &s = actorSpecs()[i];
         const Vec3 p = poses[i].p;
@@ -236,6 +235,31 @@ void Workshop::moveLiftCargo(Scene &scene, int room, float oldTop, float newTop)
         bodies[i].verticalSpeed = 0;
         sync(scene, i);
         ++revision;
+    }
+}
+
+void Workshop::advanceFloat(const Scene &scene, int room, const Box &deck, Vec3 feet, float water, float &rise,
+                            float &speed, float dt) const {
+    // The pontoon is guided in X/Z. Draft and water drag give a damped heave as the tank fills.
+    auto supported = [&](Vec3 p) {
+        return std::abs(p.y - deck.hi.y) < .045f && p.x >= deck.lo.x && p.x <= deck.hi.x && p.z >= deck.lo.z &&
+               p.z <= deck.hi.z;
+    };
+    float payload = supported(feet) ? 75.f : 0.f;
+    for (auto box : scene.solids[room]) {
+        if (box < scene.firstActorBox)
+            continue;
+        const auto id = box - scene.firstActorBox;
+        if (int(id) != held && supported(poses[id].p - Vec3{0, actorSpecs()[id].half.y, 0}))
+            payload += actorSpecs()[id].kg;
+    }
+    // The twin floats displace about 1.5 tonnes per metre of additional draft.
+    const float equilibrium = std::max(0.f, water - payload / 1500.f);
+    speed += (18.f * (equilibrium - rise) - 7.f * speed) * dt;
+    rise = std::max(0.f, rise + speed * dt);
+    if (std::abs(equilibrium - rise) < .0001f && std::abs(speed) < .001f) {
+        rise = equilibrium;
+        speed = 0;
     }
 }
 
@@ -256,28 +280,8 @@ void Workshop::updatePump(Scene &scene, Vec3 feet, float dt) {
     }
     if (pumpOnline && dt > 0) {
         dockFill = std::min(transferPump::head, dockFill + .47f * dt);
-        // The pontoon is guided in X/Z. Draft and water drag give a damped heave as the tank fills.
-        const Box &deck = scene.collision[scene.pontoonBox];
-        auto supported = [&](Vec3 p) {
-            return std::abs(p.y - deck.hi.y) < .045f && p.x >= deck.lo.x && p.x <= deck.hi.x && p.z >= deck.lo.z &&
-                   p.z <= deck.hi.z;
-        };
-        float payload = supported(feet) ? 75.f : 0.f;
-        for (auto box : scene.solids[transferPump::dockRoom]) {
-            if (box < scene.firstActorBox)
-                continue;
-            const auto id = box - scene.firstActorBox;
-            if (int(id) != held && supported(poses[id].p - Vec3{0, actorSpecs()[id].half.y, 0}))
-                payload += actorSpecs()[id].kg;
-        }
-        // The twin floats displace about 1.5 tonnes per metre of additional draft.
-        const float equilibrium = std::max(0.f, dockFill - payload / 1500.f);
-        pontoonSpeed += (18.f * (equilibrium - pontoonRise) - 7.f * pontoonSpeed) * dt;
-        pontoonRise = std::max(0.f, pontoonRise + pontoonSpeed * dt);
-        if (std::abs(equilibrium - pontoonRise) < .0001f && std::abs(pontoonSpeed) < .001f) {
-            pontoonRise = equilibrium;
-            pontoonSpeed = 0;
-        }
+        advanceFloat(scene, transferPump::dockRoom, scene.collision[scene.pontoonBox], feet, dockFill, pontoonRise,
+                     pontoonSpeed, dt);
     }
     const float open = 3.3f * std::clamp((dockFill - 2.12f) / .36f, 0.f, 1.f);
     if (scene.dockFill != dockFill || scene.pontoonRise != pontoonRise || scene.shutterRise != open ||

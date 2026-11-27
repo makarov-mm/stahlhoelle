@@ -37,8 +37,16 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         require(checkpoint.save(player,game,scene,end),"save failed");
         Player loaded;Station restored;bool visitedEnd=!end;
         require(checkpoint.load(loaded,restored,scene,visitedEnd)==Checkpoint::Resume::loaded,"resume failed");
-        require(visitedEnd==end&&length(loaded.position()-feet)<.0001f&&length(loaded.view(1).forward-aim)<.0001f&&restored.decks.meters==meters&&
-                restored.decks.visited==visits&&restored.shaft.stops==game.shaft.stops&&restored.shaft.pose==game.shaft.pose&&restored.shaft.powered==game.shaft.powered&&restored.wing.pumpOnline==game.wing.pumpOnline&&restored.wing.dockFill==game.wing.dockFill&&restored.wing.pontoonRise==game.wing.pontoonRise&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
+        require(visitedEnd == end && length(loaded.position() - feet) < .0001f &&
+                    length(loaded.view(1).forward - aim) < .0001f && restored.decks.meters == meters &&
+                    restored.decks.visited == visits && restored.floatCircuit == game.floatCircuit &&
+                    restored.shaft.stops == game.shaft.stops && restored.shaft.pose == game.shaft.pose &&
+                    restored.shaft.powered == game.shaft.powered && restored.wing.pumpOnline == game.wing.pumpOnline &&
+                    restored.wing.dockFill == game.wing.dockFill &&
+                    restored.wing.pontoonRise == game.wing.pontoonRise &&
+                    restored.wing.calibrated == game.wing.calibrated && restored.wing.held == held &&
+                    restored.wing.cleared == cleared && restored.state == game.state,
+                "lost game state");
         for(size_t i=0;i<savedPose.size();++i)require(length(savedPose[i].p-restored.wing.poses[i].p)<.0001f,"lost actor pose");
         player=loaded;game=std::move(restored);
     };
@@ -48,36 +56,62 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         Vec3 forward=normalize(focus-eye),right=normalize(cross(forward,{0,1,0}));
         return CameraView{eye,forward,right*(.665f*size.width/size.height),cross(right,forward)*.665f};
     };
-    auto shot=[&](const char* tag,CameraView camera,int ticks=5,bool pt=false,bool splash=false){
-
-        if(GetEnvironmentVariableW(L"UNDERTOW_QA_FAST",nullptr,0))return;
+    char shotPrefix[64]{};
+    require(GetEnvironmentVariableA("UNDERTOW_QA_SHOT_PREFIX", shotPrefix, sizeof(shotPrefix)) < sizeof(shotPrefix),
+            "capture prefix too long");
+    auto shot = [&](const char *tag, CameraView camera, int ticks = 5, bool pt = false, bool splash = false) {
+        if (GetEnvironmentVariableW(L"UNDERTOW_QA_FAST", nullptr, 0) || !std::string_view(tag).starts_with(shotPrefix))
+            return;
         state.flags=(pt?1u:0u)|(std::string_view(tag).starts_with("hud-")?0u:4u);
         state.actorRoomRevision=scene.actorRoomRevision;
-        state.geometryRevision=scene.geometryRevision;state.room=roomAt(camera.eye);state.stations=game.state;state.lift=game.lift;state.pose=game.pose;state.beam=game.beam;state.phase=game.phase;state.stars=game.stars;state.exhibitTime=4.1f;
-        state.workshopHud=game.wing.cleared<<3;state.physicsRevision=game.wing.revision;state.nearby=0;state.errorTime=0;
+        state.geometryRevision=scene.geometryRevision;
+        state.room = roomAt(camera.eye);
+        state.stations = game.state;
+        state.lift = game.lift;
+        state.pose = game.pose;
+        state.beam = game.beam;
+        state.phase = game.phase;
+        state.stars = game.stars;
+        state.exhibitTime = 4.1f;
+        state.workshopHud=game.wing.cleared<<3;
+        state.physicsRevision = game.wing.revision;
+        state.nearby = 0;
+        state.errorTime = 0;
         renderer.resetAccumulation();
         using BenchClock=std::chrono::steady_clock;
         auto begin=BenchClock::now();
         for(int i=0;i<ticks;i++){
-            if(i==8)begin=BenchClock::now();
+            if(i==8)
+                begin = BenchClock::now();
             state.waveSteps=!pt&&state.room<2?1:0;
-            state.time+=state.waveSteps/60.f;state.rotorAngle+=state.waveSteps*.014f;
+            state.time+=state.waveSteps/60.f;
+            state.rotorAngle += state.waveSteps * .014f;
             state.splash=splash && i==2?gpu::vec4{-1.7f,5.2f,.13f,0}:gpu::vec4{};
-            require(renderer.render(camera,size,state),"present failure");++frameNumber;
+            require(renderer.render(camera,size,state),"present failure");
+            ++frameNumber;
         }
-        if(ticks>=16)std::printf("%s steady submission interval: %.2f ms/frame over %d frames\n",tag,std::chrono::duration<double,std::milli>(BenchClock::now()-begin).count()/(ticks-8),ticks-8);
+        if(ticks>=16)
+            std::printf("%s steady submission interval: %.2f ms/frame over %d frames\n", tag,
+                        std::chrono::duration<double, std::milli>(BenchClock::now() - begin).count() / (ticks - 8),
+                        ticks - 8);
         renderer.captureBmp(opt.capture.parent_path()/(std::string(tag)+".bmp"));
         unsigned active=0,lights=0;
         for(const auto& e:scene.instances) {
-            if(e.motion==Motion::Actor)active+=graphDistance(scene.actorPoses[e.motionIndex].room,state.room)<=1;
-            else active+=graphDistance(e.firstRoom,state.room)<=1 || graphDistance(e.lastRoom,state.room)<=1;
+            if(e.motion==Motion::Actor)
+                active += graphDistance(scene.actorPoses[e.motionIndex].room, state.room) <= 1;
+            else
+                active += graphDistance(e.firstRoom, state.room) <= 1 || graphDistance(e.lastRoom, state.room) <= 1;
         }
-        for(int i=0;i<roomCount;i++)if(graphDistance(i,state.room)<=1)lights+=scene.lightCounts[i];
+        for(int i=0;i<roomCount;i++)
+            if (graphDistance(i, state.room) <= 1)
+                lights += scene.lightCounts[i];
         std::printf("%s -> room %d, %u/%zu instances, %u/%zu lamps\n",tag,state.room,active,scene.instances.size(),lights,scene.lamps.size());
     };
     for(auto pool:scene.pools){
         Vec3 top=pool.center+Vec3{pool.w*.61f,1.5f,pool.d*.42f};
         top.y=scene.surfaceY(pool)+1.5f;
+        if (pool.floatBasin)
+            top.x = mirrorPool::world({mirrorPool::x0 + .65f, 0, 0}).x; // clear water beside the raft and steps
         if(pool.room==transferPump::dockRoom)top.x=transferPump::floatBase().x+1.33f;
         require(disturbFromView(scene,pool,{top,{0,-1,0},{},{}}),"decorative pool did not react to click");
         if(!pool.tidal && pool.room!=transferPump::dockRoom)require(!disturbFromView(scene,pool,{{pool.center.x,top.y,pool.center.z},{0,-1,0},{},{}}),"click passed through bridge");
@@ -276,6 +310,8 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     {std::ofstream damaged(testDir/L"station.sav",std::ios::binary|std::ios::trunc);damaged<<"incomplete";}
     bool restoredEnd=false;require(checkpoint.load(player,game,scene,restoredEnd)==Checkpoint::Resume::backup,"backup not restored");
     std::puts("Checkpoint resumed on a lift, while carrying, after the ending and from a damaged primary");
-    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, interdeck pump and optical shaft, reset and final. %u frames.\n",frameNumber);
+    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, interdeck pump, optical shaft and "
+                "floating mirror, reset and final. %u frames.\n",
+                frameNumber);
 }
 

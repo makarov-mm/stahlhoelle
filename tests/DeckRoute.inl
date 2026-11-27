@@ -79,6 +79,82 @@ auto branchTour = [&](int hub) {
                 idle(1);
             }
         }
+        if (r == mirrorPool::room) {
+            const int hatch = edgeFor(r + 1);
+            require(game.floatCircuit.primed && !game.floatCircuit.started && !game.gateOpen(hatch),
+                    "press skipped floating mirror");
+            go(1.09f, -7.50f);
+            go(8.30f, -7.50f);
+            require(player.position().y < c.y - 5.32f, "pump reached from wrong deck");
+            use(mirrorPool::startPump);
+            idle(90);
+            require(scene.poolBeam.count == 2 && game.floatCircuit.level > game.floatCircuit.rise &&
+                        game.floatCircuit.rise > 0,
+                    "float did not follow rising water");
+            resumeGame();
+            shot("mirror-pool-lower", viewAt(c + Vec3{8.34f, -3.72f, -5.25f}, c + Vec3{11.8f, -3.1f, .58f}), 24);
+            go(1.09f, -7.50f);
+            go(1.09f, 7.54f);
+            go(8.36f, 7.54f);
+            go(8.36f, 2.64f);
+            require(player.position().y > c.y - .06f && nearbyTerminal(player.position()) == mirrorPool::holdValve,
+                    "valve unreachable upstairs");
+            // Let the float pass through the beam, overflow and come back. A passing hit must not latch.
+            bool lit = false;
+            for (int k = 0; k < 4800 && !(game.floatCircuit.draining && game.floatCircuit.level < 1.f); ++k) {
+                lit |= scene.poolBeam.received;
+                idle(1);
+            }
+            require(lit && game.floatCircuit.draining && !game.gateOpen(hatch),
+                    "moving float opened gate or missed receiver");
+            use(mirrorPool::holdValve);
+            idle(200);
+            const float low = game.floatCircuit.level;
+            require(game.floatCircuit.held && !scene.poolBeam.received && !game.gateOpen(hatch),
+                    "wrong height opened hatch");
+            resumeGame();
+            idle(50);
+            require(low == game.floatCircuit.level, "closed valve leaked");
+            use(mirrorPool::holdValve);
+            for (int k = 0; k < 3600 && (game.floatCircuit.draining ||
+                                         game.floatCircuit.level < mirrorPool::receiver.y - mirrorPool::mirror.y);
+                 ++k)
+                idle(1);
+            use(mirrorPool::holdValve);
+            idle(360);
+            const auto &ray = scene.poolBeam;
+            require(ray.count == 2 && ray.received && game.gateOpen(hatch) &&
+                        scene.extraLift[sideRoom::carrierWave] > 3.8f,
+                    "aligned float failed to lift carrier wave gate");
+            const Vec3 eye = player.view(1).eye;
+            for (Vec3 target : {ray.segments[0].b, ray.segments[1].b}) {
+                for (auto box : scene.solids[r]) {
+                    if (box == scene.mirrorFaceBox)
+                        continue;
+                    require(!hitBefore(eye, normalize(target - eye), scene.collision[box], length(target - eye) - .10f),
+                            "upper valve cannot see reflected ray");
+                }
+            }
+            shot("mirror-pool-upper", viewAt(eye, (ray.segments[0].b + ray.segments[1].b) * .5f), 28);
+            shot("mirror-pool-upper-pt", viewAt(eye, (ray.segments[0].b + ray.segments[1].b) * .5f), 48, true);
+            resumeGame();
+            const auto basin = std::ranges::find(scene.pools, true, &PoolSurface::floatBasin);
+            require(basin != scene.pools.end() &&
+                        std::abs(scene.surfaceY(*basin) -
+                                 mirrorPool::world({0, mirrorPool::waterBase + game.floatCircuit.level, 0}).y) < .001f,
+                    "water interaction plane did not rise");
+            const Vec3 overWater{mirrorPool::world({mirrorPool::x0 + .65f, 0, 0}).x, scene.surfaceY(*basin) + 1.2f,
+                                 basin->center.z};
+            require(disturbFromView(scene, *basin, {overWater, {0, -1, 0}, {}, {}}), "raised water did not ripple");
+            use(mirrorPool::holdValve);
+            idle(320);
+            require(!scene.poolBeam.received && game.gateOpen(hatch), "releasing the valve re-locked the route");
+            use(mirrorPool::holdValve);
+            idle(200);
+            go(8.36f, 7.54f);
+            go(1.09f, 7.54f);
+            go(1.09f, lineZ);
+        }
         if(r==lightWell::room) {
             const int hatch=edgeFor(r+1);
             require(game.shaft.powered && !game.gateOpen(hatch) && scene.shaftBeam.count>0,"air shutter bypassed optical lock");

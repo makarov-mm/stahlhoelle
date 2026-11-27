@@ -29,6 +29,12 @@ int roomAt(float x) {
 
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
     const int room = roomAt(feet);
+    if (room == mirrorPool::room) {
+        if (length(feet - mirrorPool::world(mirrorPool::pump)) < 1.73f)
+            return mirrorPool::startPump;
+        if (length(feet - mirrorPool::world(mirrorPool::valve)) < 1.73f)
+            return mirrorPool::holdValve;
+    }
     if (room == lightWell::room) {
         for (int axis = 0; axis < 3; ++axis)
             if (length(feet - lightWell::world(lightWell::consoles[axis])) < 1.76f)
@@ -107,6 +113,20 @@ void Station::advanceOptics(float dt) {
 }
 
 void Station::use(int id) {
+    if (id == mirrorPool::startPump || id == mirrorPool::holdValve) {
+        if (!gateOpen(edgeFor(mirrorPool::room)))
+            return;
+        if (id == mirrorPool::startPump && floatCircuit.primed)
+            floatCircuit.started = true;
+        else if (id == mirrorPool::holdValve && floatCircuit.started)
+            floatCircuit.held = !floatCircuit.held;
+        else {
+            errorTime = 1.1f;
+            return;
+        }
+        errorTime = 0;
+        return;
+    }
     if (id >= lightWell::firstConsole && id < lightWell::firstConsole + 3) {
         if (!gateOpen(edgeFor(lightWell::room)))
             return;
@@ -148,10 +168,13 @@ void Station::use(int id) {
             errorTime = 1.1f;
             return;
         }
-        if (gateOpen(edgeFor(room)) && !(room == lightWell::room && shaft.powered)) {
+        if (gateOpen(edgeFor(room)) && !(room == lightWell::room && shaft.powered) &&
+            !(room == mirrorPool::room && floatCircuit.primed)) {
             const auto result = decks.use(room, key);
             if (room == lightWell::room && result == DeviceResult::solved)
                 shaft.powered = true;
+            if (room == mirrorPool::room && result == DeviceResult::solved)
+                floatCircuit.primed = true;
             errorTime = result == DeviceResult::rejected ? 1.1f : 0.f;
         }
         return;
@@ -253,6 +276,41 @@ void Station::use(int id) {
     }
 }
 
+void Station::updateMirrorPool(Scene &scene, Vec3 feet, float dt) {
+    using namespace mirrorPool;
+    auto &f = floatCircuit;
+    const auto previous = scene.mirrorCircuit;
+    if (f.started && !f.held && dt > 0) {
+        f.level = std::clamp(f.level + (f.draining ? -.34f : .23f) * dt, 0.f, maxLevel);
+        if (f.level == maxLevel || f.level == 0)
+            f.draining = (f.level == maxLevel);
+    }
+    auto &raft = scene.collision[scene.mirrorFloatBox];
+    if (dt > 0 && f.started)
+        wing.advanceFloat(scene, room, raft, feet, f.level, f.rise, f.speed, dt);
+    const float oldTop = raft.hi.y;
+    raft.hi.y = world({0, floatTop + f.rise, 0}).y;
+    raft.lo.y = raft.hi.y - .25f;
+    if (dt > 0)
+        wing.moveLiftCargo(scene, room, raft, oldTop, raft.hi.y);
+    auto &face = scene.collision[scene.mirrorFaceBox];
+    face.lo.y = world(mirror).y + f.rise - .52f;
+    face.hi.y = face.lo.y + 1.04f;
+    if (f.rise != previous.rise || f.started != previous.started)
+        scene.poolBeam = f.started ? trace(f.rise) : BeamPath{};
+    if (f.held && scene.poolBeam.received && std::abs(f.speed) < .04f)
+        f.exposure = std::min(.55f, f.exposure + dt);
+    else
+        f.exposure = 0;
+    if (f.exposure >= .55f)
+        decks.solved |= 1u << sideRoom::sedimentPress;
+    scene.mirrorCircuit = f;
+    if ((f.level != previous.level || f.rise != previous.rise || f.started != previous.started ||
+         f.held != previous.held || f.draining != previous.draining) &&
+        graphDistance(roomAt(feet), room) <= 1)
+        ++scene.geometryRevision;
+}
+
 void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     errorTime = std::max(0.f, errorTime - dt);
     const int room = roomAt(p);
@@ -268,6 +326,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     }
     if (shaft.powered && scene.shaftBeam.received && shaft.settled())
         decks.solved |= 1u << sideRoom::airManifold;
+    updateMirrorPool(scene, p, dt);
     wing.updatePump(scene, p, dt);
     wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edgeFor(room)));
     if (room == mainRooms + sideRoom::trackScale && dt > 0) {
@@ -280,6 +339,11 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     decks.clock = std::fmod(decks.clock + dt, 7200.f);
     if (room == transferPump::dockRoom && wing.pumpOnline && !scene.freezeFx && int(decks.clock * 1.25f) != lastSurge)
         scene.disturb(transferPump::spout(), .17f);
+    if (room == mirrorPool::room && floatCircuit.started && !floatCircuit.held && !scene.freezeFx &&
+        int(decks.clock * 1.25f) != lastSurge)
+        scene.disturb(
+            mirrorPool::world({mirrorPool::x0 + .6f, mirrorPool::waterBase + floatCircuit.level, mirrorPool::z0 + .4f}),
+            .17f);
     decks.visited |= 1ull << room;
     // Floor plates act once when stepped on; stepping off arms them again.
     int contact = -1;
@@ -347,7 +411,8 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         const bool approached = std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f;
         const bool occupied = decks.doors[i] > 0 && cargoInDoor(scene.extraDoors[i], d.entrance.y);
         const bool remoteRelease =
-            room == lightWell::room && annexRoom == lightWell::room + 1 && scene.shaftBeam.received;
+            (room == lightWell::room && annexRoom == lightWell::room + 1 && scene.shaftBeam.received) ||
+            (room == mirrorPool::room && annexRoom == mirrorPool::room + 1 && scene.poolBeam.received);
         const float target = gateOpen(edgeFor(annexRoom)) && (approached || occupied || remoteRelease) ? 3.9f : 0.f;
         decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
         Box &door = scene.collision[scene.extraDoors[i]];
@@ -369,7 +434,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
             platform.hi.y = elevatorPosition(annexRoom).y + .10f + height;
             platform.lo.y = platform.hi.y - .17f;
             if (dt > 0)
-                wing.moveLiftCargo(scene, annexRoom, oldTop, platform.hi.y);
+                wing.moveLiftCargo(scene, annexRoom, platform, oldTop, platform.hi.y);
         }
     }
     if (scene.extraLift != decks.doors || scene.platformHeight != decks.drive || scene.meters != decks.meters)
@@ -426,8 +491,10 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
     // A lift carries the player the same way.
     bool riding = false;
     float oldTop = 0;
-    const auto platform = hasLift(room) ? scene.elevators[room - mainRooms] : scene.pontoonBox;
-    if ((hasLift(room) || room == transferPump::dockRoom) && !move.jump) {
+    const auto platform = hasLift(room)              ? scene.elevators[room - mainRooms]
+                          : room == mirrorPool::room ? scene.mirrorFloatBox
+                                                     : scene.pontoonBox;
+    if ((hasLift(room) || room == transferPump::dockRoom || room == mirrorPool::room) && !move.jump) {
         const Box &b = scene.collision[platform];
         oldTop = b.hi.y;
         riding = std::abs(feet.y - oldTop) < .045f && feet.x > b.lo.x - .12f && feet.x < b.hi.x + .12f &&

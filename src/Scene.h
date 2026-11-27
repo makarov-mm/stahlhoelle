@@ -51,7 +51,10 @@ enum class Motion {
     Impact,
     ShaftMirror,
     ShaftPrism,
-    ShaftSignal
+    ShaftSignal,
+    MirrorWater,
+    MirrorFloat,
+    PoolSignal
 };
 
 struct Instance {
@@ -77,6 +80,7 @@ struct PoolSurface {
     Vec3 center;  // on the surface
     float w, d;   // half extents along X and Z
     bool tidal{}; // the surface follows Scene::floodLevel
+    bool floatBasin{};
 };
 
 struct Scene {
@@ -93,11 +97,15 @@ struct Scene {
     unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
     OpticsPose shaftPose = lightWell::home;
     bool emitterOpen{};
-    BeamPath shaftBeam{};
+    BeamPath shaftBeam{}, poolBeam{};
+    mirrorPool::Circuit mirrorCircuit{};
+    std::size_t mirrorFloatBox{}, mirrorFaceBox{};
     bool pumpOnline{};
     float dockFill{}, pontoonRise{}, shutterRise{};
     std::size_t pontoonBox{}, shutterBox{};
     [[nodiscard]] float surfaceY(const PoolSurface &p) const {
+        if (p.floatBasin)
+            return p.center.y + mirrorCircuit.level;
         if (p.room == transferPump::dockRoom)
             return p.center.y + dockFill;
         return p.tidal ? floodLevel : p.center.y;
