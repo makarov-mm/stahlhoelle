@@ -79,6 +79,19 @@ auto branchTour = [&](int hub) {
                 idle(1);
             }
         }
+        if (r == transferPump::dockRoom) {
+            require(!game.decks.complete(r) && game.decks.meters[i] == Reading{1,0,1}, "relays skipped the bypass");
+            go(0,0); go(6.42f,0); go(6.42f,-2.25f); go(.1f,-2.25f);
+            require(player.position().y > d.base + 2.7f, "did not board the dock pier");
+            go(0,-5.9f);
+            require(std::abs(player.position().y-scene.collision[scene.pontoonBox].hi.y)<.05f, "not supported by floating pontoon");
+            shot("flood-return",viewAt(c+Vec3{3.7f,4.45f,-.42f},c+Vec3{-.20f,2.58f,-7.04f}),12);
+            go(0,-11.77f);
+            require(roomAt(player.position())==r && nearbyTerminal(player.position())==bypassConsole,"return passage unreachable");
+            use(bypassConsole);
+            resumeGame();
+            go(0,-2.25f); go(6.42f,-2.25f); go(6.42f,0); go(0,0);
+        }
         if (!game.decks.complete(r)) {
             auto v = game.decks.meters[i];
             throw std::runtime_error(std::format("unsolved deck {} reads {} {} {}", r, v.a, v.b, v.c));
@@ -168,6 +181,65 @@ auto branchTour = [&](int hub) {
             moveTo(hall.center.x, hall.center.z);
         }
         solve(foyer + 1);
+        if (foyer == transferPump::liftRoom) {
+            const Vec3 dock=deckRoom(transferPump::dockRoom).center;
+            const Vec3 lift=elevatorPosition(foyer);
+            auto socket=transferPump::socket();
+            moveTo(dock.x,dock.z);
+            require(!game.wing.pumpOnline && scene.dockFill==0 && scene.shutterRise==0, "return dock already flooded");
+            game.use(bypassConsole);
+            require(!game.decks.complete(transferPump::dockRoom),"dry bypass accepted");
+            shot("dry-return",viewAt(dock+Vec3{3.7f,4.45f,-.42f},dock+Vec3{-.20f,2.58f,-7.04f}),8);
+            moveTo(dock.x+6.42f,dock.z);
+            moveTo(dock.x+6.42f,dock.z-2.25f);
+            moveTo(dock.x,dock.z-2.25f);
+            require(!moveTo(dock.x,dock.z-11.77f,false) && player.position().z>dock.z-8.9f,"entered dry return passage");
+            moveTo(dock.x,dock.z-8.47f);
+            moveTo(dock.x-2.31f,dock.z-8.47f);
+            moveTo(dock.x-2.31f,dock.z-2.75f);
+            require(player.position().y>dock.y+2.7f,"dry dock escape stairs failed");
+            moveTo(dock.x,dock.z-2.25f);moveTo(dock.x+6.42f,dock.z-2.25f);
+            moveTo(dock.x+6.42f,dock.z);moveTo(x,hall.center.z);
+            int id=fetch(Role::Impeller);
+            moveTo(player.position().x,hall.center.z);
+            moveTo(x,hall.center.z);
+            aim={0,0,1};
+            moveTo(x,lift.z);
+            aim={1,0,0};
+            moveTo(lift.x-1.02f,lift.z);
+            idle(140);
+            game.wing.release(aim,false); idle(150);
+            auto floor=lift.y;
+            require(std::abs(game.wing.poses[id].p.y-actorSpecs()[id].half.y-floor-.10f)<.05f,"cargo missed lift");
+            moveTo(lift.x-2.14f,lift.z);
+            use(freightLowerCall);
+            moveTo(lift.x-1.02f,lift.z);
+            use(deckDevice(foyer,liftKey)); idle(215);
+            require(player.position().y>floor+2.5f && std::abs(game.wing.poses[id].p.y-player.position().y-.36f)<.07f,"freight lift left cargo or rider behind");
+            resumeGame(); idle(300);
+            require(player.position().y>floor+5.4f,"lift did not reach deck 00");
+            moveTo(lift.x-.95f,socket.z-1.0f);
+            use(pumpSocketConsole);
+            require(!game.wing.pumpOnline && game.errorTime>0,"empty socket started pump");
+            moveTo(lift.x+.76f,lift.z+1.86f);
+            use(freightUpperCall);
+            moveTo(lift.x-1.02f,lift.z+1.65f);
+            moveTo(lift.x-1.02f,lift.z);
+            Vec3 pick=normalize(game.wing.poses[id].p-player.view(1).eye);
+            require(game.wing.pointed(foyer,player.view(1).eye,pick)==id,"cannot reclaim impeller upstairs");
+            aim={0,0,1}; game.wing.grab(id); idle(95);
+            moveTo(lift.x,lift.z); moveTo(socket.x,socket.z-1.0f);
+            use(pumpSocketConsole); idle(60);
+            require(game.wing.held<0 && game.wing.pumpOnline && scene.dockFill>.19f && scene.dockFill<.4f,"pump installation did not start remote fill");
+            resumeGame();
+            shot("transfer-pump",viewAt(socket+Vec3{-2.05f,1.12f,-3.05f},socket),10);
+            moveTo(lift.x,lift.z); use(deckDevice(foyer,liftKey)); idle(590);
+            require(player.position().y<floor+.2f && scene.shutterRise>3.2f && scene.pontoonRise>2.44f,"remote dock did not fill during descent");
+            moveTo(x,lift.z); moveTo(x,hall.center.z);
+            game.wing.resetCell(scene,hall.id);
+            require(game.wing.poses[id].p==socket && game.wing.pumpOnline,"room reset removed installed impeller");
+            aim={0,0,-1};
+        }
         if (foyer == mainRooms + sideRoom::dynamoBrake) {
             const int id = fetch(Role::Filter);
             moveTo(player.position().x, hall.center.z);

@@ -105,7 +105,7 @@ std::optional<Vec3> aimAtPool(const Scene &scene, const CameraView &v) {
 bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &view) {
     if (view.forward.y >= -.015f)
         return false;
-    const float y = pool.tidal ? scene.floodLevel : pool.center.y;
+    const float y = scene.surfaceY(pool);
     const float t = (y - view.eye.y) / view.forward.y;
     const Vec3 hit = view.eye + view.forward * t;
     if (t <= 0 || std::abs(hit.x - pool.center.x) >= pool.w || std::abs(hit.z - pool.center.z) >= pool.d)
@@ -263,8 +263,9 @@ void run(const Options &opt) {
         const auto beforeDoors = station.decks.doors;
         const auto beforeLifts = station.lift;
         const auto beforeSolved = scene.solved;
+        const bool pumpWasOnline = station.wing.pumpOnline;
         const auto beforeCalibration = station.wing.calibrated;
-        const float startLift = hasElevator(startRoom) ? station.decks.drive[startRoom - mainRooms] : 0;
+        const float startLift = hasLift(startRoom) ? station.decks.drive[startRoom - mainRooms] : 0;
         const Vec3 aim = player.view(1).forward;
         for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
             move.jump = std::exchange(jumping, false);
@@ -387,11 +388,14 @@ void run(const Options &opt) {
             sound.play(Cue::Impact);
             impactCooldown = .10f;
         }
-        if (scene.rippleHead != beforeRipples)
-            sound.play(Cue::Splash);
+        if (scene.rippleHead != beforeRipples) {
+            const auto &wave = scene.ripples[(scene.rippleHead - 1) % scene.ripples.size()];
+            sound.play(wave.w < .20f ? Cue::Trickle : Cue::Splash);
+        }
         if (station.decks.plate != beforePlate && station.decks.plate >= 0)
             sound.play(station.errorTime > 0 ? Cue::Reject : Cue::Switch);
-        if (beforeSolved != scene.solved || beforeCalibration != station.wing.calibrated)
+        if (beforeSolved != scene.solved || beforeCalibration != station.wing.calibrated ||
+            pumpWasOnline != station.wing.pumpOnline)
             sound.play(Cue::Chime);
         if (input.jump)
             sound.play(Cue::Step);
@@ -404,7 +408,7 @@ void run(const Options &opt) {
         if (pendingSplash.z > 0 && state.waveSteps)
             sound.play(Cue::Splash);
         // A moving lift hums three times per metre of travel.
-        if (hasElevator(room)) {
+        if (hasLift(room)) {
             const float height = station.decks.drive[room - mainRooms];
             if (std::abs(startLift - height) > .0001f && int(height * 3) != int(startLift * 3))
                 sound.play(Cue::Lift);
@@ -422,7 +426,7 @@ void run(const Options &opt) {
         for (const PoolSurface &water : scene.pools) {
             if (water.room != room)
                 continue;
-            const float y = water.tidal ? scene.floodLevel : water.center.y;
+            const float y = scene.surfaceY(water);
             const auto inside = [&](Vec3 q) {
                 return std::abs(q.x - water.center.x) < water.w && std::abs(q.z - water.center.z) < water.d;
             };
@@ -452,7 +456,7 @@ void run(const Options &opt) {
         }
         const int occupied = roomAt(player.position());
         if (checkpoint && (now >= nextSave || occupied != savedRoom || scene.solved != savedSolves ||
-                           beforeCalibration != station.wing.calibrated)) {
+                           beforeCalibration != station.wing.calibrated || pumpWasOnline != station.wing.pumpOnline)) {
             saveGame();
             savedRoom = occupied;
             savedSolves = scene.solved;

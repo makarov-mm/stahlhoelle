@@ -28,7 +28,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         Player loaded;Station restored;bool visitedEnd=!end;
         require(checkpoint.load(loaded,restored,scene,visitedEnd)==Checkpoint::Resume::loaded,"resume failed");
         require(visitedEnd==end&&length(loaded.position()-feet)<.0001f&&length(loaded.view(1).forward-aim)<.0001f&&restored.decks.meters==meters&&
-                restored.decks.visited==visits&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
+                restored.decks.visited==visits&&restored.wing.pumpOnline==game.wing.pumpOnline&&restored.wing.dockFill==game.wing.dockFill&&restored.wing.pontoonRise==game.wing.pontoonRise&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
         for(size_t i=0;i<savedPose.size();++i)require(length(savedPose[i].p-restored.wing.poses[i].p)<.0001f,"lost actor pose");
         player=loaded;game=std::move(restored);
     };
@@ -67,9 +67,10 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     };
     for(auto pool:scene.pools){
         Vec3 top=pool.center+Vec3{pool.w*.61f,1.5f,pool.d*.42f};
-        if(pool.tidal)top.y=scene.floodLevel+1.5f;
+        top.y=scene.surfaceY(pool)+1.5f;
+        if(pool.room==transferPump::dockRoom)top.x=transferPump::floatBase().x+1.33f;
         require(disturbFromView(scene,pool,{top,{0,-1,0},{},{}}),"decorative pool did not react to click");
-        if(!pool.tidal)require(!disturbFromView(scene,pool,{{pool.center.x,top.y,pool.center.z},{0,-1,0},{},{}}),"click passed through bridge");
+        if(!pool.tidal && pool.room!=transferPump::dockRoom)require(!disturbFromView(scene,pool,{{pool.center.x,top.y,pool.center.z},{0,-1,0},{},{}}),"click passed through bridge");
     }
     scene.ripples={};scene.rippleHead=0;
     std::printf("Water input verified for %zu pools\n",scene.pools.size());
@@ -265,6 +266,6 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     {std::ofstream damaged(testDir/L"station.sav",std::ios::binary|std::ios::trunc);damaged<<"incomplete";}
     bool restoredEnd=false;require(checkpoint.load(player,game,scene,restoredEnd)==Checkpoint::Resume::backup,"backup not restored");
     std::puts("Checkpoint resumed on a lift, while carrying, after the ending and from a damaged primary");
-    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, reset and final. %u frames.\n",frameNumber);
+    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, interdeck pump circuit, reset and final. %u frames.\n",frameNumber);
 }
 

@@ -119,11 +119,21 @@ struct Decks {
 };
 
 [[nodiscard]] Vec3 devicePosition(int room, int key);
+namespace transferPump {
+inline constexpr int liftRoom = mainRooms + sideRoom::saltSeparator, storeRoom = mainRooms + sideRoom::echoVault,
+                     dockRoom = mainRooms + sideRoom::relayLoom;
+inline constexpr float travel = 5.4f, head = 2.48f, sill = 2.80f, galleryEnd = 14.5f;
+[[nodiscard]] inline Vec3 socket() { return deckRoom(liftRoom).center + Vec3{3.55f, 1.17f, -3.45f}; }
+[[nodiscard]] inline Vec3 floatBase() { return deckRoom(dockRoom).center + Vec3{0, .32f, -5.91f}; }
+[[nodiscard]] inline Vec3 spout() { return deckRoom(dockRoom).center + Vec3{-1.36f, 3.34f, -6.6f}; }
+[[nodiscard]] inline Vec3 bypass() { return deckRoom(dockRoom).center + Vec3{0, sill, -12.95f}; }
+} // namespace transferPump
 [[nodiscard]] Vec3 elevatorPosition(int room);
 // The last lab of every branch has a balcony with a lift; its third input stands up there.
 [[nodiscard]] constexpr bool hasElevator(int room) {
     return room >= mainRooms && (room - mainRooms) % roomsPerBranch == roomsPerBranch - 1;
 }
+[[nodiscard]] constexpr bool hasLift(int room) { return hasElevator(room) || room == transferPump::liftRoom; }
 // True if the input is a plate that is stepped on instead of a console.
 [[nodiscard]] bool floorInput(int room, int key);
 // Device within reach of the player: a key, liftKey, or -1.

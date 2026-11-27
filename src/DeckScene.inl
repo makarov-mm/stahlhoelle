@@ -1,3 +1,111 @@
+// Freight shaft, pump landing and the flooded return through the relay gallery.
+void buildPumpBay(Builder &b, int r) {
+    using namespace transferPump;
+    const Vec3 c = deckRoom(r).center;
+    if (r == storeRoom) {
+        b.box(Black, c + Vec3{3.f, .86f, 2.68f}, {1.87f, .46f, .10f});
+        b.box(Iron, c + Vec3{3.f, .36f, 2.71f}, {.14f, .72f, .14f});
+        b.sign(Mark, "PUMP SPARES", c + Vec3{3.79f, 1.035f, 2.62f}, .023f, {-1, 0, 0});
+        return;
+    }
+    if (r == liftRoom) {
+        const Vec3 p = elevatorPosition(r);
+        for (float x : {-1.44f, 1.44f}) {
+            b.box(Iron, p + Vec3{x, 3.22f, -1.18f}, {.15f, 6.44f, .17f}, true);
+            b.box(Amber, p + Vec3{x, 2.76f, -1.07f}, {.055f, 5.39f, .035f});
+        }
+        for (Vec3 panel : {p + Vec3{-1.81f, 0, -.98f}, p + Vec3{1.30f, travel, 2.08f}}) {
+            b.box(Black, panel + Vec3{0, .61f, 0}, {.36f, 1.22f, .23f}, true);
+            b.box(Amber, panel + Vec3{0, 1.25f, 0}, {.25f, .08f, .23f});
+        }
+        b.group(r, Motion::Platform, -1, r - mainRooms);
+        b.scene.elevators[r - mainRooms] = b.scene.collision.size();
+        b.box(Stripe, p + Vec3{0, .015f, 0}, {3.0f, .17f, 2.54f}, true);
+        for (float x : {-1.43f, 1.43f})
+            b.box(Jade, p + Vec3{x, .11f, 0}, {.055f, .03f, 2.35f});
+        b.group(r);
+        b.box(Walkway, c + Vec3{3.55f, -.15f, -4.38f}, {3.02f, .30f, 3.80f}, true);
+        const Vec3 socket = transferPump::socket();
+        b.box(Gunmetal, socket - Vec3{0, .69f, 0}, {1.48f, .96f, .98f}, true);
+        b.tube(Copper, socket - Vec3{0, .26f, 0}, socket - Vec3{0, .14f, 0}, .54f, 28);
+        b.tube(Black, socket - Vec3{0, .14f, 0}, socket - Vec3{0, .10f, 0}, .41f, 28);
+        b.sign(Mark, "IMPELLER", socket + Vec3{.50f, -.43f, -.505f}, .024f, {-1, 0, 0});
+        b.tube(Copper, socket + Vec3{.52f, -.54f, 0}, socket + Vec3{2.35f, -.54f, 0}, .20f);
+        b.tube(Copper, socket + Vec3{2.35f, -.54f, 0}, socket + Vec3{2.35f, -4.8f, 0}, .20f);
+        b.sign(Mark, "00 TRANSFER PUMP", c + Vec3{2.0f, 2.05f, -2.58f}, .032f, {-1, 0, 0});
+        b.box(Black, c + Vec3{.7f, 1.88f, -2.53f}, {3.28f, .55f, .07f});
+        const Vec3 gauge = socket + Vec3{.88f, -.49f, .04f};
+        b.box(Black, gauge + Vec3{0, 1.28f, .08f}, {.32f, 2.79f, .11f});
+        for (int n = 0; n <= 8; ++n)
+            b.box(Pearl, gauge + Vec3{.13f, .04f + head * n / 8.f, 0}, {.12f, .027f, .08f});
+        b.group(r, Motion::ReturnLevel);
+        b.box(Jade, gauge + Vec3{-.038f, .04f, -.03f}, {.22f, .069f, .10f});
+        b.group(r);
+        b.light(socket + Vec3{-.72f, 1.65f, -.36f}, {14, 7, 2.6f}, .28f);
+        return;
+    }
+    if (r != dockRoom)
+        return;
+    const Vec3 raft = floatBase();
+    const auto at = [&](float x, float y, float z) { return c + Vec3{x, y, z}; };
+    b.scene.pools.push_back({r, at(-.78f, .15f, -5.97f), 2.27f, 2.72f});
+    b.group(r, Motion::ReturnLevel);
+    b.quad(Water, at(-3.05f, .15f, -8.69f), at(-3.05f, .15f, -3.25f), at(1.49f, .15f, -3.25f), at(1.49f, .15f, -8.69f));
+    b.group(r);
+    const Vec3 outlet = spout();
+    b.tube(Copper, outlet + Vec3{-1.85f, .32f, 0}, outlet + Vec3{0, .32f, 0}, .12f);
+    b.tube(Iron, outlet, outlet + Vec3{0, .36f, 0}, .14f);
+    b.group(r, Motion::ReturnJet, -1, 0, outlet);
+    b.tube(GlassB, {0, -1, 0}, {0, 0, 0}, .079f, 12);
+    b.group(r);
+    for (float x : {-3.11f, 1.55f}) {
+        b.box(GlassA, at(x, 1.34f, -5.97f), {.12f, 2.68f, 5.54f}, true);
+        b.box(Copper, at(x, 2.69f, -5.97f), {.16f, .075f, 5.54f});
+        for (float z : {-3.55f, -8.37f})
+            b.tube(Iron, at(x, 0, z), at(x, 3.3f, z), .078f);
+    }
+    b.box(BasinTile, at(-.78f, .048f, -5.97f), {4.64f, .09f, 5.56f}, true);
+    b.box(Iron, at(-.78f, 1.32f, -3.26f), {4.74f, 2.64f, .13f}, true);
+    // Maintenance steps on the tank wall let a player who drops into the dry dock climb back out.
+    for (int j = 0; j < 14; ++j) {
+        float top = std::max(.10f, transferPump::sill * float(j) / 13.f);
+        b.box(Iron, at(-2.31f, top * .5f, -8.48f + j * .39f), {1.06f, top, .40f}, true);
+    }
+    b.box(Walkway, at(-1.81f, sill - .12f, -2.385f), {1.80f, .24f, 1.65f}, true);
+    for (int j = 0; j < 14; ++j) {
+        const float top = .20f * (j + 1);
+        b.box(Walkway, at(6.12f - j * .39f, top * .5f, -2.26f), {.40f, top, 1.65f}, true);
+    }
+    b.box(Walkway, at(-.03f, sill - .12f, -2.56f), {1.76f, .24f, 1.93f}, true);
+    b.group(r, Motion::Pontoon);
+    b.scene.pontoonBox = b.scene.collision.size();
+    b.box(Walkway, raft - Vec3{0, .12f, 0}, {2.10f, .24f, 4.90f}, true);
+    for (float x : {-.93f, .93f}) {
+        b.box(Amber, raft + Vec3{x, .012f, 0}, {.09f, .024f, 4.76f});
+        b.tube(Copper, raft + Vec3{x, -.18f, -2.32f}, raft + Vec3{x, -.18f, 2.32f}, .17f);
+    }
+    b.group(r);
+    b.group(r, Motion::ServiceShutter);
+    b.scene.shutterBox = b.scene.collision.size();
+    b.box(Gunmetal, at(0, sill + 1.625f, -8.91f), {2.80f, 3.25f, .19f}, true);
+    b.box(Stripe, at(0, sill + .30f, -8.79f), {2.72f, .19f, .05f});
+    b.group(r);
+    b.box(Walkway, at(0, sill - .16f, -11.30f), {3.66f, .32f, 5.94f}, true);
+    b.box(Gunmetal, at(0, sill + 3.2f, -11.70f), {3.66f, .23f, 5.60f}, true);
+    for (float x : {-1.75f, 1.75f}) {
+        b.box(Enamel, at(x, sill + 1.55f, -11.66f), {.16f, 3.12f, 5.65f}, true);
+        b.box(Jade, at(x * .94f, sill + 2.61f, -11.7f), {.08f, .10f, 5.2f});
+    }
+    b.box(Iron, at(0, sill + 1.5f, -14.37f), {3.62f, 3.10f, .20f}, true);
+    const Vec3 handle = bypass();
+    b.box(Black, handle + Vec3{0, .61f, -.59f}, {1.35f, 1.22f, .63f}, true);
+    b.box(Amber, handle + Vec3{0, 1.30f, -.54f}, {.42f, .16f, .24f});
+    b.sign(Mark, "BYPASS", handle + Vec3{-.36f, 1.03f, -.26f}, .021f);
+    b.light(at(0, sill + 2.74f, -12.65f), {3, 12, 9}, .32f);
+    b.box(Black, at(3.12f, sill + 2.32f, -8.755f), {2.62f, .41f, .065f});
+    b.sign(Mark, "FLOOD RETURN", at(1.94f, sill + 2.45f, -8.71f), .032f);
+}
+
 // One room of a side circuit: shell, stairs or floor, consoles, lift, the instrument on show and its door.
 void buildDeck(Builder &b, int r) {
     using namespace sideRoom;
@@ -40,8 +148,10 @@ void buildDeck(Builder &b, int r) {
     };
     for (int s : {-1, 1}) {
         wallPanel(true, s, d.slot == 1 || (d.slot == 2 && s == 1) || (d.slot == 3 && s == -1), d.base);
-        wallPanel(false, s, d.slot == 0 || (d.slot == 1 && s == -side),
-                  d.slot == 0 && s == side ? floorY + side * 5.4f : d.base);
+        wallPanel(false, s, d.slot == 0 || (d.slot == 1 && s == -side) || (r == transferPump::dockRoom && s == -1),
+                  r == transferPump::dockRoom && s == -1 ? d.base + transferPump::sill
+                  : d.slot == 0 && s == side             ? floorY + side * 5.4f
+                                                         : d.base);
     }
     b.box(Gunmetal, {c.x, high + .14f, c.z}, {14, .28f, 18}, true);
     if (d.slot == 0) {
@@ -61,6 +171,7 @@ void buildDeck(Builder &b, int r) {
                    {c.x + x, floorY + 1.0f + side * 5.4f, d.entrance.z + side * 15.3f}, .075f);
     } else
         b.box(style == 2 ? Limestone : Tile, W(0, -.22f, 0), {14, .44f, 18}, true);
+    buildPumpBay(b, r);
     for (float x : {-5.8f, 5.8f}) {
         b.box(Black, {c.x + x, high - .18f, c.z}, {.52f, .32f, 15.8f});
         b.box(style == 2 ? Filament : trim, {c.x + x, high - .36f, c.z}, {.20f, .05f, 14.9f});
@@ -278,7 +389,7 @@ void buildDeck(Builder &b, int r) {
             b.group(r);
         }
     }
-    if (d.slot != 0 && (i == relayLoom || i == siphon || i == gasChromatograph || i == capillaryRack)) {
+    if (d.slot != 0 && (i == siphon || i == gasChromatograph || i == capillaryRack)) {
         basin(b, c.x + 3.9f, c.z + 6.4f, 1.92f, 1.12f, d.base + .61f);
     }
     // Place exhibits in the wall bays, keeping all entrances and the stair centre clear.

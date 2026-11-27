@@ -125,7 +125,8 @@ inline constexpr std::array<Terminal, terminal::count> terminals{{
 inline constexpr int crystalControl = terminal::crystal;
 // Ids continue past the consoles: four devices for every annex room, then the crane's track console.
 // The HUD shader decodes the same numbers.
-inline constexpr int firstDeckDevice = terminal::count, trackConsole = 192;
+inline constexpr int firstDeckDevice = terminal::count, trackConsole = 192, pumpSocketConsole = 193,
+                     bypassConsole = 194, freightLowerCall = 195, freightUpperCall = 196;
 constexpr int deckDevice(int room, int key) { return firstDeckDevice + (room - mainRooms) * devicesPerRoom + key; }
 static_assert(deckDevice(totalRooms - 1, liftKey) < trackConsole);
 

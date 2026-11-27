@@ -77,7 +77,16 @@ void actorGeometry(Builder &b, std::size_t actor) {
     const Vec3 h = s.half;
     const auto i = static_cast<unsigned>(actor);
     b.group(s.room, Motion::Actor, -1, i);
-    if (s.ball)
+    if (s.role == Role::Impeller) {
+        b.tube(Iron, {0, -.35f, 0}, {0, .30f, 0}, .11f, 20);
+        b.tube(Copper, {0, -.17f, 0}, {0, -.11f, 0}, .35f, 32);
+        for (int vane = 0; vane < 7; ++vane) {
+            const float a = tau * vane / 7;
+            const Vec3 u{std::cos(a), 0, std::sin(a)}, v{-u.z, 0, u.x};
+            b.quad(Amber, u * .10f - Vec3{0, .12f, 0}, u * .33f + v * .11f - Vec3{0, .12f, 0},
+                   u * .29f + v * .15f + Vec3{0, .16f, 0}, u * .11f + Vec3{0, .20f, 0});
+        }
+    } else if (s.ball)
         sphere(b,
                s.role == Role::Sample  ? Violet
                : s.role == Role::Bob   ? Copper

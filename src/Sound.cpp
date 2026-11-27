@@ -52,6 +52,8 @@ Timbre timbre(Cue cue, double age) {
         return {.hz = 270 - 140 * age, .decay = 12, .rough = .81};
     case Cue::Impact:
         return {.hz = 77, .decay = 14, .rough = .6};
+    case Cue::Trickle:
+        return {.hz = 360 + 70 * std::sin(age * 21), .decay = 7, .rough = .94, .volume = .032};
     case Cue::Splash:
         return {.hz = 440 + 160 * std::sin(age * 43), .decay = 5.9, .rough = .87};
     case Cue::Step:

@@ -24,6 +24,10 @@ enum class Motion {
     Fixed,
     BranchDoor,
     Platform,
+    ReturnLevel,
+    ReturnJet,
+    Pontoon,
+    ServiceShutter,
     InstrumentDial,
     Orbit,
     MeterColumn,
@@ -84,6 +88,14 @@ struct Scene {
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
     unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
+    bool pumpOnline{};
+    float dockFill{}, pontoonRise{}, shutterRise{};
+    std::size_t pontoonBox{}, shutterBox{};
+    [[nodiscard]] float surfaceY(const PoolSurface &p) const {
+        if (p.room == transferPump::dockRoom)
+            return p.center.y + dockFill;
+        return p.tidal ? floodLevel : p.center.y;
+    }
     unsigned actorRoomRevision{}, calibrated{};
     unsigned geometryRevision{};                     // changes when a side door, lift or instrument has moved
     bool freezeFx{};                                 // path tracing: hold cloth and ripples still

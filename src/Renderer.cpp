@@ -633,6 +633,23 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
         case BranchDoor:
             e.transform.matrix[1][3] = level_.extraLift[part.motionIndex];
             break;
+        case ReturnJet:
+            if (!level_.pumpOnline)
+                e.mask = 0;
+            e.transform.matrix[0][3] = p.x;
+            e.transform.matrix[1][3] = p.y;
+            e.transform.matrix[2][3] = p.z;
+            e.transform.matrix[1][1] = p.y - (deckRoom(transferPump::dockRoom).base + .15f + level_.dockFill);
+            break;
+        case ReturnLevel:
+            e.transform.matrix[1][3] = level_.dockFill;
+            break;
+        case Pontoon:
+            e.transform.matrix[1][3] = level_.pontoonRise;
+            break;
+        case ServiceShutter:
+            e.transform.matrix[1][3] = level_.shutterRise;
+            break;
         case Platform:
             e.transform.matrix[1][3] = level_.platformHeight[part.motionIndex];
             break;
@@ -728,8 +745,10 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             break;
         case Actor: { // yaw about Y after the roll of a ball about its own Z
             const ActorPose &pose = level_.actorPoses[part.motionIndex];
-            const float c = std::cos(pose.yaw), s = std::sin(pose.yaw), v = std::cos(pose.roll),
-                        u = std::sin(pose.roll);
+            const float yaw = level_.pumpOnline && actorSpecs()[part.motionIndex].role == Role::Impeller
+                                  ? state.exhibitTime * 4.8f
+                                  : pose.yaw;
+            const float c = std::cos(yaw), s = std::sin(yaw), v = std::cos(pose.roll), u = std::sin(pose.roll);
             e.transform = {{{c * v, c * u, -s, pose.p.x}, {-u, v, 0, pose.p.y}, {s * v, s * u, c, pose.p.z}}};
             break;
         }
@@ -1094,6 +1113,20 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             if (index == sideRoom::footfallCipher && !done(mainRooms + sideRoom::gasChromatograph))
                 hint = "BRING THE VIOLET SAMPLE TO THE GAS CHROMATOGRAPH.";
         }
+        if (state.room == transferPump::storeRoom && done(state.room) && !level_.pumpOnline)
+            hint = "TAKE THE BRASS IMPELLER TO THE SALT SEPARATOR FREIGHT LIFT.";
+        if (state.room == transferPump::liftRoom && done(state.room) && !level_.pumpOnline)
+            hint = "B1 ECHO VAULT / TAKE ITS IMPELLER UP TO THE DECK 00 PUMP.";
+        if (state.room == transferPump::liftRoom && level_.pumpOnline && !done(transferPump::dockRoom))
+            hint = "PUMP ONLINE / RETURN BELOW TO THE RELAY LOOM.";
+        if (state.room == transferPump::dockRoom && !done(state.room)) {
+            if (!level_.pumpOnline)
+                hint = "DRY DOCK / FIT THE ECHO VAULT IMPELLER IN THE DECK 00 PUMP.";
+            else if (level_.dockFill < 2.45f)
+                hint = "RETURN LINE FILLING / WATCH THE PONTOON.";
+            else if (m == Reading{1, 0, 1})
+                hint = "RELAYS ALIGNED / CROSS THE PONTOON AND ENGAGE BYPASS.";
+        }
         line(1, hint);
         const int beat = pulsePhase(level_.clock);
         if (state.room == mainRooms + sideRoom::lensMemory && !done(state.room)) {
@@ -1108,7 +1141,14 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             line(2, records[state.room - mainRooms - sideRoom::loomTension]);
         }
         // FrameState::nearby is the device id + 1.
-        if (const int device0 = int(state.nearby) - 1 - firstDeckDevice; device0 >= 0) {
+        if (state.nearby == freightLowerCall + 1 || state.nearby == freightUpperCall + 1)
+            line(3, "E   CALL FREIGHT LIFT TO THIS DECK");
+        else if (state.nearby == pumpSocketConsole + 1)
+            line(3, level_.pumpOnline ? "TRANSFER PUMP ONLINE" : "E   FIT IMPELLER");
+        else if (state.nearby == bypassConsole + 1)
+            line(3, "E   ENGAGE RETURN BYPASS");
+        else if (const int device0 = int(state.nearby) - 1 - firstDeckDevice;
+                 device0 >= 0 && device0 < annexCount * devicesPerRoom) {
             const int key = device0 % devicesPerRoom;
             line(3, key == liftKey ? "E   CALL / RIDE LIFT" : std::format("E   {}", device.labels[key]));
         }

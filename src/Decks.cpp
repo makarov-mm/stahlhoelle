@@ -50,6 +50,9 @@ int graphDistance(int a, int b) {
 }
 
 int roomAt(Vec3 p) {
+    const Vec3 dock = deckRoom(transferPump::dockRoom).center;
+    if (p.z < dock.z - 9 && p.z >= dock.z - transferPump::galleryEnd && std::abs(p.x - dock.x) < 1.85f)
+        return transferPump::dockRoom;
     if (p.z > kNorthWall || p.z < kSouthWall)
         for (int room = mainRooms; room < totalRooms; room++) {
             const Vec3 c = deckRoom(room).center;
@@ -76,7 +79,10 @@ bool Decks::wingsDone(int room) const {
     return branch < 0 || ((solved >> (branch * roomsPerJunction)) & 255u) == 255u;
 }
 
-Vec3 elevatorPosition(int room) { return deckRoom(room).center + Vec3{3, 0, -1}; }
+Vec3 elevatorPosition(int room) {
+    const Vec3 offset = room == transferPump::liftRoom ? Vec3{3.55f, -transferPump::travel, -7.47f} : Vec3{3, 0, -1};
+    return deckRoom(room).center + offset;
+}
 
 Vec3 devicePosition(int room, int key) {
     const DeckRoom d = deckRoom(room);
@@ -89,12 +95,12 @@ Vec3 devicePosition(int room, int key) {
 int nearDevice(int room, Vec3 feet) {
     if (room < mainRooms)
         return -1;
-    if (hasElevator(room)) {
+    if (hasLift(room)) {
         // On the lift its call button wins, except at the top beside the balcony console.
         const Vec3 lift = elevatorPosition(room);
         const bool onLift = std::hypot(feet.x - lift.x, feet.z - lift.z) < 1.38f;
-        const bool atBalconyConsole =
-            feet.y >= deckRoom(room).base + 2.7f && length(feet - devicePosition(room, 2)) <= kReach;
+        const bool atBalconyConsole = hasElevator(room) && feet.y >= deckRoom(room).base + 2.7f &&
+                                      length(feet - devicePosition(room, 2)) <= kReach;
         if (onLift && !atBalconyConsole)
             return liftKey;
     }
@@ -128,7 +134,7 @@ DeviceResult Decks::use(int room, int key) {
     if (complete(room))
         return DeviceResult::idle;
     const auto result = operate(i, meters[i], key, pulsePhase(clock));
-    if (result == DeviceResult::solved)
+    if (result == DeviceResult::solved && room != transferPump::dockRoom)
         solved |= 1u << i;
     return result;
 }

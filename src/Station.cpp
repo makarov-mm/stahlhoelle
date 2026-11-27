@@ -29,6 +29,17 @@ int roomAt(float x) {
 
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
     const int room = roomAt(feet);
+    if (room == transferPump::liftRoom && length(feet + Vec3{0, 1.17f, 0} - transferPump::socket()) < 1.68f)
+        return pumpSocketConsole;
+    if (room == transferPump::liftRoom) {
+        const Vec3 delta = feet - elevatorPosition(room);
+        if (delta.x < -1.52f && length(delta - Vec3{-2.14f, 0, 0}) < 1.30f)
+            return freightLowerCall;
+        if (delta.z > 1.40f && length(delta - Vec3{.98f, transferPump::travel, 1.98f}) < 1.18f)
+            return freightUpperCall;
+    }
+    if (room == transferPump::dockRoom && length(feet - transferPump::bypass()) < 1.78f)
+        return bypassConsole;
     if (room >= mainRooms) {
         const int key = nearDevice(room, feet);
         return key < 0 ? -1 : deckDevice(room, key);
@@ -91,6 +102,24 @@ void Station::advanceOptics(float dt) {
 }
 
 void Station::use(int id) {
+    if (id == freightLowerCall || id == freightUpperCall) {
+        decks.ascending[sideRoom::saltSeparator] = id == freightUpperCall;
+        return;
+    }
+    if (id == pumpSocketConsole) {
+        errorTime =
+            wing.pumpOnline || (gateOpen(edgeFor(transferPump::liftRoom)) && wing.installImpeller()) ? 0.f : 1.1f;
+        return;
+    }
+    if (id == bypassConsole) {
+        const auto &m = decks.meters[sideRoom::relayLoom];
+        if (gateOpen(edgeFor(transferPump::dockRoom)) && wing.dockFill >= 2.45f && m == Reading{1, 0, 1}) {
+            decks.solved |= 1u << sideRoom::relayLoom;
+            errorTime = 0;
+        } else
+            errorTime = 1.1f;
+        return;
+    }
     if (id == trackConsole) {
         if (gateOpen(edgeFor(rooms::polarCrane)))
             wing.control(rooms::polarCrane, 2);
@@ -213,6 +242,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     // The sweep speeds up with every latch that has been set.
     if (room == rooms::resonance && !localDone(rooms::resonance))
         phase = std::fmod(phase + dt * (.38f + .12f * latches.get(state)), 1.f);
+    wing.updatePump(scene, p, dt);
     wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edgeFor(room)));
     if (room == mainRooms + sideRoom::trackScale && dt > 0) {
         auto &scale = decks.meters[sideRoom::trackScale];
@@ -220,7 +250,10 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         scale.b = std::min(wing.scaleLoad[1], 32);
     }
     scene.calibrated = wing.calibrated;
+    const int lastSurge = int(decks.clock * 1.25f);
     decks.clock = std::fmod(decks.clock + dt, 7200.f);
+    if (room == transferPump::dockRoom && wing.pumpOnline && !scene.freezeFx && int(decks.clock * 1.25f) != lastSurge)
+        scene.disturb(transferPump::spout(), .17f);
     decks.visited |= 1ull << room;
     // Floor plates act once when stepped on; stepping off arms them again.
     int contact = -1;
@@ -292,13 +325,23 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         Box &door = scene.collision[scene.extraDoors[i]];
         door.lo.y = d.entrance.y + decks.doors[i];
         door.hi.y = door.lo.y + 3.8f;
-        if (hasElevator(annexRoom)) {
-            const float desired = decks.ascending[i] ? 3.15f : 0.f;
+        if (hasLift(annexRoom)) {
+            float desired =
+                decks.ascending[i] ? (annexRoom == transferPump::liftRoom ? transferPump::travel : 3.15f) : 0.f;
             float &height = decks.drive[i];
+            if (annexRoom == transferPump::liftRoom && desired < height) {
+                const Box &platform = scene.collision[scene.elevators[i]];
+                if (p.x > platform.lo.x - .26f && p.x < platform.hi.x + .26f && p.z > platform.lo.z - .26f &&
+                    p.z < platform.hi.z + .26f && p.y < platform.lo.y - .05f)
+                    desired = std::min(height, std::max(0.f, p.y + 1.76f - elevatorPosition(annexRoom).y));
+            }
             height += std::clamp(desired - height, -dt * 1.5f, dt * 1.5f);
             Box &platform = scene.collision[scene.elevators[i]];
-            platform.hi.y = d.base + .10f + height;
+            const float oldTop = platform.hi.y;
+            platform.hi.y = elevatorPosition(annexRoom).y + .10f + height;
             platform.lo.y = platform.hi.y - .17f;
+            if (dt > 0)
+                wing.moveLiftCargo(scene, annexRoom, oldTop, platform.hi.y);
         }
     }
     if (scene.extraLift != decks.doors || scene.platformHeight != decks.drive || scene.meters != decks.meters)
@@ -355,15 +398,16 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
     // A lift carries the player the same way.
     bool riding = false;
     float oldTop = 0;
-    if (hasElevator(room) && !move.jump) {
-        const Box &b = scene.collision[scene.elevators[room - mainRooms]];
+    const auto platform = hasLift(room) ? scene.elevators[room - mainRooms] : scene.pontoonBox;
+    if ((hasLift(room) || room == transferPump::dockRoom) && !move.jump) {
+        const Box &b = scene.collision[platform];
         oldTop = b.hi.y;
         riding = std::abs(feet.y - oldTop) < .045f && feet.x > b.lo.x - .12f && feet.x < b.hi.x + .12f &&
                  feet.z > b.lo.z - .12f && feet.z < b.hi.z + .12f;
     }
     tick(scene, feet, dt, drive, aim);
     if (riding)
-        player.ride({0, scene.collision[scene.elevators[room - mainRooms]].hi.y - oldTop, 0});
+        player.ride({0, scene.collision[platform].hi.y - oldTop, 0});
     if (support >= 0)
         player.ride(wing.poses[support].p - lastSupport);
     player.move(scene, move, dt);

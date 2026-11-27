@@ -88,6 +88,7 @@ const std::vector<ActorSpec> &actorSpecs() {
         cargo(sideRoom::siphon, Role::HeavyStandard, -2.8f, .40f, 4);
         cargo(sideRoom::siphon, Role::LightStandard, 2.8f, .29f, 2);
         cargo(sideRoom::footfallCipher, Role::Sample, -2.8f, .27f, 1, true);
+        cargo(sideRoom::echoVault, Role::Impeller, 3.f, .36f, 7);
         return out;
     }();
     return list;
@@ -143,7 +144,8 @@ void Workshop::sync(Scene &scene, std::size_t i) {
 
 void Workshop::resetCell(Scene &scene, int room) {
     for (std::size_t i = 0; i < bodies.size(); ++i)
-        if (actorSpecs()[i].room == room || poses[i].room == room) {
+        if ((actorSpecs()[i].room == room || poses[i].room == room) &&
+            !(pumpOnline && actorSpecs()[i].role == Role::Impeller)) {
             if (held == int(i))
                 held = -1;
             resetBody(i);
@@ -177,7 +179,7 @@ int Workshop::pointed(int room, Vec3 eye, Vec3 ray) const {
     int found = -1;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ActorSpec &s = actorSpecs()[i];
-        if (!s.portable ||
+        if ((pumpOnline && s.role == Role::Impeller) || !s.portable ||
             (poses[i].room != room && parentRoom(poses[i].room) != room && parentRoom(room) != poses[i].room))
             continue;
         const Vec3 delta = poses[i].p - eye;
@@ -191,7 +193,8 @@ int Workshop::pointed(int room, Vec3 eye, Vec3 ray) const {
 }
 
 void Workshop::grab(int id) {
-    if (id >= 0 && std::size_t(id) < bodies.size() && actorSpecs()[id].portable) {
+    if (id >= 0 && std::size_t(id) < bodies.size() && actorSpecs()[id].portable &&
+        !(pumpOnline && actorSpecs()[id].role == Role::Impeller)) {
         held = id;
         bodies[id].wake();
     }
@@ -208,6 +211,88 @@ void Workshop::release(Vec3 ray, bool toss) {
         b.verticalSpeed = ray.y * speed + lift;
     }
     held = -1;
+}
+
+bool Workshop::installImpeller() {
+    if (pumpOnline || held < 0 || actorSpecs()[held].role != Role::Impeller)
+        return false;
+    held = -1;
+    pumpOnline = true;
+    return true;
+}
+
+void Workshop::moveLiftCargo(Scene &scene, int room, float oldTop, float newTop) {
+    if (std::abs(oldTop - newTop) < .000001f)
+        return;
+    const Box &deck = scene.collision[scene.elevators[room - mainRooms]];
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        const auto &s = actorSpecs()[i];
+        const Vec3 p = poses[i].p;
+        if (!s.portable || int(i) == held || poses[i].room != room || (pumpOnline && s.role == Role::Impeller) ||
+            std::abs(p.y - s.half.y - oldTop) > .035f || std::abs(bodies[i].verticalSpeed) > .3 || p.x < deck.lo.x ||
+            p.x > deck.hi.x || p.z < deck.lo.z || p.z > deck.hi.z)
+            continue;
+        bodies[i].height += newTop - oldTop;
+        bodies[i].verticalSpeed = 0;
+        sync(scene, i);
+        ++revision;
+    }
+}
+
+void Workshop::updatePump(Scene &scene, Vec3 feet, float dt) {
+    if (pumpOnline) {
+        static const auto id =
+            std::size_t(std::ranges::find(actorSpecs(), Role::Impeller, &ActorSpec::role) - actorSpecs().begin());
+        Body &part = bodies[id];
+        const Vec3 seat = transferPump::socket();
+        if (poses[id].p != seat || !scene.pumpOnline) {
+            part.p = {seat.x, seat.z};
+            part.height = seat.y;
+            part.v = {};
+            part.verticalSpeed = part.w = 0;
+            sync(scene, id);
+            ++revision;
+        }
+    }
+    if (pumpOnline && dt > 0) {
+        dockFill = std::min(transferPump::head, dockFill + .47f * dt);
+        // The pontoon is guided in X/Z. Draft and water drag give a damped heave as the tank fills.
+        const Box &deck = scene.collision[scene.pontoonBox];
+        auto supported = [&](Vec3 p) {
+            return std::abs(p.y - deck.hi.y) < .045f && p.x >= deck.lo.x && p.x <= deck.hi.x && p.z >= deck.lo.z &&
+                   p.z <= deck.hi.z;
+        };
+        float payload = supported(feet) ? 75.f : 0.f;
+        for (auto box : scene.solids[transferPump::dockRoom]) {
+            if (box < scene.firstActorBox)
+                continue;
+            const auto id = box - scene.firstActorBox;
+            if (int(id) != held && supported(poses[id].p - Vec3{0, actorSpecs()[id].half.y, 0}))
+                payload += actorSpecs()[id].kg;
+        }
+        // The twin floats displace about 1.5 tonnes per metre of additional draft.
+        const float equilibrium = std::max(0.f, dockFill - payload / 1500.f);
+        pontoonSpeed += (18.f * (equilibrium - pontoonRise) - 7.f * pontoonSpeed) * dt;
+        pontoonRise = std::max(0.f, pontoonRise + pontoonSpeed * dt);
+        if (std::abs(equilibrium - pontoonRise) < .0001f && std::abs(pontoonSpeed) < .001f) {
+            pontoonRise = equilibrium;
+            pontoonSpeed = 0;
+        }
+    }
+    const float open = 3.3f * std::clamp((dockFill - 2.12f) / .36f, 0.f, 1.f);
+    if (scene.dockFill != dockFill || scene.pontoonRise != pontoonRise || scene.shutterRise != open ||
+        scene.pumpOnline != pumpOnline)
+        ++scene.geometryRevision;
+    scene.pumpOnline = pumpOnline;
+    scene.dockFill = dockFill;
+    scene.pontoonRise = pontoonRise;
+    scene.shutterRise = open;
+    auto &raft = scene.collision[scene.pontoonBox];
+    raft.hi.y = transferPump::floatBase().y + pontoonRise;
+    raft.lo.y = raft.hi.y - .24f;
+    auto &shutter = scene.collision[scene.shutterBox];
+    shutter.lo.y = deckRoom(transferPump::dockRoom).base + transferPump::sill + open;
+    shutter.hi.y = shutter.lo.y + 3.25f;
 }
 
 void Workshop::control(int room, int channel) {
@@ -273,6 +358,8 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         wall.verticalExtent = box.hi.y - box.lo.y;
     }
     const auto relevant = [&](std::size_t i) {
+        if (pumpOnline && specs[i].role == Role::Impeller)
+            return false;
         const int owner = poses[i].room;
         return owner == room || int(i) == held || (specs[i].portable && nearbyRooms[owner]);
     };
@@ -532,7 +619,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         for (const auto &water : scene.pools)
             if (water.room == poses[i].room && std::abs(p.x - water.center.x) < water.w &&
                 std::abs(p.z - water.center.z) < water.d) {
-                float y = water.tidal ? scene.floodLevel : water.center.y;
+                float y = scene.surfaceY(water);
                 if (oldPose.y - s.half.y >= y && p.y - s.half.y < y)
                     scene.disturb(p, .35f);
             }

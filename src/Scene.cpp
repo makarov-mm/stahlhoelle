@@ -318,7 +318,7 @@ class Builder {
             } else {
                 x0 = c.x - 7;
                 x1 = c.x + 7;
-                z0 = c.z - 9;
+                z0 = c.z - (r == transferPump::dockRoom ? transferPump::galleryEnd : 9.f);
                 z1 = c.z + 9;
             }
             constexpr float margin = 1;

@@ -43,7 +43,8 @@ enum class Role {
     Filter,
     HeavyStandard,
     LightStandard,
-    Sample
+    Sample,
+    Impeller
 };
 
 struct ActorSpec {
@@ -68,6 +69,11 @@ struct ActorPose {
 
 struct Workshop {
     Workshop();
+    bool pumpOnline{};
+    float dockFill{}, pontoonRise{}, pontoonSpeed{};
+    bool installImpeller();
+    void updatePump(Scene &, Vec3 feet, float dt);
+    void moveLiftCargo(Scene &, int room, float oldTop, float newTop);
     unsigned calibrated{};          // bit by annex index, latched once its physical calibration succeeds
     std::array<int, 2> scaleLoad{}; // kilograms on each track-scale pan
     float filterExposure{};

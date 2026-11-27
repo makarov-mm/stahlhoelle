@@ -3,12 +3,13 @@
 #include "Station.h"
 #include "Window.h"
 
-#include <shlobj.h>
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <shlobj.h>
 #include <sstream>
 #include <type_traits>
 #pragma comment(lib, "shell32.lib")
@@ -100,7 +101,11 @@ void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float
     array(w.dwell);
     if (version >= 2)
         visit(w.calibrated, w.filterExposure);
+    if (version >= 3)
+        visit(w.pumpOnline, w.dockFill, w.pontoonRise, w.pontoonSpeed);
     for (size_t i = 0; i < w.bodies.size(); ++i) {
+        if (version < 3 && actorSpecs()[i].role == Role::Impeller)
+            break;
         if (version == 1 && actorSpecs()[i].room >= mainRooms)
             break; // Side-room bodies were appended in version 2.
         auto &b = w.bodies[i];
@@ -115,9 +120,9 @@ bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
     values.imbue(std::locale::classic());
     values << std::setprecision(std::numeric_limits<double>::max_digits10);
     auto write = [&](const auto &...v) { ((values << v << ' '), ...); };
-    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 2);
+    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 3);
     const auto data = values.str();
-    const std::string bytes = "UNDERTOW 2 " + std::to_string(checksum(data)) + "\n" + data;
+    const std::string bytes = "UNDERTOW 3 " + std::to_string(checksum(data)) + "\n" + data;
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
@@ -152,7 +157,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (split == bytes.npos)
         return false;
     std::string payload = bytes.substr(split + 1);
-    const int version = bytes.starts_with("UNDERTOW 1 ") ? 1 : 2;
+    const int version = bytes.starts_with("UNDERTOW 1 ") ? 1 : bytes.starts_with("UNDERTOW 2 ") ? 2 : 3;
     if (bytes.substr(0, split) != "UNDERTOW " + std::to_string(version) + " " + std::to_string(checksum(payload)))
         return false;
     std::istringstream values(payload);
@@ -172,6 +177,13 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         return false;
     values >> std::ws;
     if (!values.eof())
+        return false;
+    if (version < 3 && s.decks.complete(transferPump::dockRoom)) {
+        s.wing.pumpOnline = true;
+        s.wing.dockFill = s.wing.pontoonRise = transferPump::head;
+    }
+    if (s.wing.dockFill < 0 || s.wing.dockFill > transferPump::head || s.wing.pontoonRise < 0 ||
+        s.wing.pontoonRise > transferPump::head + .01f || std::abs(s.wing.pontoonSpeed) > 3.f)
         return false;
     const auto &d = s.decks;
     const auto &w = s.wing;
@@ -198,6 +210,29 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         station.wing.sync(scene, i);
     ++station.wing.revision;
     station.tick(scene, player.position(), 0);
+    // Legacy saves can place the player inside the new stair structure or pump landing.
+    const int room = roomAt(player.position());
+    if (version < 3 && (room == transferPump::liftRoom || room == transferPump::dockRoom)) {
+        const Vec3 feet = player.position();
+        const auto embedded = [&](std::size_t id) {
+            if (id >= scene.firstActorBox)
+                return false;
+            const Box &b = scene.collision[id];
+            return feet.x + .24f > b.lo.x && feet.x - .24f < b.hi.x && feet.z + .24f > b.lo.z &&
+                   feet.z - .24f < b.hi.z && feet.y + 1.6f > b.lo.y + .02f && feet.y < b.hi.y - .025f;
+        };
+        if (std::ranges::any_of(scene.solids[room], embedded)) {
+            const DeckRoom bay = deckRoom(room);
+            player.feet_ = room == transferPump::dockRoom ? bay.center
+                           : feet.y < floorY - 2.7f       ? elevatorPosition(room) + Vec3{-2.7f, 0, 0}
+                                                          : bay.entrance + Vec3{1.12f, 0, -2.7f};
+            player.vertical_ = player.stairOffset_ = 0;
+            player.ladderDirection_ = 0;
+            player.grounded_ = true;
+            player.previousEyeBase_ = player.feet_;
+            station.tick(scene, player.position(), 0);
+        }
+    }
     return true;
 }
 

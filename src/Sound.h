@@ -7,7 +7,7 @@
 #include <thread>
 #include <vector>
 
-enum class Cue { Switch, Reject, Gate, Throw, Impact, Splash, Step, Lift, Chime, Beat, Downbeat };
+enum class Cue { Switch, Reject, Gate, Throw, Impact, Splash, Step, Lift, Chime, Beat, Downbeat, Trickle };
 
 class Sound {
   public:
