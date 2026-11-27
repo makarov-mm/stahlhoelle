@@ -131,9 +131,10 @@ vec3 spectrumColour(){
     uint mask=deck.telemetry.z;
     return vec3(float(mask&1u),float((mask>>1)&1u),float((mask>>2)&1u));
 }
+bool circuitRestored(uint index){return ((deck.telemetry.w>>index)&1u)!=0u;}
 vec3 lampEnergy(Lamp lamp){
     if(lamp.energy.w<0.)return lamp.energy.rgb*spectrumColour();
-    return lamp.energy.rgb*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.position.x):1.);
+    return lamp.energy.rgb*(lamp.energy.w>0. && !circuitRestored(uint(max(0.,lamp.energy.w-1.)))?flicker(frame.effects.x,lamp.position.x):1.);
 }
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material,s=frame.state.y;
@@ -150,7 +151,9 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     if(m==kPulseLamp){int code=int(h.albedo.x+.5);const uint seq[4]=uint[](2u,0u,1u,3u);
         return seq[deck.telemetry.x]==uint(code)?vec3(.35,4.4,2.5):vec3(.075,.16,.15);}
     if(m==kDeckPlate)return deck.telemetry.y==uint(h.albedo.x+.5)+1u?vec3(.18,3.2,.54):vec3(.61,.46,.16);
-    if(m==kFilament)return vec3(3.6,1.55,.52)*flicker(frame.effects.x,p.x);
+    if(m==kFilament)return vec3(3.6,1.55,.52)*(circuitRestored(uint(h.albedo.x+.5))?1.:flicker(frame.effects.x,p.x));
+    if(m==kCircuitLamp)return circuitRestored(uint(h.albedo.x+.5))?vec3(.15,3.1,1.25):vec3(.65,.14,.035);
+    if(m==kBeatLamp)return uint(h.albedo.x+.5)==deck.telemetry.x?vec3(1.2,2.4,2.9):vec3(.09,.14,.19);
     if(m==kWingGate || m==kWingSensor || m==kWingTrim){
         int k=clamp(int(floor((p.x-120.4)/24.)),0,9);
         if(m==kWingTrim){
@@ -200,7 +203,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint bit=m==kRelayA?1u:m==kRelayB?2u:4u;
     return (s&bit)!=0u?vec3(.15,3.7,2.):vec3(3.3,.62,.09);
 }
-bool emissive(uint m){return m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
+bool emissive(uint m){return m==kCircuitLamp || m==kBeatLamp || m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
 vec3 finish(HitPayload h,vec3 p) {
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);

@@ -94,6 +94,15 @@ UINT Window::height() const {
     return static_cast<UINT>(rect.bottom - rect.top);
 }
 
+bool Window::confirmRestart() {
+    const bool captured = grabbed_;
+    grabMouse(false);
+    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?",
+                                   L"Restart Undertow", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+    if (captured && GetForegroundWindow() == hwnd_)
+        grabMouse(true);
+    return choice == IDYES;
+}
 void Window::setTitle(const std::wstring &title) const { SetWindowTextW(hwnd_, title.c_str()); }
 
 LRESULT CALLBACK Window::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {

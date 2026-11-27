@@ -27,6 +27,8 @@ auto branchTour = [&](int hub) {
             idle(320);
             up = true;
             require(player.position().y > d.base + 3, "lift did not carry player");
+            if (r == 21)
+                resumeGame();
         };
         float lineZ = d.slot == 0 ? -5.46f * s : d.slot == 1 ? 2.45f * s : -2.9f * s;
         if (d.slot == 0)
@@ -105,8 +107,13 @@ auto branchTour = [&](int hub) {
                 tick({0, 1, false, false});
             require(player.position().y >= d.base + 3.14f, "ladder ascent");
             idle(6);
+            bool facingOutward = r % 8 == 1;
+            if (facingOutward)
+                player.look(3.14159265f / .00205f, 0);
             for (int j = 0; j < 245 && player.position().y > d.base + .03f; j++)
-                tick({0, -1, false, false});
+                tick({0, facingOutward ? 1.f : -1.f, false, false});
+            if (facingOutward)
+                player.look(-3.14159265f / .00205f, 0);
             require(player.position().y <= d.base + .03f, "ladder descent");
             go(5.1f, .72f);
         }

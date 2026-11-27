@@ -1,6 +1,8 @@
+// One room of a side circuit: shell, stairs or floor, consoles, lift, the instrument on show and its door.
 void buildDeck(Builder &b, int r) {
+    using namespace sideRoom;
     const auto d = deckRoom(r);
-    const int i = r - 18;
+    const int i = r - mainRooms;
     const auto c = d.center;
     const int side = d.side;
     const float low = d.slot == 0 ? std::min(floorY, floorY + side * 5.4f) : d.base;
@@ -69,7 +71,7 @@ void buildDeck(Builder &b, int r) {
                              : Vec3{7, 16, 14},
                 .28f);
         if (style == 2)
-            b.scene.lamps.back().energy.w = 1.f + float(r % 7);
+            b.scene.lamps.back().energy.w = 1.f + float(i);
     }
     for (float z : {-6.f, -1.9f, 2.2f, 6.35f}) {
         // Prefabricated ribs leave the centre aisle and all hatch openings clear.
@@ -92,12 +94,26 @@ void buildDeck(Builder &b, int r) {
                        {c.x + sign * 3.2f, high - .64f, c.z + z + 1.69f}, .17f);
         }
     }
-    if (d.slot != 0 && (i == 3 || i == 11 || i == 23 || i == 27 || i == 31)) {
+    // Rooms that look at the sky have a viewport.
+    if (d.slot != 0 &&
+        (i == zenithReader || i == lensTower || i == aerialMast || i == beaconLens || i == flightRecorder)) {
         auto port = W(-1.1f, 3.62f, -8.67f);
         b.box(Iron, port, {8.4f, 4.2f, .20f});
         b.box(Viewport, port + Vec3{0, 0, .12f}, {7.94f, 3.74f, .04f});
         for (float x : {-2.05f, 2.05f})
             b.box(Pearl, port + Vec3{x, 0, .187f}, {.15f, 3.87f, .11f});
+    }
+    if (rhythmic(r)) {
+        for (int key = 0; key < 3; ++key) {
+            Vec3 p = devicePosition(r, key);
+            float y = floorInput(r, key) ? .27f : 1.55f;
+            b.box(Black, p + Vec3{0, y, 0}, {1.28f, .15f, .32f});
+            for (int beat = 0; beat < 4; ++beat) {
+                b.group(r, Motion::Fixed, -1, beat);
+                b.box(BeatLamp, p + Vec3{(beat - 1.5f) * .31f, y + .055f, 0}, {.20f, .14f, .34f});
+            }
+            b.group(r);
+        }
     }
     float labelWidth = instrument(r).name.size() * .51f;
     b.box(Black, {c.x + 6.787f, high - 1.24f, c.z - 6.65f + labelWidth * .5f}, {.022f, .82f, labelWidth + .24f});
@@ -118,7 +134,7 @@ void buildDeck(Builder &b, int r) {
             b.box(Pearl, p + Vec3{0, 1.28f, 0}, {1.52f, .17f, .79f});
             b.box(k == 0 ? Jade : k == 1 ? Amber : Violet, p + Vec3{0, 1.39f, 0}, {.35f, .09f, .36f});
         }
-        if (i == 18) {
+        if (i == lensMemory) {
             b.group(r, Motion::Fixed, -1, k);
             b.tube(PulseLamp, p + Vec3{0, 1.49f, 0}, p + Vec3{0, 2.18f, 0}, .18f);
             b.group(r);
@@ -192,8 +208,8 @@ void buildDeck(Builder &b, int r) {
         case 7: // A tension frame with taut warp threads / glowing kiln elements
             b.box(Iron, a + Vec3{0, 1.12f, 0}, {.6f, .15f, .88f});
             for (int j = 0; j < 6; j++)
-                b.tube(i == 28 ? Linen : Amber, a + Vec3{0, -.92f, .12f * j - .3f}, a + Vec3{0, 1.1f, .12f * j - .3f},
-                       .028f, 6);
+                b.tube(i == loomTension ? Linen : Amber, a + Vec3{0, -.92f, .12f * j - .3f},
+                       a + Vec3{0, 1.1f, .12f * j - .3f}, .028f, 6);
             break;
         }
         auto pivot = a + Vec3{.61f, 0, 0};
@@ -203,7 +219,7 @@ void buildDeck(Builder &b, int r) {
         b.tube(Mark, {.11f, .49f, 0}, {.19f, .49f, 0}, .077f, 8);
         b.group(r);
     }
-    if (i == 1) {
+    if (i == spectralMixer) {
         Vec3 lens = W(0, 3.1f, 8.58f);
         b.box(Iron, lens, {6.8f, 3.86f, .24f});
         for (float dx : {-2.1f, 0.f, 2.1f}) {
@@ -214,7 +230,7 @@ void buildDeck(Builder &b, int r) {
         b.light(lens + Vec3{0, 0, -1.28f}, {14, 14, 14}, .43f);
         b.scene.lamps.back().energy.w = -1;
     }
-    if (i == 24) {
+    if (i == orrery) {
         Vec3 origin = rack + Vec3{1.5f, 2.65f, 0};
         b.box(Black, origin + Vec3{0, 0, .10f}, {4.45f, 4.45f, .16f});
         for (int k = 0; k < 2; k++) {
@@ -226,7 +242,7 @@ void buildDeck(Builder &b, int r) {
         }
         b.tube(Amber, origin - Vec3{0, 0, .35f}, origin, .28f, 24);
     }
-    if (i == 13 || i == 29) {
+    if (i == siphon || i == capillaryRack) {
         for (int k = 0; k < 3; k++) {
             Vec3 a = W(-2.3f + 1.65f * k, .45f, 7.f);
             b.tube(Black, a - Vec3{0, .38f, 0}, a, .55f);
@@ -236,7 +252,7 @@ void buildDeck(Builder &b, int r) {
             b.group(r);
         }
     }
-    if (d.slot != 0 && (i == 6 || i == 13 || i == 26 || i == 29)) {
+    if (d.slot != 0 && (i == relayLoom || i == siphon || i == gasChromatograph || i == capillaryRack)) {
         basin(b, c.x + 3.9f, c.z + 6.4f, 1.92f, 1.12f, d.base + .61f);
     }
     // Place exhibits in the wall bays, keeping all entrances and the stair centre clear.
@@ -259,7 +275,7 @@ void buildDeck(Builder &b, int r) {
         }
         b.light(p + Vec3{1.3f, 2.8f, -1.5f}, style == 2 ? Vec3{2, 5, 4} : Vec3{8, 5, 11}, .22f);
     }
-    if (i == 4 || i == 18 || i == 28) {
+    if (i == saltSeparator || i == lensMemory || i == loomTension) {
         Vec3 pin = {c.x - 6.28f, high - 1.2f, c.z + 4.8f};
         b.tube(Iron, pin, pin + Vec3{3.4f, 0, 0}, .066f);
         b.group(r, Motion::Cloth, -1, 0, pin);

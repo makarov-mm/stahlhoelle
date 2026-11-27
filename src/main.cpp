@@ -1,5 +1,7 @@
 // Entry point: the game loop, the command line and the capture mode used for screenshots.
 #include "Player.h"
+#include "Checkpoint.h"
+#include <fstream>
 #include "Renderer.h"
 #include "Sound.h"
 #include "VulkanContext.h"
@@ -99,22 +101,23 @@ std::optional<Vec3> aimAtPool(const Scene &scene, const CameraView &v) {
     return p;
 }
 
-// Camera of the ending: eases from where the player stood to a fixed view of the departure window.
+// Starts a ripple where the camera looks at a decorative pool; false if it looks elsewhere.
 bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &view) {
     if (view.forward.y >= -.015f)
         return false;
-    float y = pool.tidal ? scene.floodLevel : pool.center.y;
-    float t = (y - view.eye.y) / view.forward.y;
-    Vec3 hit = view.eye + view.forward * t;
+    const float y = pool.tidal ? scene.floodLevel : pool.center.y;
+    const float t = (y - view.eye.y) / view.forward.y;
+    const Vec3 hit = view.eye + view.forward * t;
     if (t <= 0 || std::abs(hit.x - pool.center.x) >= pool.w || std::abs(hit.z - pool.center.z) >= pool.d)
         return false;
-    for (size_t n : scene.solids[pool.room])
+    for (const std::size_t n : scene.solids[pool.room])
         if (hitBefore(view.eye, view.forward, scene.collision[n], t - .015f))
             return false;
     scene.disturb(hit, .38f);
     return true;
 }
 
+// Camera of the ending: eases from where the player stood to a fixed view of the departure window.
 CameraView departureView(const CameraView &from, float seconds, float aspect) {
     float t = std::clamp(seconds / 4.2f, 0.f, 1.f);
     t = t * t * (3 - 2 * t);
@@ -160,6 +163,38 @@ void run(const Options &opt) {
     float endTime = 0, exhibitClock = 0;
     gpu::vec4 pendingSplash{};
 
+    std::optional<Checkpoint> checkpoint;
+    bool saveWarning = false;
+    if (!capture) {
+        checkpoint.emplace(Checkpoint::userDirectory());
+        auto resumed = checkpoint->load(player, station, scene, endingSeen);
+        const wchar_t *notice = nullptr;
+        if (resumed == Checkpoint::Resume::damaged)
+            notice = L"The save and its backup could not be read. Press R and confirm to start a new save.";
+        else if (!checkpoint->writable())
+            notice = L"This session cannot update the save slot. Check whether another copy of Undertow is running or "
+                     L"the save folder is read-only.";
+        else if (resumed == Checkpoint::Resume::backup)
+            notice = L"Undertow restored the previous autosave.";
+        if (notice)
+            MessageBoxW(window.handle(), notice, L"Undertow / save", MB_OK | MB_ICONINFORMATION);
+    }
+    auto saveGame = [&]() {
+        if (!checkpoint || !checkpoint->writable())
+            return;
+        if (checkpoint->save(player, station, scene, endingSeen && !ending)) {
+            saveWarning = false;
+            return;
+        }
+        if (!saveWarning)
+            MessageBoxW(window.handle(),
+                        L"Could not write the game save. Check available disk space and folder access.",
+                        L"Undertow / save", MB_OK | MB_ICONWARNING);
+        saveWarning = true;
+    };
+    int savedRoom = roomAt(player.position());
+    uint64_t savedSolves = scene.solved;
+    auto nextSave = Clock::now() + std::chrono::seconds(15);
     while (window.processMessages()) {
         const auto now = Clock::now();
         const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
@@ -187,13 +222,17 @@ void run(const Options &opt) {
         }
         if (input.hud)
             state.flags ^= kHudHidden;
-        if (input.reset) {
+        if (input.reset && !capture && window.confirmRestart()) {
             ending = endingSeen = false;
             endTime = 0;
             exhibitClock = 0;
             player = Player{};
             station.reset(scene);
+            checkpoint->confirmNewGame();
+            saveGame();
             pendingSplash = {};
+            waveClock = stepClock = stepSplash = pace = 0;
+            doorDirection.fill(0);
             jumping = false;
             render.resetAccumulation();
         }
@@ -209,19 +248,22 @@ void run(const Options &opt) {
         // ---- Simulation at a fixed step ------------------------------------------
         const Vec3 old = player.position();
         const bool previouslyWet = player.wading();
-        if (const int room = roomAt(old); input.localReset && room >= wingFirst && room < mainRooms && !ending)
-            station.wing.resetCell(scene, room);
-        if (input.localReset && roomAt(old) >= 18) {
-            int i = roomAt(old) - 18;
-            station.decks.meters[i] = {};
-            station.decks.ascending[i] = false;
+        const int startRoom = roomAt(old);
+        if (input.localReset && !ending) {
+            // Backspace puts the current room back; what has been unlocked stays unlocked.
+            if (startRoom >= mainRooms) {
+                station.decks.meters[startRoom - mainRooms] = {};
+                station.decks.ascending[startRoom - mainRooms] = false;
+            } else if (startRoom >= wingFirst)
+                station.wing.resetCell(scene, startRoom);
         }
+        // Remembered for the sound cues below.
         const int beforePlate = station.decks.plate, previousBeat = pulsePhase(station.decks.clock);
         const unsigned beforeImpacts = scene.impactSerial, beforeRipples = scene.rippleHead;
         const auto beforeDoors = station.decks.doors;
         const auto beforeLifts = station.lift;
         const auto beforeSolved = scene.solved;
-        float startLift = hasElevator(roomAt(old)) ? station.decks.drive[roomAt(old) - 18] : 0;
+        const float startLift = hasElevator(startRoom) ? station.decks.drive[startRoom - mainRooms] : 0;
         const Vec3 aim = player.view(1).forward;
         for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
             move.jump = std::exchange(jumping, false);
@@ -285,7 +327,11 @@ void run(const Options &opt) {
             state.geometryRevision != scene.geometryRevision || state.physicsRevision != station.wing.revision ||
             state.stars != station.stars || (room == rooms::resonance && state.phase != station.phase) || ending)
             render.resetAccumulation();
-        if ((state.flags & kPathTraced) && graphDistance(room, 36) <= 1 &&
+        // The lamps of the lens memory pulse with the station clock.
+        if ((state.flags & kPathTraced) &&
+            std::ranges::any_of(std::array<int, 5>{sideRoom::lensMemory, sideRoom::zenithReader, sideRoom::echoVault,
+                                                   sideRoom::clockEscapement, sideRoom::beaconLens},
+                                [&](int i) { return graphDistance(room, mainRooms + i) <= 1; }) &&
             pulsePhase(station.decks.clock) != previousBeat)
             render.resetAccumulation();
         lastEye = v.eye;
@@ -329,7 +375,11 @@ void run(const Options &opt) {
             state.rotorAngle =
                 std::fmod(state.rotorAngle + (pumping ? 2.25f : .085f) * float(state.waveSteps) / 60.f, tau);
         }
+        // ---- Sound --------------------------------------------------------------------
         sound.ambience(room);
+        const int beat = pulsePhase(station.decks.clock);
+        if (rhythmic(room) && !ending && beat != previousBeat)
+            sound.play(beat == 0 ? Cue::Downbeat : Cue::Beat);
         impactCooldown -= dt;
         if (scene.impactSerial != beforeImpacts && impactCooldown <= 0) {
             sound.play(Cue::Impact);
@@ -338,34 +388,40 @@ void run(const Options &opt) {
         if (scene.rippleHead != beforeRipples)
             sound.play(Cue::Splash);
         if (station.decks.plate != beforePlate && station.decks.plate >= 0)
-            sound.play(Cue::Switch);
+            sound.play(station.errorTime > 0 ? Cue::Reject : Cue::Switch);
         if (beforeSolved != scene.solved)
             sound.play(Cue::Chime);
         if (input.jump)
             sound.play(Cue::Step);
         pace += std::hypot(p.x - old.x, p.z - old.z);
-        bool footstep = pace > .95f;
+        const bool footstep = pace > .95f; // one step per 0.95 m walked
         if (footstep) {
             pace = 0;
             sound.play(Cue::Step);
         }
         if (pendingSplash.z > 0 && state.waveSteps)
             sound.play(Cue::Splash);
-        if (hasElevator(room) && std::abs(startLift - station.decks.drive[room - 18]) > .0001f &&
-            int(station.decks.drive[room - 18] * 3) != int(startLift * 3))
-            sound.play(Cue::Lift);
+        // A moving lift hums three times per metre of travel.
+        if (hasElevator(room)) {
+            const float height = station.decks.drive[room - mainRooms];
+            if (std::abs(startLift - height) > .0001f && int(height * 3) != int(startLift * 3))
+                sound.play(Cue::Lift);
+        }
+        // A door sounds when it starts to move or reverses.
+        constexpr int mainGates = int(gates.size());
         for (int i = 0; i < portalCount; i++) {
-            float delta = i < 17 ? station.lift[i] - beforeLifts[i] : station.decks.doors[i - 17] - beforeDoors[i - 17];
-            int direction = (delta > 0) - (delta < 0);
+            const float delta = i < mainGates ? station.lift[i] - beforeLifts[i]
+                                              : station.decks.doors[i - mainGates] - beforeDoors[i - mainGates];
+            const int direction = (delta > 0) - (delta < 0);
             if (direction && direction != doorDirection[i])
                 sound.play(Cue::Gate);
             doorDirection[i] = direction;
         }
-        for (auto &water : scene.pools) {
+        for (const PoolSurface &water : scene.pools) {
             if (water.room != room)
                 continue;
-            float y = water.tidal ? scene.floodLevel : water.center.y;
-            auto inside = [&](Vec3 q) {
+            const float y = water.tidal ? scene.floodLevel : water.center.y;
+            const auto inside = [&](Vec3 q) {
                 return std::abs(q.x - water.center.x) < water.w && std::abs(q.z - water.center.z) < water.d;
             };
             if (footstep && inside(p) && p.y < y + .06f) {
@@ -392,6 +448,13 @@ void run(const Options &opt) {
                 return;
             }
         }
+        const int occupied = roomAt(player.position());
+        if (checkpoint && (now >= nextSave || occupied != savedRoom || scene.solved != savedSolves)) {
+            saveGame();
+            savedRoom = occupied;
+            savedSolves = scene.solved;
+            nextSave = now + std::chrono::seconds(15);
+        }
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
             const std::wstring mode = pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
@@ -401,6 +464,7 @@ void run(const Options &opt) {
             report = now;
         }
     }
+    saveGame();
 }
 
 // A GUI process starts without usable standard streams. Send them to the console of the parent

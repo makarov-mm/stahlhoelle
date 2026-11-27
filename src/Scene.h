@@ -64,29 +64,39 @@ struct Box {
     Vec3 lo, hi;
 };
 
+// A decorative water surface that answers to clicks, footsteps and falling bodies.
 struct PoolSurface {
     int room;
-    Vec3 center;
-    float w, d;
-    bool tidal{};
+    Vec3 center;  // on the surface
+    float w, d;   // half extents along X and Z
+    bool tidal{}; // the surface follows Scene::floodLevel
 };
+
 struct Scene {
-    uint64_t visited{}, solved{}, unlocked{};
-    float clock{}, rippleClock{};
-    int pressedPlate = -1;
-    std::array<float, annexCount> extraLift{}, platformHeight{};
+    // ---- State mirrored from the station every tick, for the renderer and the player ----
+    std::uint64_t visited{}, solved{};                           // one bit per room
+    std::uint64_t unlocked{};                                    // one bit per door, see edgeFor()
+    float clock{};                                               // Decks::clock
+    float rippleClock{};                                         // stands still while a path-traced image converges
+    int pressedPlate = -1;                                       // Decks::plate
+    std::array<float, annexCount> extraLift{}, platformHeight{}; // Decks::doors and Decks::drive
     std::array<Reading, annexCount> meters{};
-    std::array<size_t, annexCount> extraDoors{}, elevators{};
-    std::vector<PoolSurface> pools;
-    std::array<gpu::vec4, 8> ripples{};
-    unsigned rippleHead{}, impactSerial{}, geometryRevision{};
-    bool freezeFx{};
-    std::array<std::vector<size_t>, totalRooms> solids;
-    std::vector<Vec3> ladderFeet;
-    std::array<Vec3, 24> fabric{}, previousFabric{};
+    std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
+    unsigned rippleHead{};
+    unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
+    unsigned geometryRevision{};                     // changes when a side door, lift or instrument has moved
+    bool freezeFx{};                                 // path tracing: hold cloth and ripples still
+    std::array<Vec3, 24> fabric{}, previousFabric{}; // nodes of the hanging cloth, relative to its pin
+
     void animateFabric(float dt, int room);
+    // Starts a ripple on whatever pool surface `point` lies on.
     void disturb(Vec3 point, float strength);
 
+    // ---- Built once ----
+    std::array<std::size_t, annexCount> extraDoors{}, elevators{}; // indices into `collision`
+    std::vector<PoolSurface> pools;
+    std::array<std::vector<std::size_t>, totalRooms> solids; // boxes that can be touched from each room
+    std::vector<Vec3> ladderFeet;                            // foot of each balcony ladder
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
     // Static boxes first, then one box per actor in actorSpecs() order.

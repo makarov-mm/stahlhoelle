@@ -123,6 +123,11 @@ inline constexpr std::array<Terminal, terminal::count> terminals{{
     {{cellX(rooms::polarCrane) + 3.f, 1.2f, 0.f}, rooms::polarCrane, "TRAVEL"},
 }};
 inline constexpr int crystalControl = terminal::crystal;
+// Ids continue past the consoles: four devices for every annex room, then the crane's track console.
+// The HUD shader decodes the same numbers.
+inline constexpr int firstDeckDevice = terminal::count, trackConsole = 192;
+constexpr int deckDevice(int room, int key) { return firstDeckDevice + (room - mainRooms) * devicesPerRoom + key; }
+static_assert(deckDevice(totalRooms - 1, liftKey) < trackConsole);
 
 // ---- Optical bench -------------------------------------------------------------
 
@@ -181,14 +186,17 @@ class Station {
     Decks decks;
 
     [[nodiscard]] bool finished() const { return (wing.cleared & (1u << (wingRooms - 1))) != 0; }
+    // True once the puzzle of room `i` itself is solved.
     [[nodiscard]] bool localDone(int i) const {
         if (i >= mainRooms)
             return decks.complete(i);
-
         return i < wingFirst ? (state & gates[i].unlock) != 0 : (wing.cleared & (1u << (i - wingFirst))) != 0;
     }
-
-    bool gateOpen(int i) const { return i < 17 ? (localDone(i) && decks.wingsDone(i)) : localDone(parentRoom(i + 1)); }
+    // Door `i` (see edgeFor) is unlocked. A gate of the main deck needs its room solved and, at a
+    // junction, both side circuits restored; a side door needs the room in front of it solved.
+    [[nodiscard]] bool gateOpen(int i) const {
+        return i < int(gates.size()) ? localDone(i) && decks.wingsDone(i) : localDone(parentRoom(i + 1));
+    }
     // Operates console `id`; ignored unless its room is reachable and still unsolved.
     void use(int id);
     void advanceOptics(float dt);
@@ -198,6 +206,7 @@ class Station {
     void reset(Scene &scene);
 
   private:
+    friend class Checkpoint;
     void turnOptic(int axis);
 
     OpticsPose startPose = homePose, targetPose = homePose, turnTime{1, 1, 1};

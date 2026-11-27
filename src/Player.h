@@ -28,8 +28,10 @@ class Player {
     [[nodiscard]] Vec3 position() const { return feet_; }
 
   private:
+    friend class Checkpoint;
     Vec3 feet_{-4.90f, 1.20f, 13.18f};
     float yaw_ = .18f, pitch_ = -.038f, vertical_ = 0;
+    int ladderDirection_{}; // sign of W while attached, zero off the ladder
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
     float stairOffset_{}; // eases the camera over steps

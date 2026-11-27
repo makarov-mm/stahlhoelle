@@ -1,47 +1,130 @@
 #pragma once
+// The side circuits: 32 instrument rooms on the decks above and below the four junction halls.
+//
+// Every junction has two branches, one up and one down. A branch is a stair gallery, a distributor
+// hall behind it and two dead-end labs off the distributor. Rooms 0..17 are the main deck.
+
 #include "Vec3.h"
+
 #include <array>
 #include <cstdint>
 #include <string_view>
+#include <string>
+
 struct Scene;
-constexpr int mainRooms = 18, annexCount = 32, totalRooms = 50, portalCount = 49;
-constexpr std::array<int, 4> junctions{3, 6, 11, 15};
+
+inline constexpr int mainRooms = 18, annexCount = 32, totalRooms = mainRooms + annexCount;
+inline constexpr int portalCount = totalRooms - 1; // every room but the first has one door towards the start
+// Main-deck rooms with side doors: induction grid, resonance chamber, wind tunnel, spring span.
+inline constexpr std::array<int, 4> junctions{3, 6, 11, 15};
+inline constexpr int roomsPerBranch = 4, roomsPerJunction = 2 * roomsPerBranch;
+
+// Annex rooms in order; room number = mainRooms + index.
+namespace sideRoom {
+enum : int {
+    dynamoBrake,
+    spectralMixer,
+    differential,
+    zenithReader,
+    saltSeparator,
+    echoVault,
+    relayLoom,
+    bellowsLoft,
+    binaryIndex,
+    clockEscapement,
+    cryostat,
+    lensTower,
+    airManifold,
+    siphon,
+    trackScale,
+    kilnGallery,
+    polarizer,
+    ratchet,
+    lensMemory,
+    vacuumLock,
+    sedimentPress,
+    carrierWave,
+    fluxInverter,
+    aerialMast,
+    orrery,
+    footfallCipher,
+    gasChromatograph,
+    beaconLens,
+    loomTension,
+    capillaryRack,
+    tidalAbacus,
+    flightRecorder,
+    count
+};
+} // namespace sideRoom
+static_assert(sideRoom::count == annexCount);
+
+// Every annex room has three inputs (keys 0..2); rooms with a balcony also have a lift call.
+inline constexpr int deviceKeys = 3, liftKey = 3, devicesPerRoom = 4;
+
 struct DeckRoom {
-    int id, parent, side, slot;
+    int id, parent;
+    int side; // +1: upper deck, north of the main deck; -1: lower deck, south of it
+    int slot; // 0: stair gallery, 1: distributor hall, 2 and 3: the labs west and east of it
     Vec3 center, entrance;
-    float base;
+    float base; // floor height
 };
-DeckRoom deckRoom(int id);
-int roomAt(Vec3 p);
-int parentRoom(int room);
-int edgeFor(int child);
-int branchIndex(int room);
-Vec3 roomCenter(int room);
-int graphDistance(int a, int b);
+[[nodiscard]] DeckRoom deckRoom(int id);
+
+// The rooms form a tree rooted at room 0.
+[[nodiscard]] int parentRoom(int room);
+// Index of the door between `child` and its parent: 0..16 are the gates of the main deck.
+[[nodiscard]] constexpr int edgeFor(int child) { return child - 1; }
+// Number of doors between two rooms.
+[[nodiscard]] int graphDistance(int a, int b);
+// Index of a junction room in `junctions`, or -1.
+[[nodiscard]] int branchIndex(int room);
+[[nodiscard]] int roomAt(Vec3 p);
+[[nodiscard]] Vec3 roomCenter(int room);
+
 struct Instrument {
-    std::string_view name, clue, labels[3];
+    std::string_view name, clue, labels[deviceKeys];
 };
-const Instrument &instrument(int room);
+[[nodiscard]] const Instrument &instrument(int room);
+
+// The three registers of an instrument; their meaning depends on the instrument.
 struct Reading {
     int a{}, b{}, c{};
     bool operator==(const Reading &) const = default;
 };
-bool operate(int index, Reading &v, int key, int phase);
+enum class DeviceResult { adjusted, rejected, solved, idle };
+[[nodiscard]] bool rhythmic(int room);
+[[nodiscard]] std::string instrumentReadout(int room, Reading value, int beat);
+[[nodiscard]] std::string_view instrumentGoal(int room);
+// Applies input `key` to instrument `index` (sideRoom::*); true once it is solved.
+// `phase` is the beat of the station clock, 0..3.
+[[nodiscard]] DeviceResult operate(int index, Reading &v, int key, int phase);
+// The station clock beats 1.5 times a second in bars of four.
+[[nodiscard]] constexpr int pulsePhase(float clock) { return int(clock * 1.5f) % 4; }
+
 struct Decks {
-    std::uint32_t solved{};
-    std::uint64_t visited{1};
+    std::uint32_t solved{};   // one bit per annex room
+    std::uint64_t visited{1}; // one bit per room of the station
     std::array<Reading, annexCount> meters{};
-    std::array<float, annexCount> doors{}, drive{};
+    std::array<float, annexCount> doors{}; // how far each side door has risen
+    std::array<float, annexCount> drive{}; // height of each lift above its floor
     std::array<bool, annexCount> ascending{};
     float clock{};
-    int plate = -1;
-    bool complete(int room) const { return (solved & (1u << (room - mainRooms))) != 0; }
-    bool wingsDone(int room) const;
-    void use(int room, int key);
+    int plate = -1; // floor plate under the player: annex index * devicesPerRoom + key, or -1
+
+    [[nodiscard]] bool complete(int room) const { return (solved & (1u << (room - mainRooms))) != 0; }
+    // True unless `room` is a junction with an unsolved room in one of its branches.
+    [[nodiscard]] bool wingsDone(int room) const;
+    DeviceResult use(int room, int key);
 };
-Vec3 devicePosition(int room, int key);
-Vec3 elevatorPosition(int room);
-bool hasElevator(int room);
-bool floorInput(int room, int key);
-int nearDevice(int room, Vec3 feet);
-int pulsePhase(float clock);
+
+[[nodiscard]] Vec3 devicePosition(int room, int key);
+[[nodiscard]] Vec3 elevatorPosition(int room);
+// The last lab of every branch has a balcony with a lift; its third input stands up there.
+[[nodiscard]] constexpr bool hasElevator(int room) {
+    return room >= mainRooms && (room - mainRooms) % roomsPerBranch == roomsPerBranch - 1;
+}
+// True if the input is a plate that is stepped on instead of a console.
+[[nodiscard]] bool floorInput(int room, int key);
+// Device within reach of the player: a key, liftKey, or -1.
+[[nodiscard]] int nearDevice(int room, Vec3 feet);

@@ -52,23 +52,41 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     const Vec3 wish = normalize(forward * input.advance + right * input.strafe);
     const Vec3 travel = wish * ((wading() ? kWadeSpeed : input.run ? kRunSpeed : kWalkSpeed) * dt);
 
-    // Moves along one axis unless something is in the way; low obstacles are stepped onto.
+    // Only the boxes around the current room are tested.
     const auto &nearby = scene.solids[roomAt(feet_)];
-    for (auto bottom : scene.ladderFeet) {
+    // Attach by walking into the foot or walking over the lip. Once attached, looking around
+    // and releasing the keys leave the player on the rung; reversing the key retraces the climb.
+    for (const Vec3 bottom : scene.ladderFeet) {
+        constexpr float climbSpeed = 2.8f, heightAboveFloor = 3.16f;
         auto d = feet_ - bottom;
-        if (std::abs(d.x) < .52f && std::abs(d.z) < .68f && d.y >= -.08f && d.y < 3.24f && input.advance != 0 &&
-            forward.z < -.30f) {
-            feet_.z = bottom.z + .10f;
-            feet_.y = std::clamp(feet_.y + input.advance * dt * 2.8f, bottom.y, bottom.y + 3.16f);
-            if (input.advance > 0 && feet_.y >= bottom.y + 3.15f)
-                feet_.z = bottom.z - .79f;
-            if (input.advance < 0 && feet_.y <= bottom.y + .02f)
-                feet_.z = bottom.z + .72f;
-            vertical_ = 0;
-            grounded_ = true;
-            return;
+        if (std::abs(d.x) > .52f || std::abs(d.z) > .91f || d.y < -.08f || d.y > heightAboveFloor + .09f)
+            continue;
+        if (!ladderDirection_) {
+            if (input.advance == 0)
+                continue;
+            bool enterBelow = d.y < .32f && std::abs(d.z) < .64f && wish.z < -.25f;
+            bool enterAbove = d.y > heightAboveFloor - .26f && wish.z > .25f;
+            if (!enterBelow && !enterAbove)
+                continue;
+            ladderDirection_ = (input.advance > 0 ? 1 : -1) * (enterAbove ? -1 : 1);
         }
+        float climb = float((input.advance > 0) - (input.advance < 0)) * ladderDirection_;
+        feet_.z = bottom.z + .10f;
+        feet_.y = std::clamp(feet_.y + climb * dt * climbSpeed, bottom.y, bottom.y + heightAboveFloor);
+        if (climb > 0 && feet_.y >= bottom.y + heightAboveFloor - .01f) {
+            feet_.z = bottom.z - .79f;
+            ladderDirection_ = 0;
+        }
+        if (climb < 0 && feet_.y <= bottom.y + .02f) {
+            feet_.z = bottom.z + .92f;
+            ladderDirection_ = 0;
+        }
+        vertical_ = 0;
+        grounded_ = true;
+        return;
     }
+    ladderDirection_ = 0;
+    // Moves along one axis unless something is in the way; low obstacles are stepped onto.
     const auto slide = [&](Vec3 delta) {
         Vec3 next = feet_ + delta;
         float top = next.y;

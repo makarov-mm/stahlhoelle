@@ -1,6 +1,37 @@
 void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& renderer) {
     Player player; Station game; FrameState state{};
     auto require=[](bool ok,const char* what){if(!ok)throw std::runtime_error(what);};
+    // Exhaust the finite puzzle graphs, including mistakes, and propagate reachability back from every solution.
+    for(int room=0;room<annexCount;++room){
+        std::vector<Reading> readings(1);std::vector<std::vector<int>> next;std::vector<char> canFinish;
+        for(size_t j=0;j<readings.size();++j){next.emplace_back();canFinish.push_back(false);
+            require(readings.size()<4096,"unbounded puzzle");
+            for(int beat=0;beat<4;++beat)for(int k=0;k<3;++k){Reading v=readings[j];
+                if(operate(room,v,k,beat)==DeviceResult::solved){canFinish[j]=true;continue;}
+                auto it=std::ranges::find(readings,v);auto index=int(it-readings.begin());if(it==readings.end())readings.push_back(v);
+                next[j].push_back(index);
+            }
+        }
+        for(bool changed=true;changed;){changed=false;for(size_t i=0;i<next.size();++i){
+            if(!canFinish[i]&&std::ranges::any_of(next[i],[&](int k){return canFinish[k]!=0;})){canFinish[i]=true;changed=true;}
+        }}
+        if(std::ranges::find(canFinish,0)!=canFinish.end())throw std::runtime_error(std::format("dead-end in {}",instrument(mainRooms+room).name));
+    }
+    std::puts("32 puzzle graphs recover from every reachable error without reset");
+    const auto testDir=opt.capture.parent_path()/std::format("checkpoint-{}-{}",GetCurrentProcessId(),GetTickCount64());
+    Checkpoint checkpoint(testDir);require(checkpoint.writable(),"test save slot unavailable");
+    auto resumeGame=[&](bool end=false){
+        const Vec3 feet=player.position(),aim=player.view(1).forward;const auto meters=game.decks.meters;const auto visits=game.decks.visited;
+        const auto cleared=game.wing.cleared;const int held=game.wing.held;auto savedPose=game.wing.poses;
+        require(checkpoint.save(player,game,scene,end),"save failed");
+        Player loaded;Station restored;bool visitedEnd=!end;
+        require(checkpoint.load(loaded,restored,scene,visitedEnd)==Checkpoint::Resume::loaded,"resume failed");
+        require(visitedEnd==end&&length(loaded.position()-feet)<.0001f&&length(loaded.view(1).forward-aim)<.0001f&&restored.decks.meters==meters&&
+                restored.decks.visited==visits&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
+        for(size_t i=0;i<savedPose.size();++i)require(length(savedPose[i].p-restored.wing.poses[i].p)<.0001f,"lost actor pose");
+        player=loaded;game=std::move(restored);
+    };
+    {Checkpoint second(testDir);require(!second.writable(),"concurrent writers shared save slot");}
     VkExtent2D size{window.width(),window.height()}; unsigned frameNumber=0;
     auto viewAt=[&](Vec3 eye,Vec3 focus){
         Vec3 forward=normalize(focus-eye),right=normalize(cross(forward,{0,1,0}));
@@ -184,7 +215,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
             go(-6,1.6f);use(17);idle(4);use(17);idle(100);require(!game.gateOpen(r),"empty silo bypass");use(17);idle(142);cam("silo",{4.85f,4.86f,-1.45f},{-3.24f,3.97f,-8.25f});idle(1400);require(!game.gateOpen(r),"open outlet bypass");use(17);idle(200);
         }else if(r==10){
             go(-7,-3.85f);take(actor(Role::Toss));aim={0,.48f,-.8773f};idle(100);
-            go(-6,0);go(3,-.50f);go(3,-7.09f);idle(150);game.wing.release({0,-1,0},true);idle(120);
+            go(-6,0);go(3,-.50f);go(3,-7.09f);idle(150);resumeGame();game.wing.release({0,-1,0},true);idle(120);
             cam("arc",{-4.6f,3.1f,-2.2f},{3,3.15f,-9});
         }else if(r==11){
             go(-5,1.6f);use(18);idle(90);go(3,1.6f);use(19);idle(1300);
@@ -219,12 +250,16 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         if(r<17){if(r==8)go(2.9f,-3);if(r==15)go(6,2.7f);if(r==16){go(-8.9f,-8);go(-8.9f,2.7f);}go((r==8||r==10||r==12||r==15)?(player.position().x-x):9.6f,2.7f);go(9.65f,2.7f);go(9.65f,gates[r].z);moveTo(gates[r].x+2.35f,gates[r].z);}
     }
     require(game.wing.cleared==1023 && game.finished() && scene.solved==((1ull<<totalRooms)-1) && scene.visited==scene.solved,"final completion or visits missing");
+    resumeGame(true);
     auto cine=departureView(player.view(float(size.width)/size.height),4.6f,float(size.width)/size.height);
     shot("departure",cine,24,true);state.flags=8;state.errorTime=4.6f;renderer.render(cine,size,state);renderer.captureBmp(opt.capture.parent_path()/"ending.bmp");
     game.wing.resetCell(scene,17);require(game.finished(),"local reset erased progression");
     moveTo(cellX(17)-9.65f,2.7f);moveTo(cellX(17)-9.65f,-10);moveTo(gates[16].x-5.7f,-10);
     idle(150);require(roomAt(player.position().x)==16 && game.finished() && game.lift[16]==0,"return after departure");
     game.reset(scene);require(!game.finished() && !game.wing.cleared && !game.stars && game.lift.back()==0,"restart");
+    {std::ofstream damaged(testDir/L"station.sav",std::ios::binary|std::ios::trunc);damaged<<"incomplete";}
+    bool restoredEnd=false;require(checkpoint.load(player,game,scene,restoredEnd)==Checkpoint::Resume::backup,"backup not restored");
+    std::puts("Checkpoint resumed on a lift, while carrying, after the ending and from a damaged primary");
     std::printf("PASS 50 rooms, 49 gates, all ten physical solutions, reset and final. %u frames.\n",frameNumber);
 }
 

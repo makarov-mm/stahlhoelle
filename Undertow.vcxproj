@@ -96,6 +96,7 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="src\Checkpoint.cpp" />
     <ClCompile Include="src\Decks.cpp" />
     <ClCompile Include="src\Sound.cpp" />
     <ClCompile Include="src\main.cpp" />
@@ -112,6 +113,7 @@
     <ClCompile Include="src\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\Checkpoint.h" />
     <ClInclude Include="src\Decks.h" />
     <ClInclude Include="src\DeckScene.inl" />
     <ClInclude Include="src\Sound.h" />

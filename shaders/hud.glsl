@@ -450,13 +450,16 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     }
     if((frame.state.x&4u)!=0u)return c;
     localMap(c,p,res);
+    liveText(c,p,vec2(22,55),4,vec3(.49,.78,.72));
     vec2 corner=vec2(22,19);
     label(c,p,corner,Title,2.,paper);
     int room=int(frame.effects.z);
     const ivec2 names[18]=ivec2[](Sector,Annex,Optics,Induction,Comms,Cryo,Phase,Dock,Freight,Silo,Arc,Wind,Weight,Tide,Bell,Span,Impact,Crane);
     if(room>=18){
-        liveText(c,p,corner+vec2(0,21),0,aqua);vec2 o=vec2(22,res.y-17.);
-        liveText(c,p,o,1,paper);liveText(c,p,o+vec2(212,-35),2,aqua);liveText(c,p,res*.5+vec2(-52,25),3,gold);
+        liveText(c,p,corner+vec2(0,21),0,aqua);vec2 o=res.x>=700.?vec2(240,res.y-26.):vec2(22,res.y-158.);
+        liveText(c,p,o,1,frame.effects.w>0.?vec3(1.,.44,.3):paper);liveText(c,p,o+vec2(0,-19),2,aqua);liveText(c,p,res*.5+vec2(-52,25),3,gold);
+        label(c,p,vec2(res.x-190.,res.x>=900.?res.y-41.:25.),LocalReset,1.,aqua);
+        label(c,p,res-vec2(91,22),Hint,1.,paper);
         if(max(abs(p.x-res.x*.5),abs(p.y-res.y*.5))<1.)c=paper;drawHelp(c,p);return c;
     }
     label(c,p,corner+vec2(0,21),names[room],1.,aqua);

@@ -28,11 +28,12 @@ struct FrameState {
     OpticsPose pose = homePose;
     BeamPath beam{};
     float phase{}, exhibitTime{};
-    unsigned stars{};       // plates of the star route visited
-    unsigned workshopHud{}; // cleared cells << 3 | score << 13 | switches << 18 | carrying << 20 | pointing << 21
-    unsigned geometryRevision{};
-    unsigned physicsRevision{}; // Workshop::revision
-    gpu::vec4 splash{};         // x, z and strength of a new ripple
+    unsigned stars{}; // plates of the star route visited
+    // cleared cells << 3 | score << 13 | switches 0-1 << 18 | carrying << 20 | pointing << 21 | switch 2 << 22
+    unsigned workshopHud{};
+    unsigned geometryRevision{}; // Scene::geometryRevision
+    unsigned physicsRevision{};  // Workshop::revision
+    gpu::vec4 splash{};          // x, z and strength of a new ripple
     std::uint32_t flags{};
     std::uint32_t stations{};  // Station::state
     std::uint32_t nearby{};    // console in reach + 1
@@ -74,13 +75,15 @@ class Renderer {
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
     // Instances of the current room and its neighbours, posed for this frame.
     [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
+    [[nodiscard]] gpu::DeckPacket deckPacket(const CameraView &view, const FrameState &state) const;
     void record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
                 const FrameState &state) const;
 
     const VulkanContext &context_;
-    Buffer waves_, lamps_, deckBuffer_;
+    Buffer waves_, lamps_, deckBuffer_; // deckBuffer_: gpu::DeckPacket
     const Scene &level_;
-    std::array<unsigned, roomCount + 1> lampOffsets_{}; // first lamp of each room; the last entry is the total
+    // lamps_ holds, for every room, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]).
+    std::array<unsigned, roomCount + 1> lampOffsets_{};
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
@@ -93,9 +96,9 @@ class Renderer {
     Buffer tlasStorage_;
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
-    std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
-    std::array<std::array<bool, totalRooms>, totalRooms> visibleRooms_{};
-    FrameState previous_{}; // state of the last frame presented
+    std::vector<VkAccelerationStructureInstanceKHR> templates_;           // one per scene instance, at rest
+    std::array<std::array<bool, totalRooms>, totalRooms> visibleRooms_{}; // [from][room]: the same or next door
+    FrameState previous_{};                                               // state of the last frame presented
 
     // Pipeline and shader binding table.
     UniqueDescriptorSetLayout descriptorSetLayout_;

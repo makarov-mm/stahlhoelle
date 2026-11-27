@@ -86,6 +86,8 @@ enum Finish {
     PulseLamp,
     DeckPlate,
     Spectrum,
+    CircuitLamp,
+    BeatLamp,
     Count
 };
 constexpr Finish nth(Finish first, int offset) { return static_cast<Finish>(first + offset); }
@@ -158,7 +160,9 @@ constexpr FinishData finishes[]{{{.245f, .229f, .19f}, .025f, kConcrete, 1},
                                 {{1, 1, 1}, 0, kViewport, 4},
                                 {{1, 1, 1}, 0, kPulseLamp, 4},
                                 {{1, 1, 1}, 0, kDeckPlate, 4},
-                                {{1, 1, 1}, 0, kSpectrum, 4}};
+                                {{1, 1, 1}, 0, kSpectrum, 4},
+                                {{1, 1, 1}, 0, kCircuitLamp, 4},
+                                {{1, 1, 1}, 0, kBeatLamp, 4}};
 static_assert(std::size(finishes) == Count);
 
 // Collects geometry into one mesh per finish. group() closes the current set of meshes and starts
@@ -299,12 +303,14 @@ class Builder {
             scene.actorPoses.push_back({s.origin});
             scene.collision.push_back({s.origin - s.half, s.origin + s.half});
         }
+        // Per-room lists of the boxes a player in that room can touch: its own actors and
+        // every static box within a metre of its floor plan.
         for (int r = 0; r < totalRooms; r++) {
-            auto c = roomCenter(r);
+            const Vec3 c = roomCenter(r);
             float x0, x1, z0, z1;
-            if (r < 18) {
+            if (r < mainRooms) {
                 x0 = r ? gates[r - 1].x : -12;
-                x1 = r < 17 ? gates[r].x : wingEnd;
+                x1 = r < mainRooms - 1 ? gates[r].x : wingEnd;
                 z0 = r ? -16.f : -20.f;
                 z1 = r ? 10.f : 20.f;
             } else {
@@ -313,11 +319,13 @@ class Builder {
                 z0 = c.z - 9;
                 z1 = c.z + 9;
             }
-            for (size_t i = 0; i < scene.collision.size(); ++i) {
-                auto b = scene.collision[i];
-                if (i >= scene.firstActorBox
-                        ? actorSpecs()[i - scene.firstActorBox].room == r
-                        : b.hi.x >= x0 - 1 && b.lo.x <= x1 + 1 && b.hi.z >= z0 - 1 && b.lo.z <= z1 + 1)
+            constexpr float margin = 1;
+            for (std::size_t i = 0; i < scene.collision.size(); ++i) {
+                const Box &b = scene.collision[i];
+                const bool touches = i >= scene.firstActorBox ? actorSpecs()[i - scene.firstActorBox].room == r
+                                                              : b.hi.x >= x0 - margin && b.lo.x <= x1 + margin &&
+                                                                    b.hi.z >= z0 - margin && b.lo.z <= z1 + margin;
+                if (touches)
                     scene.solids[r].push_back(i);
             }
         }
@@ -578,6 +586,19 @@ void bulkhead(Builder &b, int id, float zMin, float zMax, float roof) {
                                             "05 / CRYO", "06 / PHASE",  "07 / DOCK"};
         b.sign(Mark, id < 7 ? labels[id] : wingNames[id - 7], {face + side * .22f, 5.52f, z + side * 1.42f}, .045f,
                right);
+    }
+    if (int branch = branchIndex(id); branch >= 0) {
+        Vec3 panel{x - .55f, 3.20f, z + 3.62f};
+        b.box(Black, panel, {.13f, 1.48f, 2.68f});
+        for (int row = 0; row < 2; ++row) {
+            const float y = panel.y + .32f - row * .64f;
+            b.sign(Mark, row ? "LOWER" : "UPPER", {panel.x - .080f, y + .11f, panel.z - 1.14f}, .03f, {0, 0, 1});
+            for (int j = 0; j < roomsPerBranch; ++j) {
+                b.group(id, Motion::Fixed, id + 1, branch * roomsPerJunction + row * roomsPerBranch + j);
+                b.box(CircuitLamp, {panel.x - .099f, y, panel.z + .07f + j * .34f}, {.05f, .23f, .23f});
+            }
+            b.group(id, Motion::Fixed, id + 1);
+        }
     }
     b.group(id, Motion::Door, id + 1, id);
     b.scene.doorColliders[id] = b.scene.collision.size();
@@ -901,4 +922,62 @@ Scene buildPumpingStation() {
     for (int r = mainRooms; r < totalRooms; r++)
         buildDeck(station, r);
     return station.finish();
+}
+
+void Scene::disturb(Vec3 point, float strength) {
+    ripples[rippleHead++ % ripples.size()] = {point.x, point.z, rippleClock, strength};
+}
+
+// Verlet integration of a 6 x 4 grid of nodes hung from its top row, with structural and
+// diagonal distance constraints. A draught moves the cloth; the loom's tension stiffens it.
+void Scene::animateFabric(float dt, int room) {
+    if (dt <= 0)
+        return;
+    constexpr int columns = 6, rows = 4;
+    constexpr float spacingX = .62f, spacingY = .57f, diagonal = .8422f; // hypot(spacingX, spacingY)
+    if (fabric[columns - 1].x == 0)                                      // not laid out yet, or just reset
+        for (int j = 0; j < rows; j++)
+            for (int i = 0; i < columns; i++)
+                fabric[j * columns + i] = previousFabric[j * columns + i] = Vec3{i * spacingX, -j * spacingY, 0};
+    const float tension =
+        room == mainRooms + sideRoom::loomTension ? float(meters[sideRoom::loomTension].a) * .19f : 0.f;
+    for (int j = 1; j < rows; j++)
+        for (int i = 0; i < columns; i++) {
+            const int k = j * columns + i;
+            const Vec3 p = fabric[k];
+            fabric[k] =
+                p + (p - previousFabric[k]) * (.992f - .012f * tension) +
+                Vec3{.6f, -8.1f, 2.9f + (4.2f - 2.1f * tension) * std::sin(clock * 1.8f + i * .47f + j * .28f)} *
+                    (dt * dt);
+            previousFabric[k] = p;
+        }
+    // The top row is pinned: only the free end of a constraint moves.
+    const auto constrain = [&](int i, int j, float rest) {
+        const Vec3 d = fabric[j] - fabric[i];
+        const float len = length(d);
+        if (len < .0001f)
+            return;
+        const Vec3 correction = d * ((len - rest) / len);
+        const bool freeI = i >= columns, freeJ = j >= columns;
+        if (freeI && freeJ) {
+            fabric[i] = fabric[i] + correction * .5f;
+            fabric[j] = fabric[j] - correction * .5f;
+        } else if (freeI)
+            fabric[i] = fabric[i] + correction;
+        else if (freeJ)
+            fabric[j] = fabric[j] - correction;
+    };
+    for (int pass = 0; pass < 5; pass++)
+        for (int y = 0; y < rows; y++)
+            for (int x = 0; x < columns; x++) {
+                const int k = y * columns + x;
+                if (x)
+                    constrain(k - 1, k, spacingX);
+                if (y)
+                    constrain(k - columns, k, spacingY);
+                if (x && y)
+                    constrain(k - columns - 1, k, diagonal);
+                if (x < columns - 1 && y)
+                    constrain(k - columns + 1, k, diagonal);
+            }
 }

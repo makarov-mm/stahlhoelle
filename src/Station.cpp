@@ -30,11 +30,11 @@ int roomAt(float x) {
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
     const int room = roomAt(feet);
     if (room >= mainRooms) {
-        int k = nearDevice(room, feet);
-        return k < 0 ? -1 : 24 + (room - mainRooms) * 4 + k;
+        const int key = nearDevice(room, feet);
+        return key < 0 ? -1 : deckDevice(room, key);
     }
     if (room == rooms::polarCrane && length(feet - Vec3{cellX(room) + 7, floorY, 0}) < 2.35f)
-        return 192;
+        return trackConsole;
     int best = -1;
     float bestPriority = 4.f;
     for (int i = 0; i < int(terminals.size()); ++i) {
@@ -91,15 +91,15 @@ void Station::advanceOptics(float dt) {
 }
 
 void Station::use(int id) {
-    if (id == 192) {
-        if (gateOpen(16))
-            wing.control(17, 2);
+    if (id == trackConsole) {
+        if (gateOpen(edgeFor(rooms::polarCrane)))
+            wing.control(rooms::polarCrane, 2);
         return;
     }
-    if (id >= 24 && id < 24 + annexCount * 4) {
-        int room = 18 + (id - 24) / 4;
+    if (id >= firstDeckDevice && id < firstDeckDevice + annexCount * devicesPerRoom) {
+        const int device = id - firstDeckDevice, room = mainRooms + device / devicesPerRoom;
         if (gateOpen(edgeFor(room)))
-            decks.use(room, (id - 24) % 4);
+            errorTime = decks.use(room, device % devicesPerRoom) == DeviceResult::rejected ? 1.1f : 0.f;
         return;
     }
     if (id < 0 || id >= int(terminals.size()))
@@ -209,19 +209,20 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(room - 1));
 
     if (room >= mainRooms)
-        wing.held = -1;
+        wing.held = -1; // nothing is carried off the main deck
     decks.clock = std::fmod(decks.clock + dt, 7200.f);
     decks.visited |= 1ull << room;
+    // Floor plates act once when stepped on; stepping off arms them again.
     int contact = -1;
-    if (room >= 18)
-        for (int key = 0; key < 3; ++key)
+    if (room >= mainRooms)
+        for (int key = 0; key < deviceKeys; ++key)
             if (floorInput(room, key)) {
-                Vec3 d = p - devicePosition(room, key);
+                const Vec3 d = p - devicePosition(room, key);
                 if (std::abs(d.x) < .78f && std::abs(d.z) < .78f && std::abs(d.y) < .23f)
-                    contact = (room - 18) * 4 + key;
+                    contact = (room - mainRooms) * devicesPerRoom + key;
             }
     if (contact >= 0 && contact != decks.plate)
-        use(24 + contact);
+        use(firstDeckDevice + contact);
     decks.plate = contact;
     // Star chart: the plates of the route have to be stepped on in order.
     int plate = -1;
@@ -247,6 +248,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     }
     lastPlate = plate;
 
+    // ---- Side decks: progress, doors, lifts and effects --------------------------------
     scene.visited = decks.visited;
     scene.solved = 0;
     scene.unlocked = 0;
@@ -257,19 +259,21 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
             scene.unlocked |= 1ull << edgeFor(r);
     }
     for (int i = 0; i < annexCount; ++i) {
-        auto d = deckRoom(18 + i);
-        auto delta = p - d.entrance;
-        float target = gateOpen(17 + i) && std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f ? 3.9f : 0.f;
+        const int annexRoom = mainRooms + i;
+        const DeckRoom d = deckRoom(annexRoom);
+        const Vec3 delta = p - d.entrance;
+        const bool approached = std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f;
+        const float target = gateOpen(edgeFor(annexRoom)) && approached ? 3.9f : 0.f;
         decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
-        auto &box = scene.collision[scene.extraDoors[i]];
-        box.lo.y = d.entrance.y + decks.doors[i];
-        box.hi.y = box.lo.y + 3.8f;
-        if (hasElevator(18 + i)) {
-            float desired = decks.ascending[i] ? 3.15f : 0.f;
-            auto &h = decks.drive[i];
-            h += std::clamp(desired - h, -dt * 1.5f, dt * 1.5f);
-            auto &platform = scene.collision[scene.elevators[i]];
-            platform.hi.y = d.base + .10f + h;
+        Box &door = scene.collision[scene.extraDoors[i]];
+        door.lo.y = d.entrance.y + decks.doors[i];
+        door.hi.y = door.lo.y + 3.8f;
+        if (hasElevator(annexRoom)) {
+            const float desired = decks.ascending[i] ? 3.15f : 0.f;
+            float &height = decks.drive[i];
+            height += std::clamp(desired - height, -dt * 1.5f, dt * 1.5f);
+            Box &platform = scene.collision[scene.elevators[i]];
+            platform.hi.y = d.base + .10f + height;
             platform.lo.y = platform.hi.y - .17f;
         }
     }
@@ -282,7 +286,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     scene.pressedPlate = contact;
     if (!scene.freezeFx)
         scene.rippleClock = std::fmod(scene.rippleClock + dt, 7200.f);
-    if (room >= 18 && !scene.freezeFx)
+    if (room >= mainRooms && !scene.freezeFx)
         scene.animateFabric(dt, room);
     // Unlocked gates rise as the player approaches and close behind; the wider release distance prevents chatter.
     for (std::size_t i = 0; i < gates.size(); i++) {
@@ -323,17 +327,18 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
                 break;
             }
         }
+    // A lift carries the player the same way.
     bool riding = false;
     float oldTop = 0;
     if (hasElevator(room) && !move.jump) {
-        const auto &b = scene.collision[scene.elevators[room - 18]];
+        const Box &b = scene.collision[scene.elevators[room - mainRooms]];
         oldTop = b.hi.y;
         riding = std::abs(feet.y - oldTop) < .045f && feet.x > b.lo.x - .12f && feet.x < b.hi.x + .12f &&
                  feet.z > b.lo.z - .12f && feet.z < b.hi.z + .12f;
     }
     tick(scene, feet, dt, drive, aim);
     if (riding)
-        player.ride({0, scene.collision[scene.elevators[room - 18]].hi.y - oldTop, 0});
+        player.ride({0, scene.collision[scene.elevators[room - mainRooms]].hi.y - oldTop, 0});
     if (support >= 0)
         player.ride(wing.poses[support].p - lastSupport);
     player.move(scene, move, dt);

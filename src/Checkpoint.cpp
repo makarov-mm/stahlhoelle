@@ -1,0 +1,214 @@
+#include "Checkpoint.h"
+#include "Player.h"
+#include "Station.h"
+#include "Window.h"
+
+#include <shlobj.h>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <sstream>
+#include <type_traits>
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
+
+namespace fs = std::filesystem;
+namespace {
+constexpr size_t maxSaveBytes = 128 * 1024;
+uint32_t checksum(std::string_view bytes) {
+    uint32_t h = 2166136261u;
+    for (unsigned char c : bytes) {
+        h ^= c;
+        h *= 16777619u;
+    }
+    return h;
+}
+fs::path suffix(fs::path file, const wchar_t *ending) {
+    file += ending;
+    return file;
+}
+} // namespace
+
+fs::path Checkpoint::userDirectory() {
+    // An isolated slot also lets walkthrough and packaging checks exercise the normal Windows entry point.
+    DWORD size = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", nullptr, 0);
+    if (size) {
+        std::wstring path(size, L'\0');
+        DWORD n = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", path.data(), size);
+        if (n && n < size) {
+            path.resize(n);
+            return fs::path(path);
+        }
+    }
+    PWSTR dir = nullptr;
+    if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir)))
+        return {};
+    fs::path result = fs::path(dir) / L"Undertow";
+    CoTaskMemFree(dir);
+    return result;
+}
+Checkpoint::Checkpoint(fs::path dir) {
+    if (dir.empty())
+        return;
+    file_ = dir / L"station.sav";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec)
+        return;
+    HANDLE handle = CreateFileW((dir / L"station.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle != INVALID_HANDLE_VALUE)
+        lock_ = handle;
+}
+Checkpoint::~Checkpoint() {
+    if (lock_)
+        CloseHandle(lock_);
+}
+bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
+
+// The format stores gameplay quantities explicitly. Geometry, contact caches, GPU objects and pointers are rebuilt.
+template <class Visit>
+void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending) {
+    auto array = [&](auto &seq) {
+        for (auto &x : seq)
+            visit(x);
+    };
+    visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
+          p.ladderDirection_, ending);
+    visit(s.state, s.stars, s.lastPlate, s.phase);
+    array(s.pose);
+    array(s.startPose);
+    array(s.targetPose);
+    array(s.turnTime);
+    array(s.motorPhase);
+    array(s.approaching);
+    Decks &d = s.decks;
+    visit(d.solved, d.visited, d.clock, d.plate);
+    array(d.doors);
+    array(d.drive);
+    array(d.ascending);
+    for (auto &m : d.meters)
+        visit(m.a, m.b, m.c);
+    Workshop &w = s.wing;
+    visit(w.cleared, w.held, w.track, w.lastStep, w.relayHit, flood, wind, vane);
+    array(w.switches);
+    array(w.score);
+    array(w.machine);
+    array(w.dwell);
+    for (size_t i = 0; i < w.bodies.size(); ++i) {
+        auto &b = w.bodies[i];
+        visit(b.p.x, b.p.z, b.height, b.angle, b.v.x, b.v.z, b.verticalSpeed, b.w, b.sleeping, b.sleepTimer, w.spin[i]);
+    }
+}
+
+bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
+    if (!writable())
+        return false;
+    std::ostringstream values;
+    values.imbue(std::locale::classic());
+    values << std::setprecision(std::numeric_limits<double>::max_digits10);
+    auto write = [&](const auto &...v) { ((values << v << ' '), ...); };
+    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending);
+    const auto data = values.str();
+    const std::string bytes = "UNDERTOW 1 " + std::to_string(checksum(data)) + "\n" + data;
+    auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
+    HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (out == INVALID_HANDLE_VALUE)
+        return false;
+    DWORD written = 0;
+    bool ok = WriteFile(out, bytes.data(), DWORD(bytes.size()), &written, nullptr) && written == bytes.size() &&
+              FlushFileBuffers(out);
+    CloseHandle(out);
+    if (ok) {
+        if (!useBackup_ && GetFileAttributesW(file_.c_str()) != INVALID_FILE_ATTRIBUTES)
+            ok = ReplaceFileW(file_.c_str(), tmp.c_str(), backup.c_str(), 0, nullptr, nullptr) != FALSE;
+        else
+            ok = MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    }
+    if (ok)
+        useBackup_ = false;
+    else
+        DeleteFileW(tmp.c_str());
+    return ok;
+}
+
+bool Checkpoint::restore(const fs::path &file, Player &player, Station &station, Scene &scene, bool &ending) {
+    std::error_code ec;
+    auto size = fs::file_size(file, ec);
+    if (ec || !size || size > maxSaveBytes)
+        return false;
+    std::ifstream in(file, std::ios::binary);
+    std::string bytes(size, '\0');
+    if (!in.read(bytes.data(), std::streamsize(size)))
+        return false;
+    auto split = bytes.find('\n');
+    if (split == bytes.npos)
+        return false;
+    std::string payload = bytes.substr(split + 1);
+    if (bytes.substr(0, split) != "UNDERTOW 1 " + std::to_string(checksum(payload)))
+        return false;
+    std::istringstream values(payload);
+    values.imbue(std::locale::classic());
+    Player p;
+    Station s;
+    float flood{}, wind{}, vane{};
+    bool seen{}, valid = true;
+    auto scalar = [&](auto &v) {
+        values >> v;
+        if constexpr (std::is_floating_point_v<std::remove_reference_t<decltype(v)>>)
+            valid &= std::isfinite(v) && std::abs(v) < 1.e9;
+    };
+    auto read = [&](auto &...v) { (scalar(v), ...); };
+    fields(read, p, s, flood, wind, vane, seen);
+    if (!values || !valid)
+        return false;
+    values >> std::ws;
+    if (!values.eof())
+        return false;
+    const auto &d = s.decks;
+    const auto &w = s.wing;
+    if (s.stars > starRoute.size() || (s.stars == starRoute.size() && !(s.state & stationBits::flightPathAccepted)) ||
+        stationBits::pressure.get(s.state) > 9 || stationBits::tankA.get(s.state) > 5 ||
+        (stationBits::latches.get(s.state) == 3 && !s.localDone(rooms::resonance)) || d.clock < 0 ||
+        d.clock >= 7200.f || w.held < -1 || w.held >= int(w.bodies.size()) || d.meters[sideRoom::lensMemory].a < 0 ||
+        d.meters[sideRoom::lensMemory].a > 2 || d.meters[sideRoom::footfallCipher].a < 0 ||
+        d.meters[sideRoom::footfallCipher].a > 3 || p.ladderDirection_ < -1 || p.ladderDirection_ > 1 ||
+        (d.visited >> totalRooms) != 0 || (w.cleared >> wingRooms) != 0)
+        return false;
+    for (auto m : d.meters)
+        if (m.a < 0 || m.a > 32 || m.b < -3 || m.b > 32 || m.c < 0 || m.c > 32)
+            return false;
+    s.beam = traceBench(s.pose);
+    p.previousEyeBase_ = p.feet_ + Vec3{0, p.stairOffset_, 0};
+    player = p;
+    station = std::move(s);
+    ending = seen;
+    scene.floodLevel = flood;
+    scene.windAngle = wind;
+    scene.vaneAngle = vane;
+    for (size_t i = 0; i < station.wing.bodies.size(); ++i)
+        station.wing.sync(scene, i);
+    ++station.wing.revision;
+    station.tick(scene, player.position(), 0);
+    return true;
+}
+
+Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc, bool &ending) {
+    if (file_.empty())
+        return Resume::fresh;
+    if (restore(file_, p, s, sc, ending))
+        return Resume::loaded;
+    auto backup = suffix(file_, L".bak");
+    if (restore(backup, p, s, sc, ending)) {
+        useBackup_ = true;
+        return Resume::backup;
+    }
+    std::error_code ec;
+    if (fs::exists(file_, ec) || fs::exists(backup, ec)) {
+        preserveDamaged_ = true;
+        return Resume::damaged;
+    }
+    return Resume::fresh;
+}

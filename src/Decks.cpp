@@ -1,116 +1,140 @@
 #include "Decks.h"
-#include "Scene.h"
+
 #include "Station.h"
+
 #include <algorithm>
 #include <cmath>
-int branchIndex(int r) {
-    for (int i = 0; i < 4; i++)
-        if (junctions[i] == r)
-            return i;
-    return -1;
+#include <format>
+
+namespace {
+
+constexpr float kDeckHeight = 5.4f;                    // between the main deck and a side deck
+constexpr float kNorthWall = 10.f, kSouthWall = -16.f; // side walls of the main deck
+constexpr float kRoomHalfX = 7.f, kRoomHalfZ = 9.f;
+constexpr float kBalconyHeight = 3.15f, kReach = 2.5f;
+
+} // namespace
+
+int branchIndex(int room) {
+    const auto it = std::ranges::find(junctions, room);
+    return it == junctions.end() ? -1 : int(it - junctions.begin());
 }
-DeckRoom deckRoom(int r) {
-    int n = r - mainRooms, group = n / 8, side = n % 8 < 4 ? 1 : -1, slot = n % 4, hub = junctions[group];
-    float x = gates[hub - 1].x + 2.14f, z = side > 0 ? 10.f : -16.f, deck = floorY + side * 5.4f;
-    int foyer = r - slot;
-    Vec3 c{x + (slot == 2   ? -14.f
-                : slot == 3 ? 14.f
-                            : 0),
-           slot == 0 ? floorY : deck, z + side * (slot == 0 ? 9.f : 27.f)};
-    Vec3 door = slot == 0   ? Vec3{x, floorY, z}
-                : slot == 1 ? Vec3{x, deck, z + side * 18}
-                            : Vec3{x + (slot == 2 ? -7.f : 7.f), deck, c.z};
-    return {r, slot == 0 ? hub : slot == 1 ? foyer : foyer + 1, side, slot, c, door, c.y};
+
+DeckRoom deckRoom(int room) {
+    const int n = room - mainRooms, slot = n % roomsPerBranch;
+    const int side = n % roomsPerJunction < roomsPerBranch ? 1 : -1;
+    const int hub = junctions[n / roomsPerJunction], gallery = room - slot;
+    // The side doors stand just east of the gate through which the junction is entered.
+    const float x = gates[hub - 1].x + 2.14f, z = side > 0 ? kNorthWall : kSouthWall;
+    const float deck = floorY + side * kDeckHeight;
+    const Vec3 center{x + (slot == 2   ? -14.f
+                           : slot == 3 ? 14.f
+                                       : 0.f),
+                      slot == 0 ? floorY : deck, z + side * (slot == 0 ? 9.f : 27.f)};
+    const Vec3 door = slot == 0   ? Vec3{x, floorY, z}
+                      : slot == 1 ? Vec3{x, deck, z + side * 18}
+                                  : Vec3{x + (slot == 2 ? -7.f : 7.f), deck, center.z};
+    const int parent = slot == 0 ? hub : slot == 1 ? gallery : gallery + 1;
+    return {room, parent, side, slot, center, door, center.y};
 }
-int parentRoom(int r) { return r < mainRooms ? r - 1 : deckRoom(r).parent; }
-int edgeFor(int child) { return child - 1; }
+
+int parentRoom(int room) { return room < mainRooms ? room - 1 : deckRoom(room).parent; }
+
 int graphDistance(int a, int b) {
-    int aa = a, da = 0;
-    while (aa >= 0) {
-        int bb = b, db = 0;
-        while (bb >= 0) {
-            if (aa == bb)
+    // Walk up from `a`; for every ancestor walk up from `b` until the two paths meet.
+    for (int da = 0; a >= 0; a = parentRoom(a), ++da)
+        for (int db = 0, other = b; other >= 0; other = parentRoom(other), ++db)
+            if (a == other)
                 return da + db;
-            bb = parentRoom(bb);
-            ++db;
-        }
-        aa = parentRoom(aa);
-        ++da;
-    }
     return totalRooms;
 }
+
 int roomAt(Vec3 p) {
-    if (p.z > 10.f || p.z < -16.f)
-        for (int r = mainRooms; r < totalRooms; r++) {
-            auto d = deckRoom(r);
-            if (std::abs(p.x - d.center.x) <= 7.001f && std::abs(p.z - d.center.z) <= 9.001f)
-                return r;
+    if (p.z > kNorthWall || p.z < kSouthWall)
+        for (int room = mainRooms; room < totalRooms; room++) {
+            const Vec3 c = deckRoom(room).center;
+            if (std::abs(p.x - c.x) <= kRoomHalfX + .001f && std::abs(p.z - c.z) <= kRoomHalfZ + .001f)
+                return room;
         }
     return roomAt(p.x);
 }
-Vec3 roomCenter(int r) {
-    if (r >= mainRooms) {
-        auto d = deckRoom(r);
-        auto center = d.center;
+
+Vec3 roomCenter(int room) {
+    if (room >= mainRooms) {
+        const DeckRoom d = deckRoom(room);
+        Vec3 center = d.center;
         if (d.slot == 0)
-            center.y += float(d.side) * 2.7f;
+            center.y += float(d.side) * kDeckHeight * .5f; // halfway up the stairs
         return center;
     }
-    float l = r ? gates[r - 1].x : -11.f, h = r < 17 ? gates[r].x : wingEnd;
-    return {(l + h) * .5f, floorY, r ? -3.f : 0.f};
+    const float west = room ? gates[room - 1].x : -11.f, east = room < mainRooms - 1 ? gates[room].x : wingEnd;
+    return {(west + east) * .5f, floorY, room ? -3.f : 0.f};
 }
-bool Decks::wingsDone(int r) const {
-    int i = branchIndex(r);
-    return i < 0 || ((solved >> (i * 8)) & 255u) == 255u;
+
+bool Decks::wingsDone(int room) const {
+    const int branch = branchIndex(room);
+    return branch < 0 || ((solved >> (branch * roomsPerJunction)) & 255u) == 255u;
 }
-bool hasElevator(int r) { return r >= 18 && (r - 18) % 4 == 3; }
-Vec3 elevatorPosition(int r) {
-    auto d = deckRoom(r);
-    return d.center + Vec3{3, 0, -1};
-}
-Vec3 devicePosition(int r, int key) {
-    auto d = deckRoom(r);
-    if (hasElevator(r) && key == 2)
-        return d.center + Vec3{3, 3.15f, -3.45f};
-    float z = d.slot == 0 ? -6.7f * d.side : d.slot == 1 ? 3.8f * d.side : -4.2f * d.side;
+
+Vec3 elevatorPosition(int room) { return deckRoom(room).center + Vec3{3, 0, -1}; }
+
+Vec3 devicePosition(int room, int key) {
+    const DeckRoom d = deckRoom(room);
+    if (hasElevator(room) && key == 2)
+        return d.center + Vec3{3, kBalconyHeight, -3.45f}; // on the balcony
+    const float z = d.slot == 0 ? -6.7f * d.side : d.slot == 1 ? 3.8f * d.side : -4.2f * d.side;
     return d.center + Vec3{(key - 1) * 3.8f, 0, z};
 }
+
 int nearDevice(int room, Vec3 feet) {
     if (room < mainRooms)
         return -1;
-    if (hasElevator(room) && std::hypot(feet.x - elevatorPosition(room).x, feet.z - elevatorPosition(room).z) < 1.38f &&
-        (feet.y < deckRoom(room).base + 2.7f || length(feet - devicePosition(room, 2)) > 2.5f))
-        return 3;
+    if (hasElevator(room)) {
+        // On the lift its call button wins, except at the top beside the balcony console.
+        const Vec3 lift = elevatorPosition(room);
+        const bool onLift = std::hypot(feet.x - lift.x, feet.z - lift.z) < 1.38f;
+        const bool atBalconyConsole =
+            feet.y >= deckRoom(room).base + 2.7f && length(feet - devicePosition(room, 2)) <= kReach;
+        if (onLift && !atBalconyConsole)
+            return liftKey;
+    }
     int best = -1;
-    float dist = 2.5f;
-    for (int k = 0; k < 3; ++k) {
-        auto d = devicePosition(room, k) - feet;
-        if (!floorInput(room, k) && length(d) < dist) {
-            best = k;
-            dist = length(d);
+    float nearest = kReach;
+    for (int key = 0; key < deviceKeys; ++key) {
+        const float distance = length(devicePosition(room, key) - feet);
+        if (!floorInput(room, key) && distance < nearest) {
+            best = key;
+            nearest = distance;
         }
     }
     return best;
 }
-int pulsePhase(float t) { return int(t * 1.5f) % 4; }
-bool floorInput(int r, int key) {
-    int i = r - 18;
-    return (i == 5 || i == 14 || i == 25 || i == 30) && key < 2;
+
+bool floorInput(int room, int key) {
+    const int i = room - mainRooms;
+    return (i == sideRoom::echoVault || i == sideRoom::trackScale || i == sideRoom::footfallCipher ||
+            i == sideRoom::tidalAbacus) &&
+           key < 2;
 }
-void Decks::use(int room, int key) {
-    if (room < 18 || room >= totalRooms || key < 0)
-        return;
-    int i = room - 18;
-    if (key == 3) {
+
+DeviceResult Decks::use(int room, int key) {
+    if (room < mainRooms || room >= totalRooms || key < 0 || key > liftKey)
+        return DeviceResult::idle;
+    const int i = room - mainRooms;
+    if (key == liftKey) {
         ascending[i] = !ascending[i];
-        return;
+        return DeviceResult::adjusted;
     }
-    if (!complete(room) && operate(i, meters[i], key, pulsePhase(clock)))
+    if (complete(room))
+        return DeviceResult::idle;
+    const auto result = operate(i, meters[i], key, pulsePhase(clock));
+    if (result == DeviceResult::solved)
         solved |= 1u << i;
+    return result;
 }
 
 const Instrument &instrument(int room) {
-    static constexpr Instrument table[]{
+    static constexpr Instrument table[annexCount]{
         {"DYNAMO BRAKE", "PRIME THE ROTOR. BRAKE AT 4 REVOLUTIONS.", {"CRANK", "BRAKE", "VENT"}},
         {"SPECTRAL MIXER", "MATCH THE CYAN FILTER: RED 0, GREEN 1, BLUE 1.", {"RED", "GREEN", "BLUE"}},
         {"DIFFERENTIAL", "THE TWO SHAFTS NEED A DIFFERENCE OF THREE AT 5:2.", {"DRIVE", "GEAR", "CLUTCH"}},
@@ -144,51 +168,151 @@ const Instrument &instrument(int room) {
         {"GAS CHROMATOGRAPH", "PASS TWO LIGHT SAMPLES BEFORE THE HEAVY FRACTION.", {"LIGHT", "HEAVY", "FLUSH"}},
         {"BEACON LENS", "OPEN THE SHUTTER ON BEAT TWO; PHOTOGRAPH ON BEAT FOUR.", {"SHUTTER", "CLOSE", "PLATE"}},
         {"LOOM TENSION", "SET WARP TO THREE; WEAVE ACROSS THE ANCHORED FABRIC.", {"TENSION", "WEAVE", "UNPICK"}},
-        {"CAPILLARY RACK", "FEED THE FIRST TUBE; EQUALISE THREE AT ONE EACH.", {"FEED", "A TO B", "B TO C"}},
+        {"CAPILLARY RACK",
+         "FEED THREE UNITS. THE FEED PUMP ALSO RETURNS FLUID FROM C TO A.",
+         {"FEED", "A TO B", "B TO C"}},
         {"TIDAL ABACUS", "WALK +3 AND -1 PLATES TO MAKE SEVEN, THEN WEIGH.", {"PLUS 3", "MINUS 1", "WEIGH"}},
         {"FLIGHT RECORDER", "ARCHIVE THREE WORDS IN ORDER: 1:2, 2:0, 3:1.", {"LEFT", "RIGHT", "ARCHIVE"}},
     };
     return table[room - mainRooms];
 }
-bool operate(int i, Reading &v, int k, int phase) {
+
+bool rhythmic(int room) {
+    int i = room - mainRooms;
+    return i == sideRoom::zenithReader || i == sideRoom::echoVault || i == sideRoom::clockEscapement ||
+           i == sideRoom::beaconLens;
+}
+std::string_view instrumentGoal(int room) {
+    static constexpr std::string_view goals[]{
+        "STOP THE ROTOR ON ITS FOURTH REVOLUTION.",
+        "MATCH THE FILTERED LIGHT TO CYAN.",
+        "THE TWO SHAFT COUNTS SUM TO SEVEN AND DIFFER BY THREE.",
+        "MARK BOTH STELLAR TRANSITS, THEN OBSERVE FROM THE BALCONY.",
+        "DELIVER A DRY SAMPLE OF TWO SALT CRYSTALS.",
+        "RETURN THE ECHO ON THE BEAT WHERE IT WAS SENT.",
+        "CLOSE THE OUTER CONTACTS WHILE THE CENTRE STAYS OPEN.",
+        "SOUND THE HORN WITH A FULL, SEALED BELLOWS.",
+        "RECOVER CATALOGUE ENTRY SIX.",
+        "RELEASE THREE TEETH AT THE START OF A BAR.",
+        "SECURE A FULL FROZEN SAMPLE IN THE CATCH.",
+        "FOCUS THE LENS: APERTURE PLUS FOCUS IS FIVE; FOCUS LEADS BY ONE.",
+        "BRING THE ISOLATED MANIFOLD TO WORKING PRESSURE.",
+        "SEND A THREE-UNIT HEAD THROUGH THE SECOND LEG.",
+        "BALANCE SIX TONNES; THE LEFT PAN CARRIES TWICE THE RIGHT.",
+        "INSPECT A DOUBLE-FIRED, SINGLE-QUENCHED GLAZE.",
+        "SET THE AXES A QUARTER TURN APART, WITH A LEADING.",
+        "ADVANCE THE RATCHET THROUGH FOUR TEETH WITHOUT SLIPPING.",
+        "READ THE LAMPS, THEN REPEAT THEIR CYCLE.",
+        "LATCH THE OUTER HATCH UNDER THREE UNITS OF VACUUM.",
+        "EJECT A TABLET OF THREE INDIVIDUALLY PRESSED LAYERS.",
+        "MIX ADJACENT FREQUENCIES THAT TOTAL SEVEN. THE HIGH BAND LEADS.",
+        "CROSS ZERO FROM NEGATIVE CHARGE AND STABILISE AT PLUS TWO.",
+        "TRANSMIT FROM A GROUNDED, TWO-SECTION MAST.",
+        "AFTER A LAP, ALIGN BOTH MOONS AT POSITION ONE.",
+        "WALK A FOUR-STEP PALINDROME BEGINNING ON THE OUTER PLATE.",
+        "SEPARATE TWO LIGHT FRACTIONS BEFORE COLLECTING THE HEAVY FRACTION.",
+        "OBSERVE THE BEACON BETWEEN THE SECOND AND FOURTH BEATS.",
+        "WEAVE THREE PASSES UNDER THREE UNITS OF TENSION.",
+        "DISTRIBUTE ONE RESERVOIR EQUALLY ACROSS THE THREE TUBES.",
+        "BRING THE SCALE TO SEVEN USING THE TWO PRESSURE PLATES.",
+        "ARCHIVE THE THREE WORDS LOGGED BY THE INSTRUMENTS ON THIS DECK.",
+    };
+    static_assert(std::size(goals) == annexCount);
+    return goals[room - mainRooms];
+}
+std::string instrumentReadout(int room, Reading value, int beat) {
+    static constexpr std::string_view names[][3]{
+        {"REVOLUTIONS"},
+        {"RED", "GREEN", "BLUE"},
+        {"DRIVE", "DRIVEN", "GEAR"},
+        {"WEST LOCK", "EAST LOCK"},
+        {"BRINE", "CRYSTALS"},
+        {"ECHO BEAT"},
+        {"LEFT", "CENTRE", "RIGHT"},
+        {"INTAKE OPEN", "AIR"},
+        {"CARD"},
+        {"TEETH"},
+        {"SAMPLE", "FROZEN"},
+        {"APERTURE", "FOCUS"},
+        {"SEALED", "PRESSURE"},
+        {"HEAD", "RECEIVER"},
+        {"LEFT MASS", "RIGHT MASS"},
+        {"HEAT", "QUENCHED"},
+        {"AXIS A", "AXIS B"},
+        {"TEETH"},
+        {"RECORDED"},
+        {"INNER SEALED", "VACUUM"},
+        {"LOOSE", "", "PRESSED"},
+        {"LOW", "HIGH"},
+        {"REVERSED", "CHARGE", "PRIMED"},
+        {"SECTIONS", "EARTHED"},
+        {"FAST MOON", "SLOW MOON", "LAPPED"},
+        {"FOOTSTEPS"},
+        {"LIGHT FRACTIONS"},
+        {"SHUTTER"},
+        {"TENSION", "PASSES"},
+        {"TUBE A", "TUBE B", "TUBE C"},
+        {"WEIGHT"},
+        {"LEFT", "RIGHT", "WORDS LOGGED"},
+    };
+    static_assert(std::size(names) == annexCount);
+    std::string result;
+    int values[]{value.a, value.b, value.c};
+    for (int i = 0; i < 3; ++i) {
+        auto name = names[room - mainRooms][i];
+        if (!name.empty())
+            result += std::format("{}{} {}", result.empty() ? "" : "   ", name, values[i]);
+    }
+    if (rhythmic(room))
+        result += std::format("   BEAT {}/4", beat + 1);
+    return result;
+}
+
+DeviceResult operate(int index, Reading &v, int k, int phase) {
+    const auto submit = [](bool ok) { return ok ? DeviceResult::solved : DeviceResult::rejected; };
+    const auto advance = [](bool done) { return done ? DeviceResult::solved : DeviceResult::adjusted; };
+    const Reading before = v;
     int &a = v.a;
     int &b = v.b;
     int &c = v.c;
-    switch (i) {
-    case 0:
+    switch (index) {
+    case sideRoom::dynamoBrake: // a: revolutions. Crank to four, then brake.
         if (k == 0)
             a = (a + 1) % 7;
         else if (k == 1)
-            return a == 4;
+            return submit(a == 4);
         else
             a = 0;
         break;
-    case 1:
+    case sideRoom::spectralMixer: // a, b, c: red, green and blue filters. Cyan is green and blue.
         if (k == 0)
             a ^= 1;
         else if (k == 1)
             b ^= 1;
         else
             c ^= 1;
-        return !a && b && c;
-    case 2:
+        return advance(!a && b && c);
+    case sideRoom::differential: // a: drive shaft, b: driven shaft, c: gear engaged. The driven shaft only follows in
+                                 // gear.
         if (k == 0) {
             a = (a + 1) % 7;
             b = (b + c) % 5;
         } else if (k == 1)
             c ^= 1;
         else
-            return a == 5 && b == 2;
+            return submit(a == 5 && b == 2);
         break;
-    case 3:
-        if (k == 0)
+    case sideRoom::zenithReader: // a, b: the west and east stars were marked on their beats.
+        if (k == 0) {
             a = phase == 0;
-        else if (k == 1)
+            return a ? DeviceResult::adjusted : DeviceResult::rejected;
+        } else if (k == 1) {
             b = phase == 2;
-        else
-            return a && b;
+            return b ? DeviceResult::adjusted : DeviceResult::rejected;
+        } else
+            return submit(a && b);
         break;
-    case 4:
+    case sideRoom::saltSeparator: // a: brine, b: dry crystals. Heating turns one brine into one crystal.
         if (k == 0) {
             a = std::min(4, a + 1);
         } else if (k == 1 && a) {
@@ -196,75 +320,80 @@ bool operate(int i, Reading &v, int k, int phase) {
             b = std::min(4, b + 1);
         } else if (k == 2) {
             a = 0;
-            return b == 2;
+            if (b == 2)
+                return DeviceResult::solved;
+            b = 0; // a spoilt batch is poured away with the brine
+            return DeviceResult::rejected;
         }
         break;
-    case 5:
+    case sideRoom::echoVault: // a: beat of the pulse + 1. The echo has to be received on the same beat.
         if (k == 0) {
             a = phase + 1;
         } else if (k == 1)
-            return a == phase + 1;
+            return submit(a == phase + 1);
         else
             a = 0;
         break;
-    case 6:
+    case sideRoom::relayLoom: // a, b, c: contacts. The outer pair has to stay closed alone.
         if (k == 0) {
             a ^= 1;
             b ^= 1;
         } else if (k == 1) {
             b ^= 1;
             c ^= 1;
-        } else {
-            int t = a;
-            a = b;
-            b = c;
-            c = t;
-        }
-        return a && !b && c;
-    case 7:
+        } else
+            v = {b, c, a};
+        return advance(a && !b && c);
+    case sideRoom::bellowsLoft: // a: inlet open, b: strokes. Three strokes, close the inlet, sound the horn.
         if (k == 0)
             a ^= 1;
         else if (k == 1 && a)
             b = std::min(3, b + 1);
         else if (k == 2)
-            return !a && b == 3;
+            return submit(!a && b == 3);
         break;
-    case 8:
+    case sideRoom::binaryIndex: // a: the number set on three binary switches.
         a ^= 1 << k;
-        return a == 6;
-    case 9:
+        return advance(a == 6);
+    case sideRoom::clockEscapement: // a: teeth wound. Release three teeth on the first beat.
         if (k == 0)
             a = (a + 1) % 5;
         else if (k == 1)
             a = std::max(0, a - 1);
         else
-            return a == 3 && phase == 0;
+            return submit(a == 3 && phase == 0);
         break;
-    case 10:
+    case sideRoom::cryostat: // a: sample portions, b: frozen. Only a full sample of two freezes.
         if (k == 0 && !b)
             a = std::min(2, a + 1);
-        else if (k == 1)
+        else if (k == 1) {
             b = a == 2;
-        else if (k == 2)
-            return b == 1;
+            if (!b)
+                return DeviceResult::rejected;
+        } else if (k == 2)
+            return submit(b == 1);
         break;
-    case 11:
+    case sideRoom::lensTower: // a: aperture, b: focus.
         if (k == 0)
             a = (a + 1) % 4;
         else if (k == 1)
             b = (b + 1) % 5;
         else
-            return a == 2 && b == 3;
+            return submit(a == 2 && b == 3);
         break;
-    case 12:
+    case sideRoom::airManifold: // a: leak sealed, b: pressure. Pumping into an open leak loses everything.
         if (k == 0)
             a ^= 1;
-        else if (k == 1)
-            b = a ? std::min(3, b + 1) : 0;
-        else
+        else if (k == 1) {
+            if (!a) {
+                b = 0;
+                return DeviceResult::rejected;
+            }
+            b = std::min(3, b + 1);
+        } else
             b = 0;
-        return a && b == 3;
-    case 13:
+        return advance(a && b == 3);
+    case sideRoom::siphon: // a: head in the first leg, b: volume carried over. The siphon starts at a head of three.
         if (k == 0)
             a = (a + 1) % 5;
         else if (k == 1 && a >= 3) {
@@ -272,21 +401,20 @@ bool operate(int i, Reading &v, int k, int phase) {
             a = 0;
         } else if (k == 2) {
             if (b == 3)
-                return true;
+                return DeviceResult::solved;
             b = 0;
+            return DeviceResult::rejected;
         }
         break;
-    case 14:
+    case sideRoom::trackScale: // a: left pan in steps of two, b: right pan in steps of one.
         if (k == 0)
             a = (a + 2) % 8;
         else if (k == 1)
             b = (b + 1) % 5;
-        else {
-            a = 0;
-            b = 0;
-        }
-        return a == 4 && b == 2;
-    case 15:
+        else
+            v = {};
+        return advance(a == 4 && b == 2);
+    case sideRoom::kilnGallery: // a: heat cycles, b: quenched after exactly two of them.
         if (k == 0) {
             a = std::min(3, a + 1);
             b = 0;
@@ -294,32 +422,40 @@ bool operate(int i, Reading &v, int k, int phase) {
             b = a == 2;
             a = 0;
         } else
-            return b == 1;
+            return submit(b == 1);
         break;
-    case 16:
+    case sideRoom::polarizer: // a, b: the two axes in quarter turns; A has to lead B by one.
         if (k == 0)
             a = (a + 1) % 4;
         else if (k == 1)
             b = (b + 1) % 4;
         else
-            return ((a - b + 4) % 4) == 1;
+            return submit(((a - b + 4) % 4) == 1);
         break;
-    case 17:
+    case sideRoom::ratchet: // a: teeth advanced. The pawls have to alternate, left first.
         if (k == 2)
             a = 0;
-        else
-            a = k == (a % 2) ? a + 1 : 0;
-        return a == 4;
-    case 18: {
+        else if (k == a % 2)
+            ++a;
+        else {
+            a = 0;
+            return DeviceResult::rejected;
+        }
+        return advance(a == 4);
+    case sideRoom::lensMemory: { // a: lamps repeated so far, in the order they pulse.
         constexpr int order[]{2, 0, 1};
-        a = k == order[a] ? a + 1 : 0;
+        if (k != order[a]) {
+            a = 0;
+            return DeviceResult::rejected;
+        }
+        ++a;
         if (a == 3) {
             a = 0;
-            return true;
+            return DeviceResult::solved;
         }
         break;
     }
-    case 19:
+    case sideRoom::vacuumLock: // a: inner hatch sealed, b: vacuum. Opening the inner hatch lets the air back in.
         if (k == 0) {
             a ^= 1;
             if (!a)
@@ -328,32 +464,38 @@ bool operate(int i, Reading &v, int k, int phase) {
             b = a ? std::min(4, b + 1) : 0;
         else {
             if (a && b == 3)
-                return true;
+                return DeviceResult::solved;
             b = 0;
+            return DeviceResult::rejected;
         }
         break;
-    case 20:
+    case sideRoom::sedimentPress: // a: loose layers, c: pressed layers. Only a single loose layer compacts.
         if (k == 0)
             a = std::min(2, a + 1);
         else if (k == 1) {
-            c = a == 1 ? c + 1 : 0;
+            if (a != 1) {
+                a = c = 0;
+                return DeviceResult::rejected;
+            }
+            c = std::min(4, c + 1);
             a = 0;
         } else {
             if (a == 0 && c == 3)
-                return true;
+                return DeviceResult::solved;
             a = c = 0;
+            return DeviceResult::rejected;
         }
         break;
-    case 21:
+    case sideRoom::carrierWave: // a: low dial, b: high dial; the low dial drags the high one along by two.
         if (k == 0) {
             a = (a + 1) % 5;
             b = (b + 2) % 6;
         } else if (k == 1)
             b = (b + 1) % 6;
         else
-            return a == 3 && b == 4;
+            return submit(a == 3 && b == 4);
         break;
-    case 22:
+    case sideRoom::fluxInverter: // a: polarity reversed, b: charge, c: the negative pole has been charged.
         if (k == 0) {
             b = std::clamp(b + (a ? 1 : -1), -3, 3);
             if (b <= -1)
@@ -362,82 +504,95 @@ bool operate(int i, Reading &v, int k, int phase) {
             a ^= 1;
         else
             b = 0;
-        return c && b == 2;
-    case 23:
+        return advance(c && b == 2);
+    case sideRoom::aerialMast: // a: sections extended, b: earthed at two sections.
         if (k == 0)
             a = (a + 1) % 4;
         else if (k == 1)
             b = a == 2;
         else
-            return a == 2 && b;
+            return submit(a == 2 && b);
         break;
-    case 24:
+    case sideRoom::orrery: { // a: fast moon on 3 positions, b: slow moon on 5, c: the fast moon has lapped.
         if (k == 2)
-            return a == 1 && b == 1 && c;
-        {
-            int delta = k == 0 ? 1 : -1;
-            int next = (a + delta + 3) % 3;
-            if (next < a && delta > 0)
-                c = 1;
-            a = next;
-            b = (b + delta + 5) % 5;
-        }
+            return submit(a == 1 && b == 1 && c);
+        const int delta = k == 0 ? 1 : -1;
+        const int next = (a + delta + 3) % 3;
+        if (next < a && delta > 0)
+            c = 1;
+        a = next;
+        b = (b + delta + 5) % 5;
         break;
-    case 25: {
+    }
+    case sideRoom::footfallCipher: { // a: plates of the palindrome walked so far.
         constexpr int order[]{0, 1, 1, 0};
-        a = k == 2 ? 0 : k == order[a] ? a + 1 : 0;
+        if (k == 2)
+            a = 0;
+        else if (k == order[a])
+            ++a;
+        else {
+            a = 0;
+            return DeviceResult::rejected;
+        }
         if (a == 4) {
             a = 0;
-            return true;
+            return DeviceResult::solved;
         }
         break;
     }
-    case 26:
+    case sideRoom::gasChromatograph: // a: light samples passed. The heavy fraction follows exactly two.
         if (k == 0)
             a = (a + 1) % 4;
         else if (k == 1) {
             if (a == 2)
-                return true;
+                return DeviceResult::solved;
             a = 0;
+            return DeviceResult::rejected;
         } else
             a = 0;
         break;
-    case 27:
-        if (k == 0)
+    case sideRoom::beaconLens: // a: shutter opened on beat two. The plate is taken on beat four.
+        if (k == 0) {
             a = phase == 1;
-        else if (k == 1)
+            return a ? DeviceResult::adjusted : DeviceResult::rejected;
+        } else if (k == 1)
             a = 0;
         else
-            return a && phase == 3;
+            return submit(a && phase == 3);
         break;
-    case 28:
+    case sideRoom::loomTension: // a: warp tension, b: passes woven at tension three.
         if (k == 0)
             a = (a + 1) % 5;
         else if (k == 1)
             b = a == 3 ? b + 1 : 0;
         else
             b = 0;
-        return b == 3;
-    case 29:
-        if (k == 0)
-            a = std::min(4, a + 1);
-        else if (k == 1 && a && b < 4) {
+        return advance(b == 3);
+    case sideRoom::capillaryRack: // a, b, c: tubes. One unit moves at a time; each tube has to hold one.
+        // The reservoir supplies three units. Once full, the feed pump returns fluid from C to A.
+        if (k == 0 && a + b + c < 3)
+            ++a;
+        else if (k == 0 && c) {
+            --c;
+            ++a;
+        } else if (k == 1 && a) {
             --a;
             ++b;
-        } else if (k == 2 && b && c < 4) {
+        } else if (k == 2 && b) {
             --b;
             ++c;
-        }
-        return a == 1 && b == 1 && c == 1;
-    case 30:
+        } else
+            return DeviceResult::rejected;
+        return advance(a == 1 && b == 1 && c == 1);
+    case sideRoom::tidalAbacus: // a: weight on the abacus.
         if (k == 0)
             a = (a + 3) % 12;
         else if (k == 1)
             a = std::max(0, a - 1);
         else
-            return a == 7;
+            return submit(a == 7);
         break;
-    case 31:
+    case sideRoom::flightRecorder: // a, b: registers, c: words archived. Word n is a = n, b = (n + 1) mod 3.
         if (k == 0)
             a = (a + 1) % 4;
         else if (k == 1)
@@ -445,63 +600,17 @@ bool operate(int i, Reading &v, int k, int phase) {
         else {
             if (a == c + 1 && b == (c + 2) % 3) {
                 if (++c == 3)
-                    return true;
-            } else
+                    return DeviceResult::solved;
+            } else {
                 c = 0;
+                return DeviceResult::rejected;
+            }
         }
         break;
     }
-    return false;
-}
-
-void Scene::disturb(Vec3 p, float strength) {
-    ripples[rippleHead++ % ripples.size()] = {p.x, p.z, rippleClock, strength};
-}
-void Scene::animateFabric(float dt, int room) {
-    if (dt <= 0)
-        return;
-    // Verlet integration with pinned suspension and structural / diagonal distance constraints.
-    auto pin = [](int x, int y) { return Vec3{x * .62f, -y * .57f, 0}; };
-    if (fabric[5].x == 0)
-        for (int j = 0; j < 4; j++)
-            for (int i = 0; i < 6; i++)
-                fabric[j * 6 + i] = previousFabric[j * 6 + i] = pin(i, j);
-    float tension = room == 46 ? float(meters[28].a) * .19f : 0.f;
-    for (int j = 1; j < 4; j++)
-        for (int i = 0; i < 6; i++) {
-            int k = j * 6 + i;
-            auto p = fabric[k];
-            fabric[k] =
-                p + (p - previousFabric[k]) * (.992f - .012f * tension) +
-                Vec3{.6f, -8.1f, 2.9f + (4.2f - 2.1f * tension) * std::sin(clock * 1.8f + i * .47f + j * .28f)} *
-                    (dt * dt);
-            previousFabric[k] = p;
-        }
-    auto constrain = [&](int i, int j, float rest) {
-        Vec3 d = fabric[j] - fabric[i];
-        float len = length(d);
-        if (len < .0001f)
-            return;
-        Vec3 corr = d * ((len - rest) / len);
-        if (i >= 6 && j >= 6) {
-            fabric[i] = fabric[i] + corr * .5f;
-            fabric[j] = fabric[j] - corr * .5f;
-        } else if (i >= 6)
-            fabric[i] = fabric[i] + corr;
-        else if (j >= 6)
-            fabric[j] = fabric[j] - corr;
-    };
-    for (int pass = 0; pass < 5; pass++)
-        for (int y = 0; y < 4; y++)
-            for (int x = 0; x < 6; x++) {
-                int k = y * 6 + x;
-                if (x)
-                    constrain(k - 1, k, .62f);
-                if (y)
-                    constrain(k - 6, k, .57f);
-                if (x && y)
-                    constrain(k - 7, k, .8422f);
-                if (x < 5 && y)
-                    constrain(k - 5, k, .8422f);
-            }
+    if (before == v &&
+        ((index == sideRoom::saltSeparator && k == 1) || (index == sideRoom::bellowsLoft && k == 1 && !a) ||
+         (index == sideRoom::siphon && k == 1 && a < 3) || (index == sideRoom::loomTension && k == 1 && a != 3)))
+        return DeviceResult::rejected;
+    return before == v ? DeviceResult::idle : DeviceResult::adjusted;
 }

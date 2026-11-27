@@ -1,146 +1,165 @@
 #include "Sound.h"
+
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <mmsystem.h> // needs <windows.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <windows.h>
+#include <cstdint>
+#include <numbers>
 
-#include <mmsystem.h> // Requires Windows multimedia types.
 #pragma comment(lib, "winmm.lib")
+
+namespace {
+
+constexpr int kRate = 24000;      // samples per second
+constexpr int kBlockFrames = 480; // 20 ms
+constexpr int kBlocks = 4;        // queued ahead: 80 ms of latency
+constexpr std::size_t kMaxPending = 32, kMaxVoices = 24;
+constexpr float kVoiceLife = 1.8f; // seconds; every effect has died away by then
+constexpr double kTau = 2 * std::numbers::pi;
+constexpr double kChordSeconds = 12;
+// The background drifts through four open fifths with an added ninth.
+constexpr double kChords[4][3]{{110, 164.81, 246.94}, {87.31, 130.81, 196}, {98, 146.83, 220}, {82.41, 123.47, 185}};
+
+// A decaying tone mixed with filtered noise.
+struct Timbre {
+    double hz = 180, decay = 9, rough = .2, volume = .18; // `rough` is the share of noise
+};
+
+Timbre timbre(Cue cue, double age) {
+    switch (cue) {
+    case Cue::Beat:
+        return {.hz = 740, .decay = 34, .rough = .08, .volume = .11};
+    case Cue::Downbeat:
+        return {.hz = 990, .decay = 25, .rough = .06, .volume = .14};
+    case Cue::Switch:
+        return {.hz = 830, .decay = 29};
+    case Cue::Reject:
+        return {.hz = 120, .decay = 9};
+    case Cue::Gate:
+        return {.hz = 54 + 36 * std::sin(age * 4), .decay = 3.6, .rough = .78};
+    case Cue::Throw:
+        return {.hz = 270 - 140 * age, .decay = 12, .rough = .81};
+    case Cue::Impact:
+        return {.hz = 77, .decay = 14, .rough = .6};
+    case Cue::Splash:
+        return {.hz = 440 + 160 * std::sin(age * 43), .decay = 5.9, .rough = .87};
+    case Cue::Step:
+        return {.hz = 56, .decay = 24, .rough = .74, .volume = .09};
+    case Cue::Lift:
+        return {.hz = 82, .decay = 3};
+    case Cue::Chime:
+        return {.hz = 660, .decay = 3, .rough = .02, .volume = .12};
+    }
+    return {};
+}
+
+} // namespace
+
 Sound::Sound(bool live) {
     if (live)
-        thread = std::jthread([this](std::stop_token s) { mix(s); });
+        thread = std::jthread([this](std::stop_token stop) { mix(stop); });
 }
-Sound::~Sound() {
-    if (thread.joinable()) {
-        thread.request_stop();
-        thread.join();
-    }
-}
+
+Sound::~Sound() = default;
+
 void Sound::play(Cue cue, float pan) {
     if (!thread.joinable())
         return;
-    std::lock_guard l(mutex);
-    if (pending.size() < 32)
+    const std::lock_guard lock(mutex);
+    if (pending.size() < kMaxPending)
         pending.push_back({cue, 0, std::clamp(pan, -1.f, 1.f)});
 }
+
 void Sound::mix(std::stop_token stop) {
-    constexpr int rate = 24000, count = 480, n = 4;
-    constexpr double tau = 6.28318530718;
-    WAVEFORMATEX format{WAVE_FORMAT_PCM, 2, rate, rate * 4, 4, 16, 0};
+    constexpr int channels = 2, bytesPerFrame = channels * sizeof(short);
+    WAVEFORMATEX format{.wFormatTag = WAVE_FORMAT_PCM,
+                        .nChannels = channels,
+                        .nSamplesPerSec = kRate,
+                        .nAvgBytesPerSec = kRate * bytesPerFrame,
+                        .nBlockAlign = bytesPerFrame,
+                        .wBitsPerSample = 16,
+                        .cbSize = 0};
     HWAVEOUT out{};
     if (waveOutOpen(&out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
-        return;
-    std::array<std::array<short, count * 2>, n> samples{};
-    std::array<WAVEHDR, n> hdr{};
+        return; // no audio device: the game stays silent
+
+    std::array<std::array<short, kBlockFrames * channels>, kBlocks> samples{};
+    std::array<WAVEHDR, kBlocks> headers{};
     int ready = 0;
-    for (; ready < n; ++ready) {
-        auto &h = hdr[ready];
-        h.lpData = (char *)samples[ready].data();
-        h.dwBufferLength = count * 4;
+    for (; ready < kBlocks; ++ready) {
+        WAVEHDR &h = headers[ready];
+        h.lpData = reinterpret_cast<char *>(samples[ready].data());
+        h.dwBufferLength = kBlockFrames * bytesPerFrame;
         if (waveOutPrepareHeader(out, &h, sizeof h) != MMSYSERR_NOERROR)
             break;
     }
+
     std::vector<Voice> voices;
     unsigned seed = 27843;
-    uint64_t frame = 0;
-    double lp = 0, phases[3]{}, air = 0;
+    std::uint64_t frame = 0;
+    double lowpass = 0, air = 0, phases[3]{};
     float gain = 0;
-    constexpr double chords[4][3] = {
-        {110, 164.81, 246.94}, {87.31, 130.81, 196}, {98, 146.83, 220}, {82.41, 123.47, 185}};
     while (ready && !stop.stop_requested()) {
+        // Refill every block the device has finished with.
         for (int j = 0; j < ready; j++) {
-            auto &h = hdr[j];
+            WAVEHDR &h = headers[j];
             if (h.dwFlags & WHDR_INQUEUE)
                 continue;
             {
-                std::lock_guard l(mutex);
-                for (auto v : pending)
-                    if (voices.size() < 24)
+                const std::lock_guard lock(mutex);
+                for (const Voice &v : pending)
+                    if (voices.size() < kMaxVoices)
                         voices.push_back(v);
                 pending.clear();
             }
-            int room = sector;
-            bool silent = muted;
-            for (int i = 0; i < count; i++, frame++) {
-                double t = double(frame) / rate;
-                int chord = int(t / 12) % 4;
-                double beat = std::fmod(t, 12.) / 12.;
-                double env = .24 + .76 * std::pow(std::sin(3.14159265 * beat), 2), l = 0, r = 0;
+            const int room = sector;
+            const bool silent = muted;
+            for (int i = 0; i < kBlockFrames; i++, frame++) {
+                const double t = double(frame) / kRate;
+                double l = 0, r = 0;
+                // Background chord, swelling and fading once per chord.
+                const int chord = int(t / kChordSeconds) % 4;
+                const double swell = std::sin(std::numbers::pi * std::fmod(t, kChordSeconds) / kChordSeconds);
+                const double env = .24 + .76 * swell * swell;
                 for (int k = 0; k < 3; k++) {
-                    double f = chords[chord][k];
-                    phases[k] = std::fmod(phases[k] + tau * f / rate, tau);
-                    double p = phases[k];
+                    phases[k] = std::fmod(phases[k] + kTau * kChords[chord][k] / kRate, kTau);
+                    const double p = phases[k];
                     l += (std::sin(p) + .14 * std::sin(2 * p + .23 * std::sin(t * .19))) * .024 * env;
                     r += (std::sin(p + .27 * std::sin(t * .16 + k)) + .13 * std::sin(2 * p)) * .024 * env;
                 }
+                // Noise through two one-pole filters: the air of the room and the body of the effects.
                 seed = 1664525u * seed + 1013904223u;
-                double noise = (int(seed >> 8) / 8388608. - 1);
-                lp += .09 * (noise - lp);
+                const double noise = int(seed >> 8) / 8388608. - 1;
+                lowpass += .09 * (noise - lowpass);
                 air += .012 * (noise - air);
-                l += air * (room < 2 ? .085 : .035);
+                l += air * (room < 2 ? .085 : .035); // the turbine hall roars on the left
                 r += air * .046;
-                for (auto &v : voices) {
-                    double a = v.time, hz = 180, decay = 9, rough = .2, volume = .18;
-                    switch (v.cue) {
-                    case Cue::Switch:
-                        hz = 830;
-                        decay = 29;
-                        break;
-                    case Cue::Reject:
-                        hz = 120;
-                        decay = 9;
-                        break;
-                    case Cue::Gate:
-                        hz = 54 + 36 * std::sin(a * 4);
-                        decay = 3.6;
-                        rough = .78;
-                        break;
-                    case Cue::Throw:
-                        hz = 270 - 140 * a;
-                        decay = 12;
-                        rough = .81;
-                        break;
-                    case Cue::Impact:
-                        hz = 77;
-                        decay = 14;
-                        rough = .6;
-                        break;
-                    case Cue::Splash:
-                        hz = 440 + 160 * std::sin(a * 43);
-                        rough = .87;
-                        decay = 5.9;
-                        break;
-                    case Cue::Step:
-                        hz = 56;
-                        rough = .74;
-                        decay = 24;
-                        volume = .09;
-                        break;
-                    case Cue::Lift:
-                        hz = 82;
-                        decay = 3;
-                        break;
-                    case Cue::Chime:
-                        hz = 660;
-                        decay = 3;
-                        rough = .02;
-                        volume = .12;
-                        break;
-                    }
-                    double s = volume * std::min(1., a * 170) * std::exp(-decay * a) *
-                               ((1 - rough) * std::sin(tau * a * hz) + rough * lp * 2.6);
+                for (Voice &v : voices) {
+                    const double age = v.time;
+                    const Timbre tone = timbre(v.cue, age);
+                    const double attack = std::min(1., age * 170);
+                    const double s = tone.volume * attack * std::exp(-tone.decay * age) *
+                                     ((1 - tone.rough) * std::sin(kTau * age * tone.hz) + tone.rough * lowpass * 2.6);
                     l += s * (1 - .5 * v.pan);
                     r += s * (1 + .5 * v.pan);
-                    v.time += 1.f / rate;
+                    v.time += 1.f / kRate;
                 }
-                gain += (float(!silent) - gain) * .001f;
+                gain += (float(!silent) - gain) * .001f; // muting fades instead of clicking
                 samples[j][2 * i] = short(std::clamp(l * gain, -.90, .90) * 32767);
                 samples[j][2 * i + 1] = short(std::clamp(r * gain, -.90, .90) * 32767);
             }
-            std::erase_if(voices, [](auto v) { return v.time > 1.8f; });
+            std::erase_if(voices, [](const Voice &v) { return v.time > kVoiceLife; });
             if (waveOutWrite(out, &h, sizeof h) == MMSYSERR_NOERROR) {
 #ifdef UNDERTOW_WALKTHROUGH
                 if (std::ranges::any_of(samples[j], [](short s) { return s > 20; }))
@@ -152,6 +171,6 @@ void Sound::mix(std::stop_token stop) {
     }
     waveOutReset(out);
     for (int i = 0; i < ready; i++)
-        waveOutUnprepareHeader(out, &hdr[i], sizeof(WAVEHDR));
+        waveOutUnprepareHeader(out, &headers[i], sizeof(WAVEHDR));
     waveOutClose(out);
 }

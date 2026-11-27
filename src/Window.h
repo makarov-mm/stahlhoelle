@@ -39,6 +39,7 @@ class Window {
     // Client area in pixels; zero while minimised.
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
+    bool confirmRestart();
     void setTitle(const std::wstring &title) const;
 
   private:

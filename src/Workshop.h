@@ -79,6 +79,7 @@ struct Workshop {
     void control(int room, int channel);
 
   private:
+    friend class Checkpoint;
     void resetBody(std::size_t i);
     void sync(Scene &, std::size_t i);
     void rebuildWalls(const Scene &, int room);
