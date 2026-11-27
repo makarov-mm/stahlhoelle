@@ -132,7 +132,9 @@ vec3 spectrumColour(){
     return vec3(float(mask&1u),float((mask>>1)&1u),float((mask>>2)&1u));
 }
 bool circuitRestored(uint index){return ((deck.telemetry.w>>index)&1u)!=0u;}
+vec3 lampPosition(Lamp lamp){return lamp.energy.w==kShaftSpot ? deck.shaftSpot.xyz : lamp.position.xyz;}
 vec3 lampEnergy(Lamp lamp){
+    if(lamp.energy.w==kShaftSpot)return lamp.energy.rgb*deck.shaftSpot.w;
     if(lamp.energy.w<0.)return lamp.energy.rgb*spectrumColour();
     return lamp.energy.rgb*(lamp.energy.w>0. && !circuitRestored(uint(max(0.,lamp.energy.w-1.)))?flicker(frame.effects.x,lamp.position.x):1.);
 }

@@ -31,6 +31,7 @@ struct FrameConstants {
     uvec4 state;    // flags: PT / help / HUD off, puzzle bits, nearby terminal + 1, chart / workshop progress
 };
 CONSTANT uint kTextRowWords=18u; // a HUD text row holds 72 characters, four per uvec4
+CONSTANT float kShaftSpot=-2.f; // moving light at the optical well strike point
 struct DeckPacket {         // local map, ripples and HUD text; rewritten every frame
     vec4 nodes[16];         // map position, room number, 0 unseen / 1 visited / 2 solved / 3 current
     vec4 roomAxes[16];      // the two half-diagonals of each room outline
@@ -40,6 +41,7 @@ struct DeckPacket {         // local map, ripples and HUD text; rewritten every 
     uvec4 route;            // unlocked doors (64 bits), rooms on the map, doors on the map
     uvec4 telemetry;        // beat, pressed floor plate + 1, spectral mixer filters
     uvec4 cargo;            // optical scan, accepted sample, left/right pan loads in kg
+    vec4 shaftSpot;         // world-space beam strike and its active intensity
     uvec4 textLines[90];    // five rows of kTextRowWords
 };
 struct Lamp { vec4 position; vec4 energy; }; // centre/radius, linear RGB intensity

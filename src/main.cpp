@@ -252,7 +252,13 @@ void run(const Options &opt) {
         if (input.localReset && !ending) {
             // Backspace puts the current room back; what has been unlocked stays unlocked.
             if (startRoom >= mainRooms) {
-                station.decks.meters[startRoom - mainRooms] = {};
+                if (startRoom != lightWell::room || !station.decks.complete(startRoom)) {
+                    station.decks.meters[startRoom - mainRooms] = {};
+                }
+                if (startRoom == lightWell::room) {
+                    station.shaft = {};
+                    station.shaft.powered = station.decks.complete(startRoom);
+                }
                 station.decks.ascending[startRoom - mainRooms] = false;
             }
             station.wing.resetCell(scene, startRoom);

@@ -163,6 +163,30 @@ struct BeamPath {
 // Follows the beam from its source through mirrors and crystal until something absorbs it.
 [[nodiscard]] BeamPath traceBench(const OpticsPose &pose);
 
+// The two-storey optical bay shares a single world-space light path.
+namespace lightWell {
+inline constexpr int room = mainRooms + sideRoom::airManifold, firstConsole = 197;
+inline constexpr float west = 6.9f, east = 14.5f, endZ = 8.86f, lower = -5.4f, ceiling = 4.35f, slab = .25f;
+inline constexpr Vec3 source{9.25f, 1.52f, 6.7f}, mirrorA{9.25f, 1.52f, 2.20f}, mirrorB{12.05f, 1.52f, 2.20f};
+inline constexpr Vec3 prism{mirrorB.x, lower + 1.55f, mirrorB.z}, detector{prism.x, prism.y, -5.85f};
+inline constexpr float holeX = 1.16f, holeZ = 1.27f, mirrorWidth = .73f, mirrorHeight = .60f, rxRadius = .28f;
+inline constexpr std::array<Vec3, 3> consoles{{{8.65f, 0, 4.04f}, {10.03f, 0, .15f}, {10.12f, lower, 1.92f}}};
+inline constexpr std::array<unsigned, 3> stopCounts{3, 3, 8};
+inline constexpr OpticsPose home{eighthTurn - .24f, eighthTurn - .46f, 0};
+[[nodiscard]] inline Vec3 world(Vec3 p) { return deckRoom(room).center + p; }
+[[nodiscard]] Vec3 normal(const OpticsPose &, int i);
+[[nodiscard]] const std::array<CrystalFacet, 8> &facets();
+[[nodiscard]] BeamPath trace(const OpticsPose &);
+struct Optics {
+    bool powered{};
+    std::array<unsigned, 3> stops{};
+    OpticsPose pose = home;
+    [[nodiscard]] float target(int axis) const;
+    void advance(float dt);
+    [[nodiscard]] bool settled() const;
+};
+} // namespace lightWell
+
 // ---- Launch dock ---------------------------------------------------------------
 
 // Floor plates to step on, in order.
@@ -183,6 +207,7 @@ class Station {
     float errorTime{}; // seconds left of the "wrong input" feedback
     float phase{};     // resonance sweep, 0..1
     unsigned stars{};  // plates of the star route visited so far
+    lightWell::Optics shaft;
     Workshop wing;
     Decks decks;
 

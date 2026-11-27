@@ -79,6 +79,50 @@ auto branchTour = [&](int hub) {
                 idle(1);
             }
         }
+        if(r==lightWell::room) {
+            const int hatch=edgeFor(r+1);
+            require(game.shaft.powered && !game.gateOpen(hatch) && scene.shaftBeam.count>0,"air shutter bypassed optical lock");
+            go(1.09f,7.58f);go(8.03f,7.58f);go(8.03f,5.08f);
+            use(lightWell::firstConsole);idle(6);
+            require(game.shaft.pose[0]>lightWell::home[0] && game.shaft.pose[0]<game.shaft.target(0),"azimuth snapped");
+            resumeGame();idle(100);
+            go(7.68f,5.08f);go(7.68f,-.96f);go(9.99f,-.96f);
+            use(lightWell::firstConsole+1);idle(100);
+            require(!scene.shaftBeam.received && !game.gateOpen(hatch),"wrong tilt released gate");
+            use(lightWell::firstConsole+1);idle(100);
+            bool crosses=false,glass=false;
+            for(int k=0;k<scene.shaftBeam.count;++k){
+                const auto leg=scene.shaftBeam.segments[k];
+                crosses |= leg.a.y>c.y+1 && leg.b.y<c.y-2 && std::abs(leg.a.x-leg.b.x)<.02f;
+                glass |= leg.inGlass;
+            }
+            require(crosses && glass && !scene.shaftBeam.received && !game.gateOpen(hatch),"shaft did not feed lower crystal");
+            const auto upper=viewAt(c+Vec3{8.25f,1.67f,-2.65f},c+Vec3{11.f,1.01f,2.45f});
+            shot("shaft-upper",upper,16);
+            go(13.58f,-.96f);go(13.58f,2.20f);
+            const Vec3 eye=player.view(1).eye, belowGlass=lightWell::world(lightWell::prism);
+            const Vec3 look=normalize(belowGlass-eye);
+            for(auto box:scene.solids[r])
+                require(!hitBefore(eye,look,scene.collision[box],length(belowGlass-eye)-.59f),"obstructed sightline down optical shaft");
+            shot("shaft-down",viewAt(eye,belowGlass),12);
+            go(13.58f,-.96f);
+            go(7.68f,-.96f);go(7.68f,7.58f);go(1.09f,7.58f);
+            go(1.09f,-7.25f);go(8.15f,-7.25f);go(8.15f,1.0f);go(9.24f,1.0f);
+            require(player.position().y<c.y-5.3f && roomAt(player.position())==r,"lower prism deck unreachable");
+            use(lightWell::firstConsole+2);idle(100);
+            require(!game.gateOpen(hatch),"off-axis crystal released gate");
+            use(lightWell::firstConsole+2);idle(9);
+            require(!game.gateOpen(hatch) && !game.shaft.settled(),"moving crystal unlocked early");
+            resumeGame();idle(220);
+            require(scene.shaftBeam.received && game.gateOpen(hatch) && scene.extraLift[sideRoom::siphon]>3.8f,
+                    "receiver failed to raise the remote siphon hatch");
+            const auto below=viewAt(c+Vec3{7.73f,-3.43f,5.65f},c+Vec3{12.03f,-2.95f,.35f});
+            shot("shaft-lower",below,16);shot("shaft-lower-pt",below,56,true);
+            use(lightWell::firstConsole+2);idle(160);
+            require(!scene.shaftBeam.received && game.gateOpen(hatch),"moving the prism re-locked the route");
+            resumeGame();
+            go(8.15f,1.0f);go(8.15f,-7.25f);go(1.09f,-7.25f);go(1.09f,lineZ);
+        }
         if (r == transferPump::dockRoom) {
             require(!game.decks.complete(r) && game.decks.meters[i] == Reading{1,0,1}, "relays skipped the bypass");
             go(0,0); go(6.42f,0); go(6.42f,-2.25f); go(.1f,-2.25f);

@@ -37,6 +37,33 @@ void intersectFacet(Vec3 p, Vec3 d, const CrystalFacet &f, Hit &hit) {
         hit = {t, Surface::Glass, normalize(cross(u, v))};
 }
 
+void intersectPanel(Vec3 p, Vec3 d, Hit &hit, Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth,
+                    float halfHeight, Surface surface) {
+    const float denom = dot(normal, d);
+    if (std::abs(denom) < 1e-6f)
+        return;
+    const float t = dot(centre - p, normal) / denom;
+    if (t <= minDistance || t >= hit.t)
+        return;
+    const Vec3 offset = p + d * t - centre;
+    if (std::abs(dot(offset, horizontal)) <= halfWidth &&
+        std::abs(dot(offset, cross(normal, horizontal))) <= halfHeight)
+        hit = {t, surface, denom < 0 ? normal : -normal};
+}
+
+// Returns false at total internal reflection; the caller then reflects from this same facet.
+bool transmit(Vec3 &d, Vec3 normal, bool &inside, bool &exited) {
+    const float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
+    const float cosI = std::clamp(-dot(d, normal), 0.f, 1.f);
+    const float k = 1.f - eta * eta * (1.f - cosI * cosI);
+    if (k < 0)
+        return false;
+    d = normalize(d * eta + normal * (eta * cosI - std::sqrt(k)));
+    exited |= inside;
+    inside = !inside;
+    return true;
+}
+
 } // namespace
 
 BeamPath traceBench(const OpticsPose &pose) {
@@ -49,35 +76,24 @@ BeamPath traceBench(const OpticsPose &pose) {
         Hit hit;
         if (!inside) {
             // Finite rectangular optical surfaces in the same world coordinates as the meshes.
-            const auto panel = [&](Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth, float halfHeight,
-                                   Surface surface) {
-                const float denom = dot(normal, d);
-                if (std::abs(denom) < 1e-6f)
-                    return;
-                const float t = dot(centre - p, normal) / denom;
-                if (t <= minDistance || t >= hit.t)
-                    return;
-                const Vec3 offset = p + d * t - centre;
-                if (std::abs(dot(offset, horizontal)) <= halfWidth &&
-                    std::abs(dot(offset, cross(normal, horizontal))) <= halfHeight)
-                    hit = {t, surface, denom < 0 ? normal : -normal};
-            };
             // Walls, floor and ceiling of the room.
-            panel({27.2f, 4.5f, -15.77f}, {0, 0, 1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
-            panel({27.2f, 4.5f, 9.77f}, {0, 0, -1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
-            panel({27.2f, floorY, -3}, {0, 1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
-            panel({27.2f, 7.8f, -3}, {0, -1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
-            panel({18.85f, 4.5f, -3}, {1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
-            panel({35.55f, 4.5f, -3}, {-1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
+            intersectPanel(p, d, hit, {27.2f, 4.5f, -15.77f}, {0, 0, 1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
+            intersectPanel(p, d, hit, {27.2f, 4.5f, 9.77f}, {0, 0, -1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
+            intersectPanel(p, d, hit, {27.2f, floorY, -3}, {0, 1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
+            intersectPanel(p, d, hit, {27.2f, 7.8f, -3}, {0, -1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
+            intersectPanel(p, d, hit, {18.85f, 4.5f, -3}, {1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
+            intersectPanel(p, d, hit, {35.55f, 4.5f, -3}, {-1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
             // Beam dumps behind the mirrors, and the housing of the source itself.
-            panel({26.f, 3.12f, -5.25f}, {0, 0, -1}, {1, 0, 0}, .325f, .335f, Surface::Stop);
-            panel({20.1f, 3.12f, -13.f}, {1, 0, 0}, {0, 0, 1}, .325f, .335f, Surface::Stop);
+            intersectPanel(p, d, hit, {26.f, 3.12f, -5.25f}, {0, 0, -1}, {1, 0, 0}, .325f, .335f, Surface::Stop);
+            intersectPanel(p, d, hit, {20.1f, 3.12f, -13.f}, {1, 0, 0}, {0, 0, 1}, .325f, .335f, Surface::Stop);
             if (d.x < 0)
-                panel(beamSource + Vec3{.01f, 0, 0}, {1, 0, 0}, {0, 0, 1}, .32f, .32f, Surface::Stop);
-            panel({receiver.x, 4.f, -11.6f}, {-1, 0, 0}, {0, 0, 1}, 3.4f, 2.35f, Surface::Receiver);
+                intersectPanel(p, d, hit, beamSource + Vec3{.01f, 0, 0}, {1, 0, 0}, {0, 0, 1}, .32f, .32f,
+                               Surface::Stop);
+            intersectPanel(p, d, hit, {receiver.x, 4.f, -11.6f}, {-1, 0, 0}, {0, 0, 1}, 3.4f, 2.35f, Surface::Receiver);
             for (int i = 0; i < 2; ++i) {
                 const Vec3 n = mirrorNormal(pose, i);
-                panel(mirrorCenters[i], n, {-n.z, 0, n.x}, 1.02f, .84f, i == 0 ? Surface::Mirror1 : Surface::Mirror2);
+                intersectPanel(p, d, hit, mirrorCenters[i], n, {-n.z, 0, n.x}, 1.02f, .84f,
+                               i == 0 ? Surface::Mirror1 : Surface::Mirror2);
             }
         }
         // The facets are stored in the crystal's own frame: turn the ray instead of the mesh.
@@ -99,15 +115,8 @@ BeamPath traceBench(const OpticsPose &pose) {
         p = end;
         if (hit.surface == Surface::Glass) {
             // Snell's law; without a real solution the facet reflects totally.
-            const float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
-            const float cosI = std::clamp(-dot(d, hit.normal), 0.f, 1.f);
-            const float k = 1.f - eta * eta * (1.f - cosI * cosI);
-            if (k >= 0.f) {
-                d = normalize(d * eta + hit.normal * (eta * cosI - std::sqrt(k)));
-                transmitted |= inside;
-                inside = !inside;
+            if (transmit(d, hit.normal, inside, transmitted))
                 continue;
-            }
         } else if (hit.surface == Surface::Mirror1 || hit.surface == Surface::Mirror2) {
             mirrors |= hit.surface == Surface::Mirror1 ? 1u : 2u;
         } else {
@@ -147,3 +156,121 @@ const std::array<CrystalFacet, crystalSides * 10> &crystalFacets() {
 }
 
 Vec3 mirrorNormal(const OpticsPose &pose, int mirror) { return {std::cos(pose[mirror]), 0, std::sin(pose[mirror])}; }
+
+namespace lightWell {
+float Optics::target(int axis) const {
+    if (axis == 0)
+        return eighthTurn + .24f * (int(stops[0]) - 1);
+    if (axis == 1) {
+        constexpr std::array<float, 3> tilt{-.46f, -.18f, 0.f};
+        return eighthTurn + tilt[stops[1]];
+    }
+    return -eighthTurn * float(stops[2]);
+}
+
+bool Optics::settled() const {
+    for (int i = 0; i < 3; ++i)
+        if (std::abs(std::remainder(target(i) - pose[i], tau)) > .00001f)
+            return false;
+    return true;
+}
+
+void Optics::advance(float dt) {
+    for (int i = 0; i < 3; ++i) {
+        const float dest = target(i);
+        if (pose[i] == dest)
+            continue;
+        const float diff = std::remainder(dest - pose[i], tau);
+        if (std::abs(diff) < .00001f || dt <= 0)
+            continue;
+        const float step = 1.f - std::exp(-16.f * dt);
+        pose[i] = std::abs(diff) < .001f ? dest : std::remainder(pose[i] + diff * step, tau);
+    }
+}
+
+Vec3 normal(const OpticsPose &pose, int i) {
+    const float c = std::cos(pose[i]), s = std::sin(pose[i]);
+    return i == 0 ? Vec3{c, 0, s} : Vec3{c, s, 0};
+}
+
+const std::array<CrystalFacet, 8> &facets() {
+    constexpr float h = .58f, z = .48f;
+    constexpr Vec3 a{-h, h, -z}, b{h, h, -z}, c{h, -h, -z}, A{-h, h, z}, B{h, h, z}, C{h, -h, z};
+    static constexpr std::array<CrystalFacet, 8> mesh{
+        {{a, b, c}, {A, C, B}, {a, A, B}, {a, B, b}, {b, B, C}, {b, C, c}, {c, C, A}, {c, A, a}}};
+    return mesh;
+}
+
+BeamPath trace(const OpticsPose &pose) {
+    BeamPath path;
+    const Vec3 origin = deckRoom(room).center;
+    Vec3 p = source, d{0, 0, -1};
+    const float cs = std::cos(pose[2]), sn = std::sin(pose[2]);
+    bool inside = false, exited = false, turnedInside = false;
+    unsigned mirrors = 0;
+    while (path.count < maxBeamSegments) {
+        Hit hit;
+        if (!inside) {
+            // The shell absorbs stray light. The upper deck has a real aperture with four narrow reveals.
+            auto panel = [&](Vec3 centre, Vec3 n, Vec3 u, float w, float h, Surface surface = Surface::Stop) {
+                intersectPanel(p, d, hit, centre, n, u, w, h, surface);
+            };
+            constexpr float mid = (west + east) * .5f, wide = (east - west) * .5f, midY = (lower + ceiling) * .5f,
+                            tall = (ceiling - lower) * .5f;
+            for (float x : {west, east})
+                panel({x, midY, 0}, {1, 0, 0}, {0, 0, 1}, endZ, tall);
+            for (float z : {-endZ, endZ})
+                panel({mid, midY, z}, {0, 0, 1}, {1, 0, 0}, wide, tall);
+            for (float y : {lower, ceiling})
+                panel({mid, y, 0}, {0, 1, 0}, {1, 0, 0}, wide, endZ);
+            for (float y : {0.f, -slab}) {
+                if (std::abs(d.y) < 1e-6f)
+                    continue;
+                const Vec3 at = p + d * ((y - p.y) / d.y);
+                if (std::abs(at.x - mirrorB.x) > holeX || std::abs(at.z - mirrorB.z) > holeZ)
+                    panel({mid, y, 0}, {0, 1, 0}, {1, 0, 0}, wide, endZ);
+            }
+            for (float sign : {-1.f, 1.f}) {
+                panel({mirrorB.x + sign * holeX, -slab * .5f, mirrorB.z}, {1, 0, 0}, {0, 0, 1}, holeZ, slab * .5f);
+                panel({mirrorB.x, -slab * .5f, mirrorB.z + sign * holeZ}, {0, 0, 1}, {1, 0, 0}, holeX, slab * .5f);
+            }
+            for (int i = 0; i < 2; ++i) {
+                const Vec3 n = normal(pose, i), u = normalize(cross(n, {0, 1, 0}));
+                panel(i == 0 ? mirrorA : mirrorB, n, u, mirrorWidth, mirrorHeight,
+                      i == 0 ? Surface::Mirror1 : Surface::Mirror2);
+            }
+            panel(detector, {0, 0, 1}, {1, 0, 0}, .80f, .79f, Surface::Receiver);
+        }
+        Hit glass;
+        glass.t = hit.t;
+        const Vec3 localP = yaw(p - prism, cs, -sn), localD = yaw(d, cs, -sn);
+        for (const auto &f : facets())
+            intersectFacet(localP, localD, f, glass);
+        if (glass.surface == Surface::Glass) {
+            hit = glass;
+            hit.normal = yaw(hit.normal, cs, sn);
+            if (dot(d, hit.normal) > 0)
+                hit.normal = -hit.normal;
+        }
+        if (!std::isfinite(hit.t))
+            break;
+        const Vec3 end = p + d * hit.t;
+        path.segments[path.count++] = {origin + p, origin + end, inside};
+        p = end;
+        if (hit.surface == Surface::Glass) {
+            if (transmit(d, hit.normal, inside, exited))
+                continue;
+            turnedInside |= inside;
+        } else if (hit.surface == Surface::Mirror1 || hit.surface == Surface::Mirror2) {
+            mirrors |= hit.surface == Surface::Mirror1 ? 1u : 2u;
+        } else {
+            path.impactNormal = hit.normal;
+            path.received = hit.surface == Surface::Receiver && mirrors == 3 && turnedInside && exited &&
+                            length(end - detector) <= rxRadius;
+            break;
+        }
+        d = normalize(d - hit.normal * (2.f * dot(d, hit.normal)));
+    }
+    return path;
+}
+} // namespace lightWell

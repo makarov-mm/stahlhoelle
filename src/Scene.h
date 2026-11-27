@@ -48,7 +48,10 @@ enum class Motion {
     Mirror1,
     Crystal,
     Beam,
-    Impact
+    Impact,
+    ShaftMirror,
+    ShaftPrism,
+    ShaftSignal
 };
 
 struct Instance {
@@ -88,6 +91,9 @@ struct Scene {
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
     unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
+    OpticsPose shaftPose = lightWell::home;
+    bool emitterOpen{};
+    BeamPath shaftBeam{};
     bool pumpOnline{};
     float dockFill{}, pontoonRise{}, shutterRise{};
     std::size_t pontoonBox{}, shutterBox{};

@@ -18,6 +18,16 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         }}
         if(std::ranges::find(canFinish,0)!=canFinish.end())throw std::runtime_error(std::format("dead-end in {}",instrument(mainRooms+room).name));
     }
+    for(unsigned a=0;a<3;++a)for(unsigned b=0;b<3;++b)for(unsigned k=0;k<8;++k){
+        lightWell::Optics shaft;
+        shaft.stops={a,b,k};
+        for(int i=0;i<3;++i) shaft.pose[i]=shaft.target(i);
+        const auto ray=lightWell::trace(shaft.pose);
+        require(ray.count>0 && ray.count<maxBeamSegments && ray.impactNormal!=Vec3{},"unterminated interdeck ray");
+        for(int i=1;i<ray.count;++i)require(length(ray.segments[i-1].b-ray.segments[i].a)<.0001f,"broken shaft ray");
+        require(ray.received==(a==1 && b==2 && k==2),"ambiguous interdeck solution");
+    }
+    std::puts("All 72 shaft alignments traced; one receiver hit");
     std::puts("31 discrete puzzle graphs recover from every reachable error without reset");
     const auto testDir=opt.capture.parent_path()/std::format("checkpoint-{}-{}",GetCurrentProcessId(),GetTickCount64());
     Checkpoint checkpoint(testDir);require(checkpoint.writable(),"test save slot unavailable");
@@ -28,7 +38,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         Player loaded;Station restored;bool visitedEnd=!end;
         require(checkpoint.load(loaded,restored,scene,visitedEnd)==Checkpoint::Resume::loaded,"resume failed");
         require(visitedEnd==end&&length(loaded.position()-feet)<.0001f&&length(loaded.view(1).forward-aim)<.0001f&&restored.decks.meters==meters&&
-                restored.decks.visited==visits&&restored.wing.pumpOnline==game.wing.pumpOnline&&restored.wing.dockFill==game.wing.dockFill&&restored.wing.pontoonRise==game.wing.pontoonRise&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
+                restored.decks.visited==visits&&restored.shaft.stops==game.shaft.stops&&restored.shaft.pose==game.shaft.pose&&restored.shaft.powered==game.shaft.powered&&restored.wing.pumpOnline==game.wing.pumpOnline&&restored.wing.dockFill==game.wing.dockFill&&restored.wing.pontoonRise==game.wing.pontoonRise&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
         for(size_t i=0;i<savedPose.size();++i)require(length(savedPose[i].p-restored.wing.poses[i].p)<.0001f,"lost actor pose");
         player=loaded;game=std::move(restored);
     };
@@ -266,6 +276,6 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     {std::ofstream damaged(testDir/L"station.sav",std::ios::binary|std::ios::trunc);damaged<<"incomplete";}
     bool restoredEnd=false;require(checkpoint.load(player,game,scene,restoredEnd)==Checkpoint::Resume::backup,"backup not restored");
     std::puts("Checkpoint resumed on a lift, while carrying, after the ending and from a damaged primary");
-    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, interdeck pump circuit, reset and final. %u frames.\n",frameNumber);
+    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, interdeck pump and optical shaft, reset and final. %u frames.\n",frameNumber);
 }
 

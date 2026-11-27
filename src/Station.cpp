@@ -29,6 +29,11 @@ int roomAt(float x) {
 
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
     const int room = roomAt(feet);
+    if (room == lightWell::room) {
+        for (int axis = 0; axis < 3; ++axis)
+            if (length(feet - lightWell::world(lightWell::consoles[axis])) < 1.76f)
+                return lightWell::firstConsole + axis;
+    }
     if (room == transferPump::liftRoom && length(feet + Vec3{0, 1.17f, 0} - transferPump::socket()) < 1.68f)
         return pumpSocketConsole;
     if (room == transferPump::liftRoom) {
@@ -102,6 +107,14 @@ void Station::advanceOptics(float dt) {
 }
 
 void Station::use(int id) {
+    if (id >= lightWell::firstConsole && id < lightWell::firstConsole + 3) {
+        if (!gateOpen(edgeFor(lightWell::room)))
+            return;
+        const int axis = id - lightWell::firstConsole;
+        shaft.stops[axis] = (shaft.stops[axis] + 1) % lightWell::stopCounts[axis];
+        errorTime = 0;
+        return;
+    }
     if (id == freightLowerCall || id == freightUpperCall) {
         decks.ascending[sideRoom::saltSeparator] = id == freightUpperCall;
         return;
@@ -135,8 +148,12 @@ void Station::use(int id) {
             errorTime = 1.1f;
             return;
         }
-        if (gateOpen(edgeFor(room)))
-            errorTime = decks.use(room, device % devicesPerRoom) == DeviceResult::rejected ? 1.1f : 0.f;
+        if (gateOpen(edgeFor(room)) && !(room == lightWell::room && shaft.powered)) {
+            const auto result = decks.use(room, key);
+            if (room == lightWell::room && result == DeviceResult::solved)
+                shaft.powered = true;
+            errorTime = result == DeviceResult::rejected ? 1.1f : 0.f;
+        }
         return;
     }
     if (id < 0 || id >= int(terminals.size()))
@@ -242,6 +259,15 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     // The sweep speeds up with every latch that has been set.
     if (room == rooms::resonance && !localDone(rooms::resonance))
         phase = std::fmod(phase + dt * (.38f + .12f * latches.get(state)), 1.f);
+    shaft.advance(dt);
+    if (shaft.pose != scene.shaftPose || shaft.powered != scene.emitterOpen) {
+        scene.shaftPose = shaft.pose;
+        scene.emitterOpen = shaft.powered;
+        scene.shaftBeam = shaft.powered ? lightWell::trace(shaft.pose) : BeamPath{};
+        ++scene.geometryRevision;
+    }
+    if (shaft.powered && scene.shaftBeam.received && shaft.settled())
+        decks.solved |= 1u << sideRoom::airManifold;
     wing.updatePump(scene, p, dt);
     wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edgeFor(room)));
     if (room == mainRooms + sideRoom::trackScale && dt > 0) {
@@ -320,7 +346,9 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         const Vec3 delta = p - d.entrance;
         const bool approached = std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f;
         const bool occupied = decks.doors[i] > 0 && cargoInDoor(scene.extraDoors[i], d.entrance.y);
-        const float target = gateOpen(edgeFor(annexRoom)) && (approached || occupied) ? 3.9f : 0.f;
+        const bool remoteRelease =
+            room == lightWell::room && annexRoom == lightWell::room + 1 && scene.shaftBeam.received;
+        const float target = gateOpen(edgeFor(annexRoom)) && (approached || occupied || remoteRelease) ? 3.9f : 0.f;
         decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
         Box &door = scene.collision[scene.extraDoors[i]];
         door.lo.y = d.entrance.y + decks.doors[i];

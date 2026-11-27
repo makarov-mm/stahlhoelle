@@ -620,7 +620,6 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
     using enum Motion;
     std::vector<VkAccelerationStructureInstanceKHR> visible;
     visible.reserve(templates_.size());
-    const BeamPath &beam = state.beam;
     for (std::size_t i = 0; i < templates_.size(); ++i) {
         const Instance &part = level_.instances[i];
         const auto &visibleFromHere = visibleRooms_[state.room];
@@ -629,6 +628,7 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             continue;
         VkAccelerationStructureInstanceKHR e = templates_[i];
         const Vec3 p = part.pivot;
+        const BeamPath &beam = part.firstRoom == lightWell::room ? level_.shaftBeam : state.beam;
         switch (part.motion) {
         case BranchDoor:
             e.transform.matrix[1][3] = level_.extraLift[part.motionIndex];
@@ -762,6 +762,16 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
                 e.transform = {{{1, 0, 0, a ? 74.9f : 79.6f}, {0, level * .72f, 0, 1.75f}, {0, 0, 1, -12.0f}}};
             break;
         }
+        case ShaftMirror:
+            e.transform = alongAxis(p, lightWell::normal(level_.shaftPose, int(part.motionIndex)));
+            break;
+        case ShaftPrism:
+            e.transform = alongAxis(p, {std::cos(level_.shaftPose[2]), 0, std::sin(level_.shaftPose[2])});
+            break;
+        case ShaftSignal:
+            if (!(part.motionIndex ? level_.shaftBeam.received : level_.emitterOpen))
+                e.mask = 0;
+            break;
         case Mirror0:
         case Mirror1: {
             const int mirror = part.motion == Mirror0 ? 0 : 1;
@@ -1075,6 +1085,9 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
                         static_cast<std::uint32_t>(level_.pressedPlate + 1),
                         static_cast<std::uint32_t>(mixer.a | (mixer.b << 1) | (mixer.c << 2)),
                         static_cast<uint32_t>(level_.solved >> mainRooms)};
+    const auto &shaft = level_.shaftBeam;
+    if (shaft.count && shaft.impactNormal != Vec3{})
+        packet.shaftSpot = toVec4(shaft.segments[shaft.count - 1].b + shaft.impactNormal * .14f, 1.f);
     const Reading &scale = level_.meters[sideRoom::trackScale];
     const auto accepted = [&](int i) { return ((level_.calibrated >> i) | (level_.solved >> (mainRooms + i))) & 1u; };
     packet.cargo = {unsigned(accepted(sideRoom::zenithReader)), unsigned(accepted(sideRoom::gasChromatograph)),
@@ -1127,9 +1140,23 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             else if (m == Reading{1, 0, 1})
                 hint = "RELAYS ALIGNED / CROSS THE PONTOON AND ENGAGE BYPASS.";
         }
+        const auto rays = std::span{level_.shaftBeam.segments}.first(level_.shaftBeam.count);
+        const bool prismLit = state.room == lightWell::room && std::ranges::any_of(rays, &BeamSegment::inGlass);
+        if (state.room == lightWell::room && done(state.room))
+            hint = "INTERLOCK LATCHED / SIPHON HATCH RELEASED ON B1.";
+        if (state.room == lightWell::room && level_.emitterOpen && !done(state.room)) {
+            hint = prismLit ? "LIGHT BELOW / TURN THE PRISM TOWARD RX."
+                            : "SHUTTER OPEN / STEER BOTH UPPER MIRRORS INTO THE WELL.";
+        }
         line(1, hint);
         const int beat = pulsePhase(level_.clock);
-        if (state.room == mainRooms + sideRoom::lensMemory && !done(state.room)) {
+        if (state.room == lightWell::room && level_.emitterOpen) {
+            const float lowerFace = deckRoom(lightWell::room).base - lightWell::slab;
+            const bool down =
+                std::ranges::any_of(rays, [&](const BeamSegment &leg) { return leg.b.y < lowerFace - .01f; });
+            line(2, std::format("SHAFT {}   PRISM {}   RX {}", down ? "LIT" : "DARK", prismLit ? "LIT" : "DARK",
+                                level_.shaftBeam.received ? "ONLINE" : "DARK"));
+        } else if (state.room == mainRooms + sideRoom::lensMemory && !done(state.room)) {
             constexpr std::string_view signals[]{"THREE", "ONE", "TWO", "---"};
             line(2, std::format("MEMORY   {}    RECORDED {}", signals[beat], m.a));
         } else
@@ -1141,7 +1168,11 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             line(2, records[state.room - mainRooms - sideRoom::loomTension]);
         }
         // FrameState::nearby is the device id + 1.
-        if (state.nearby == freightLowerCall + 1 || state.nearby == freightUpperCall + 1)
+        if (state.nearby > lightWell::firstConsole && state.nearby <= lightWell::firstConsole + 3) {
+            constexpr std::string_view names[]{"E   TURN AZIMUTH MIRROR", "E   TILT SHAFT MIRROR",
+                                               "E   ROTATE RETURN PRISM"};
+            line(3, names[state.nearby - lightWell::firstConsole - 1]);
+        } else if (state.nearby == freightLowerCall + 1 || state.nearby == freightUpperCall + 1)
             line(3, "E   CALL FREIGHT LIFT TO THIS DECK");
         else if (state.nearby == pumpSocketConsole + 1)
             line(3, level_.pumpOnline ? "TRANSFER PUMP ONLINE" : "E   FIT IMPELLER");
