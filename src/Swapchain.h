@@ -8,8 +8,8 @@
 class VulkanContext;
 
 class Swapchain {
-public:
-    explicit Swapchain(const VulkanContext& context);
+  public:
+    explicit Swapchain(const VulkanContext &context);
 
     // (Re)creates the swapchain for a window of the given client size. The
     // device must be idle. Returns false while the window has no area.
@@ -23,8 +23,8 @@ public:
     // when the next frame starts.
     [[nodiscard]] VkSemaphore renderFinished(std::uint32_t index) const { return renderFinished_[index]; }
 
-private:
-    const VulkanContext& context_;
+  private:
+    const VulkanContext &context_;
     VkSurfaceFormatKHR format_{};
     VkExtent2D extent_{};
     UniqueSwapchain swapchain_;

@@ -1,19 +1,28 @@
 #pragma once
+// First-person walker: an upright cylinder that slides along the scene's collision boxes.
+
 #include "Camera.h"
 #include "Scene.h"
 
+// Input of one physics step; strafe and advance are in [-1, 1].
 struct Movement {
     float strafe{}, advance{};
     bool run{}, jump{};
 };
+
 class Player {
   public:
+    static constexpr float kWalkSpeed = 4.45f, kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
+
+    // Carries the player along with a moving support.
     void ride(Vec3 delta) {
         feet_ = feet_ + delta;
         previousEyeBase_ = previousEyeBase_ + delta;
     }
+    // Turns the head by a mouse movement in counts.
     void look(float dx, float dy);
     void move(const Scene &, Movement, float dt);
+    // `alpha` blends from the previous physics step (0) to the current one (1).
     [[nodiscard]] CameraView view(float aspect, float alpha = 1.f) const;
     [[nodiscard]] bool wading() const;
     [[nodiscard]] Vec3 position() const { return feet_; }
@@ -23,5 +32,5 @@ class Player {
     float yaw_ = .18f, pitch_ = -.038f, vertical_ = 0;
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
-    float stairOffset_{};
+    float stairOffset_{}; // eases the camera over steps
 };

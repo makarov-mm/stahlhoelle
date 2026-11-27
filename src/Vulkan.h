@@ -22,12 +22,14 @@ void check(VkResult result, std::source_location location = std::source_location
 
 [[nodiscard]] std::string_view toString(VkResult result);
 
-template <std::unsigned_integral T>
-constexpr T alignUp(T value, T alignment) {
+// Rounds `value` up to a multiple of `alignment`.
+template <std::unsigned_integral T> [[nodiscard]] constexpr T alignUp(T value, T alignment) {
     return (value + alignment - 1) / alignment * alignment;
 }
 
-constexpr bool operator==(VkExtent2D a, VkExtent2D b) { return a.width == b.width && a.height == b.height; }
+[[nodiscard]] constexpr bool operator==(VkExtent2D a, VkExtent2D b) {
+    return a.width == b.width && a.height == b.height;
+}
 
 // Entry points of VK_KHR_acceleration_structure and VK_KHR_ray_tracing_pipeline.
 // The loader library does not export them; VulkanContext loads them once.
@@ -46,15 +48,14 @@ inline RayTracingFunctions vkrt;
 // ---- Ownership ---------------------------------------------------------------
 
 // Owns a handle created from `parent`; `Destroy(parent, handle, nullptr)` releases it.
-template <typename Parent, typename Handle, auto Destroy>
-class Unique {
-public:
+template <typename Parent, typename Handle, auto Destroy> class Unique {
+  public:
     Unique() = default;
     Unique(Parent parent, Handle handle) noexcept : parent_{parent}, handle_{handle} {}
-    Unique(Unique&& other) noexcept
-        : parent_{std::exchange(other.parent_, VK_NULL_HANDLE)},
-          handle_{std::exchange(other.handle_, VK_NULL_HANDLE)} {}
-    Unique& operator=(Unique&& other) noexcept {
+    Unique(Unique &&other) noexcept
+        : parent_{std::exchange(other.parent_, VK_NULL_HANDLE)}, handle_{std::exchange(other.handle_, VK_NULL_HANDLE)} {
+    }
+    Unique &operator=(Unique &&other) noexcept {
         if (this != &other) {
             reset();
             parent_ = std::exchange(other.parent_, VK_NULL_HANDLE);
@@ -62,27 +63,28 @@ public:
         }
         return *this;
     }
-    Unique(const Unique&) = delete;
-    Unique& operator=(const Unique&) = delete;
+    Unique(const Unique &) = delete;
+    Unique &operator=(const Unique &) = delete;
     ~Unique() { reset(); }
 
     void reset() noexcept {
-        if (handle_ != VK_NULL_HANDLE) Destroy(parent_, handle_, nullptr);
+        if (handle_ != VK_NULL_HANDLE)
+            Destroy(parent_, handle_, nullptr);
         handle_ = VK_NULL_HANDLE;
     }
 
     [[nodiscard]] Handle get() const noexcept { return handle_; }
-    [[nodiscard]] const Handle* address() const noexcept { return &handle_; }
-    operator Handle() const noexcept { return handle_; }  // pass straight to Vulkan calls
+    [[nodiscard]] const Handle *address() const noexcept { return &handle_; }
+    operator Handle() const noexcept { return handle_; } // pass straight to Vulkan calls
 
-private:
+  private:
     Parent parent_ = VK_NULL_HANDLE;
     Handle handle_ = VK_NULL_HANDLE;
 };
 
-void destroyDebugMessenger(VkInstance, VkDebugUtilsMessengerEXT, const VkAllocationCallbacks*);
+void destroyDebugMessenger(VkInstance, VkDebugUtilsMessengerEXT, const VkAllocationCallbacks *);
 inline void destroyAccelerationStructure(VkDevice device, VkAccelerationStructureKHR handle,
-                                         const VkAllocationCallbacks* allocator) {
+                                         const VkAllocationCallbacks *allocator) {
     vkrt.destroyAccelerationStructure(device, handle, allocator);
 }
 
@@ -118,11 +120,11 @@ struct Buffer {
     UniqueBuffer buffer;
     VkDeviceAddress address = 0;
     VkDeviceSize size = 0;
-    void* mapped = nullptr;  // persistently mapped if host-visible
+    void *mapped = nullptr; // persistently mapped if host-visible
 
     Buffer() = default;
-    Buffer(Buffer&&) noexcept = default;
-    Buffer& operator=(Buffer&& other) noexcept {
+    Buffer(Buffer &&) noexcept = default;
+    Buffer &operator=(Buffer &&other) noexcept {
         buffer = std::move(other.buffer);
         memory = std::move(other.memory);
         address = std::exchange(other.address, 0);
@@ -139,8 +141,8 @@ struct Image {
     UniqueImageView view;
 
     Image() = default;
-    Image(Image&&) noexcept = default;
-    Image& operator=(Image&& other) noexcept {
+    Image(Image &&) noexcept = default;
+    Image &operator=(Image &&other) noexcept {
         view = std::move(other.view);
         image = std::move(other.image);
         memory = std::move(other.memory);

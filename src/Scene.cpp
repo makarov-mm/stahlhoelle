@@ -1,13 +1,22 @@
+// Builds the whole station procedurally: boxes, tubes and engraved lettering, batched by surface finish.
 #include "Scene.h"
+
 #include "../shaders/lettering.h"
+
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <string_view>
+#include <utility>
 
 namespace {
+
 using namespace gpu;
+
 constexpr float tau = 2 * std::numbers::pi_v<float>;
+
+// Surface finishes, in the order of the `finishes` table. Runs such as GateLamp0..6 are indexed with nth().
 enum Finish {
     Wall,
     Iron,
@@ -65,67 +74,71 @@ enum Finish {
     BasinTile,
     Count
 };
+constexpr Finish nth(Finish first, int offset) { return static_cast<Finish>(first + offset); }
+
 struct FinishData {
     Vec3 color;
     float gloss;
     unsigned material, mask;
 };
-constexpr FinishData finishes[] = {{{.245f, .229f, .19f}, .025f, kConcrete, 1},
-                                   {{.19f, .23f, .22f}, .16f, kSteel, 1},
-                                   {{.09f, .125f, .13f}, .26f, kSteel, 1},
-                                   {{.29f, .32f, .30f}, .15f, kDeck, 1},
-                                   {{.49f, .19f, .065f}, .22f, kOxide, 1},
-                                   {{.8f, .48f, .075f}, .12f, kHazard, 1},
-                                   {{.08f, .36f, .39f}, .9f, kWater, 2},
-                                   {{3.8f, 3.55f, 2.8f}, 0, kEmitter, 4},
-                                   {{.09f, 3.4f, 3.1f}, 0, kEmitter, 4},
-                                   {{5.0f, 1.25f, .17f}, 0, kEmitter, 4},
-                                   {{4.1f, .13f, .035f}, 0, kEmitter, 4},
-                                   {{.86f, .82f, .64f}, .04f, kPaint, 1},
-                                   {{1, .38f, .08f}, 0, kRelayA, 4},
-                                   {{1, .38f, .08f}, 0, kRelayB, 4},
-                                   {{1, .21f, .03f}, 0, kCore, 4},
-                                   {{.12f, .22f, .18f}, .11f, kCeramic, 1},
-                                   {{.045f, .058f, .06f}, .08f, kSteel, 1},
-                                   {{.13f, .145f, .14f}, .27f, kSteel, 1},
-                                   {{.43f, .15f, .04f}, .32f, kOxide, 1},
-                                   {{.52f, .88f, .93f}, 0, kGlass, 8},
-                                   {{.84f, .56f, .93f}, 0, kGlass, 8},
-                                   {{.92f, .95f, .98f}, 1, kMirror, 1},
-                                   {{1.55f, .33f, 3.7f}, 0, kEmitter, 4},
-                                   {{.25f, 3.4f, 2.25f}, 0, kEmitter, 4},
-                                   {{.66f, .62f, .5f}, .13f, kSteel, 1},
-                                   {{1, 1, 1}, 0, kGateLamp, 4},
-                                   {{1, 1, 1}, 0, kGateLamp + 1, 4},
-                                   {{1, 1, 1}, 0, kGateLamp + 2, 4},
-                                   {{1, 1, 1}, 0, kGateLamp + 3, 4},
-                                   {{1, 1, 1}, 0, kOuterGate, 4},
-                                   {{1, 1, 1}, 0, kOuterGate + 1, 4},
-                                   {{1, 1, 1}, 0, kOuterGate + 2, 4},
-                                   {{1, 1, 1}, 0, kCoilLamp, 4},
-                                   {{1, 1, 1}, 0, kCoilLamp + 1, 4},
-                                   {{1, 1, 1}, 0, kCoilLamp + 2, 4},
-                                   {{1, 1, 1}, 0, kReceiver, 4},
-                                   {{1, 1, 1}, 0, kSkyWindow, 4},
-                                   {{1, 1, 1}, 0, kPressureLamp, 4},
-                                   {{1, 1, 1}, 0, kPressureLamp + 1, 4},
-                                   {{1, 1, 1}, 0, kPressureLamp + 2, 4},
-                                   {{1, 1, 1}, 0, kPressureLamp + 3, 4},
-                                   {{1, 1, 1}, 0, kRadioLamp, 4},
-                                   {{1, 1, 1}, 0, kRadioLamp + 1, 4},
-                                   {{1, 1, 1}, 0, kRadioLamp + 2, 4},
-                                   {{1, 1, 1}, 0, kRadioLamp + 3, 4},
-                                   {{.145f, .20f, .214f}, .015f, kPaint, 1},
-                                   {{1, 1, 1}, 0, kCoolant, 4},
-                                   {{1, 1, 1}, 0, kResonator, 4},
-                                   {{1, 1, 1}, 0, kDockPlate, 4},
-                                   {{1, 1, 1}, 0, kDawn, 4},
-                                   {{1, 1, 1}, 0, kWingGate, 4},
-                                   {{1, 1, 1}, 0, kWingTrim, 4},
-                                   {{1, 1, 1}, 0, kWingSensor, 4},
-                                   {{.18f, .42f, .37f}, .10f, kBasinTile, 1}};
+constexpr FinishData finishes[]{{{.245f, .229f, .19f}, .025f, kConcrete, 1},
+                                {{.19f, .23f, .22f}, .16f, kSteel, 1},
+                                {{.09f, .125f, .13f}, .26f, kSteel, 1},
+                                {{.29f, .32f, .30f}, .15f, kDeck, 1},
+                                {{.49f, .19f, .065f}, .22f, kOxide, 1},
+                                {{.8f, .48f, .075f}, .12f, kHazard, 1},
+                                {{.08f, .36f, .39f}, .9f, kWater, 2},
+                                {{3.8f, 3.55f, 2.8f}, 0, kEmitter, 4},
+                                {{.09f, 3.4f, 3.1f}, 0, kEmitter, 4},
+                                {{5.0f, 1.25f, .17f}, 0, kEmitter, 4},
+                                {{4.1f, .13f, .035f}, 0, kEmitter, 4},
+                                {{.86f, .82f, .64f}, .04f, kPaint, 1},
+                                {{1, .38f, .08f}, 0, kRelayA, 4},
+                                {{1, .38f, .08f}, 0, kRelayB, 4},
+                                {{1, .21f, .03f}, 0, kCore, 4},
+                                {{.12f, .22f, .18f}, .11f, kCeramic, 1},
+                                {{.045f, .058f, .06f}, .08f, kSteel, 1},
+                                {{.13f, .145f, .14f}, .27f, kSteel, 1},
+                                {{.43f, .15f, .04f}, .32f, kOxide, 1},
+                                {{.52f, .88f, .93f}, 0, kGlass, 8},
+                                {{.84f, .56f, .93f}, 0, kGlass, 8},
+                                {{.92f, .95f, .98f}, 1, kMirror, 1},
+                                {{1.55f, .33f, 3.7f}, 0, kEmitter, 4},
+                                {{.25f, 3.4f, 2.25f}, 0, kEmitter, 4},
+                                {{.66f, .62f, .5f}, .13f, kSteel, 1},
+                                {{1, 1, 1}, 0, kGateLamp, 4},
+                                {{1, 1, 1}, 0, kGateLamp + 1, 4},
+                                {{1, 1, 1}, 0, kGateLamp + 2, 4},
+                                {{1, 1, 1}, 0, kGateLamp + 3, 4},
+                                {{1, 1, 1}, 0, kOuterGate, 4},
+                                {{1, 1, 1}, 0, kOuterGate + 1, 4},
+                                {{1, 1, 1}, 0, kOuterGate + 2, 4},
+                                {{1, 1, 1}, 0, kCoilLamp, 4},
+                                {{1, 1, 1}, 0, kCoilLamp + 1, 4},
+                                {{1, 1, 1}, 0, kCoilLamp + 2, 4},
+                                {{1, 1, 1}, 0, kReceiver, 4},
+                                {{1, 1, 1}, 0, kSkyWindow, 4},
+                                {{1, 1, 1}, 0, kPressureLamp, 4},
+                                {{1, 1, 1}, 0, kPressureLamp + 1, 4},
+                                {{1, 1, 1}, 0, kPressureLamp + 2, 4},
+                                {{1, 1, 1}, 0, kPressureLamp + 3, 4},
+                                {{1, 1, 1}, 0, kRadioLamp, 4},
+                                {{1, 1, 1}, 0, kRadioLamp + 1, 4},
+                                {{1, 1, 1}, 0, kRadioLamp + 2, 4},
+                                {{1, 1, 1}, 0, kRadioLamp + 3, 4},
+                                {{.145f, .20f, .214f}, .015f, kPaint, 1},
+                                {{1, 1, 1}, 0, kCoolant, 4},
+                                {{1, 1, 1}, 0, kResonator, 4},
+                                {{1, 1, 1}, 0, kDockPlate, 4},
+                                {{1, 1, 1}, 0, kDawn, 4},
+                                {{1, 1, 1}, 0, kWingGate, 4},
+                                {{1, 1, 1}, 0, kWingTrim, 4},
+                                {{1, 1, 1}, 0, kWingSensor, 4},
+                                {{.18f, .42f, .37f}, .10f, kBasinTile, 1}};
 static_assert(std::size(finishes) == Count);
 
+// Collects geometry into one mesh per finish. group() closes the current set of meshes and starts
+// the next, so that everything added between two calls shares a room range and a motion.
 class Builder {
   public:
     Scene scene;
@@ -134,6 +147,8 @@ class Builder {
     Motion motion = Motion::Fixed;
     unsigned index = 0;
     Vec3 pivot{};
+
+    // `other` is the far room of geometry that two rooms share; `slot` and `centre` feed the motion.
     void group(int next, Motion movement = Motion::Fixed, int other = -1, unsigned slot = 0, Vec3 centre = {}) {
         flush();
         room = next;
@@ -142,23 +157,25 @@ class Builder {
         index = slot;
         pivot = centre;
     }
-    void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c) {
-        auto &mesh = batches[f];
-        unsigned start = static_cast<unsigned>(mesh.vertices.size());
-        Vec3 n = normalize(cross(b - a, c - a));
+    // Flat-shaded triangle with the given normal.
+    void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 n) {
+        Mesh &mesh = batches[f];
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
         mesh.vertices.insert(mesh.vertices.end(), {{a, n}, {b, n}, {c, n}});
         mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2});
     }
+    void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c) { triangle(f, a, b, c, normalize(cross(b - a, c - a))); }
     void quad(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
-        auto &m = batches[f];
-        auto idx = static_cast<unsigned>(m.vertices.size());
-        Vec3 n = normalize(cross(b - a, c - a));
+        Mesh &mesh = batches[f];
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+        const Vec3 n = normalize(cross(b - a, c - a));
         for (Vec3 v : {a, b, c, d})
-            m.vertices.push_back({v, n});
-        m.indices.insert(m.indices.end(), {idx, idx + 1, idx + 2, idx, idx + 2, idx + 3});
+            mesh.vertices.push_back({v, n});
+        mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
     }
+    // Axis-aligned box; `solid` also makes it an obstacle.
     void box(Finish f, Vec3 center, Vec3 size, bool solid = false) {
-        Vec3 l = center - size * .5f, h = center + size * .5f;
+        const Vec3 l = center - size * .5f, h = center + size * .5f;
         if (solid)
             scene.collision.push_back({l, h});
         quad(f, {l.x, h.y, l.z}, {l.x, h.y, h.z}, {h.x, h.y, h.z}, {h.x, h.y, l.z});
@@ -170,33 +187,32 @@ class Builder {
     }
     // Closed cylinder along any pair of end points; also used for truss members.
     void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 12) {
-        Vec3 axis = normalize(b - a);
-        Vec3 u = normalize(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * radius;
-        Vec3 v = cross(axis, u);
-        auto rim = [&](int i) {
-            float t = tau * i / sides;
+        const Vec3 axis = normalize(b - a);
+        const Vec3 u = normalize(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * radius;
+        const Vec3 v = cross(axis, u);
+        const auto rim = [&](int i) {
+            const float t = tau * i / sides;
             return u * std::cos(t) + v * std::sin(t);
         };
         for (int i = 0; i < sides; ++i) {
-            Vec3 p = rim(i), q = rim(i + 1);
+            const Vec3 p = rim(i), q = rim(i + 1);
             quad(f, a + p, a + q, b + q, b + p);
             // Cap triangles use a single vertex at the centre.
-            auto cap = [&](Vec3 center, Vec3 d1, Vec3 d2, Vec3 n) {
-                auto &m = batches[f];
-                auto k = static_cast<unsigned>(m.vertices.size());
-                m.vertices.insert(m.vertices.end(), {{center, n}, {center + d1, n}, {center + d2, n}});
-                m.indices.insert(m.indices.end(), {k, k + 1, k + 2});
-            };
-            cap(a, q, p, -axis);
-            cap(b, p, q, axis);
+            triangle(f, a, a + q, a + p, -axis);
+            triangle(f, b, b + p, b + q, axis);
         }
     }
+    // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
     void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0}) {
-        Vec3 down{0, -pixel, 0}, step = right * pixel;
+        const Vec3 down{0, -pixel, 0}, step = right * pixel;
         for (char c : text) {
-            auto bits = lettering::glyphs[c - 32];
+            // The font starts at the space character; anything outside it is left blank.
+            const auto glyph = static_cast<std::size_t>(static_cast<unsigned char>(c)) - ' ';
+            const lettering::Pair bits =
+                glyph < std::size(lettering::glyphs) ? lettering::glyphs[glyph] : lettering::Pair{};
             for (int y = 0; y < 7; ++y) {
-                unsigned row = ((y < 4 ? bits.x : bits.y) >> (5 * (y % 4))) & 31u;
+                const unsigned row = ((y < 4 ? bits.x : bits.y) >> (5 * (y % 4))) & 31u;
+                // Each run of lit dots becomes one quad.
                 for (int x = 0; x < 5;) {
                     if (!(row & (16u >> x))) {
                         ++x;
@@ -205,7 +221,7 @@ class Builder {
                     int end = x + 1;
                     while (end < 5 && (row & (16u >> end)))
                         ++end;
-                    Vec3 a = topLeft + step * float(x) + down * float(y), b = a + step * float(end - x);
+                    const Vec3 a = topLeft + step * float(x) + down * float(y), b = a + step * float(end - x);
                     quad(f, a, a + down, b + down, b);
                     x = end;
                 }
@@ -213,26 +229,27 @@ class Builder {
             topLeft = topLeft + step * 6.f;
         }
     }
+    // Spherical lamp of the current room; `rgb` is its linear intensity.
     void light(Vec3 p, Vec3 rgb, float radius) {
         ++scene.lightCounts[room];
         scene.lamps.push_back({{p.x, p.y, p.z, radius}, {rgb.x, rgb.y, rgb.z, 0}});
     }
+    // Turns every non-empty batch into a mesh with one instance.
     void flush() {
         for (int i = 0; i < Count; ++i) {
             if (batches[i].indices.empty())
                 continue;
-            auto [color, gloss, material, mask] = finishes[i];
-            scene.instances.push_back({static_cast<unsigned>(scene.meshes.size()), color, gloss, material, mask,
+            const auto [color, gloss, material, mask] = finishes[i];
+            scene.instances.push_back({static_cast<std::uint32_t>(scene.meshes.size()), color, gloss, material, mask,
                                        i == RotorSteel || i == RotorCopper ? Motion::Rotor : motion, room, lastRoom,
                                        index, pivot});
-            scene.meshes.push_back(std::move(batches[i]));
+            scene.meshes.push_back(std::exchange(batches[i], {}));
         }
-        batches = {};
     }
-    Scene finish() {
+    [[nodiscard]] Scene finish() {
         flush();
         scene.firstActorBox = scene.collision.size();
-        for (const auto &s : actorSpecs()) {
+        for (const ActorSpec &s : actorSpecs()) {
             scene.actorPoses.push_back({s.origin});
             scene.collision.push_back({s.origin - s.half, s.origin + s.half});
         }
@@ -401,7 +418,8 @@ void mechanicalDetails(Builder &b) {
             Vec3 last{};
             for (int i = 0; i <= 16; i++) {
                 float u = float(i) / 16.f;
-                Vec3 q{side * (7.8f - 4.2f * u) + j * .11f, 10.65f - 2.13f * std::sin(u * 3.14159f), 6.1f - 12.3f * u};
+                Vec3 q{side * (7.8f - 4.2f * u) + j * .11f, 10.65f - 2.13f * std::sin(u * std::numbers::pi_v<float>),
+                       6.1f - 12.3f * u};
                 if (i)
                     b.tube(Black, last, q, .038f, 6);
                 last = q;
@@ -435,35 +453,38 @@ void annex(Builder &b) {
     b.sign(Mark, "PRESSURE TRIM", {12.3f, 4.75f, -15.72f}, .08f);
     b.sign(Mark, "TRIM TO 4", {12.05f, 4.08f, -15.71f}, .082f);
     for (int i = 0; i < 4; ++i)
-        b.box(Finish(Gauge1 + i), {13.f + i * .47f, 3.04f, -15.63f}, {.34f, .17f, .07f});
+        b.box(nth(Gauge1, i), {13.f + i * .47f, 3.04f, -15.63f}, {.34f, .17f, .07f});
 }
 void consoles(Builder &b, int room) {
-    for (unsigned i = 0; i < terminals.size(); i++) {
+    for (int i = 0; i < int(terminals.size()); i++) {
         if (terminals[i].room != room)
             continue;
-        Vec3 a = terminals[i].position;
+        const Vec3 a = terminals[i].position;
         b.box(Gunmetal, a + Vec3{0, .69f, 0}, {1.27f, 1.38f, .78f}, true);
         b.box(Stripe, a + Vec3{0, .22f, .405f}, {1.21f, .19f, .035f});
         b.box(Black, a + Vec3{0, 1.38f, 0}, {1.52f, .65f, .85f}, true);
-        b.box(i == 0                                    ? SwitchA
-              : i == 1                                  ? SwitchB
-              : i == 2                                  ? Motor
-              : i == 5 || i == 6 || i == crystalControl ? Violet
-              : i >= 7 && i <= 9                        ? Finish(CoilL + i - 7)
-                                                        : Jade,
-              a + Vec3{-.20f, 1.39f, .435f}, {.78f, .28f, .032f});
+        // The display strip shows live state where the shader knows the console.
+        const Finish display = i == terminal::relayA                                                        ? SwitchA
+                               : i == terminal::relayB                                                      ? SwitchB
+                               : i == terminal::pump                                                        ? Motor
+                               : i == terminal::mirror1 || i == terminal::mirror2 || i == terminal::crystal ? Violet
+                               : i >= terminal::coilLeft && i <= terminal::coilRight
+                                   ? nth(CoilL, i - terminal::coilLeft)
+                                   : Jade;
+        b.box(display, a + Vec3{-.20f, 1.39f, .435f}, {.78f, .28f, .032f});
         for (int j = 0; j < 3; j++)
             b.box(Ivory, a + Vec3{.38f, 1.27f + j * .12f, .435f}, {.20f, .042f, .04f});
-        std::string_view name = terminals[i].name;
-        float pixel = name.size() > 2 ? .041f : .069f;
+        const std::string_view name = terminals[i].name;
+        const float pixel = name.size() > 2 ? .041f : .069f;
         b.sign(Mark, name, a + Vec3{-float(name.size()) * 3.f * pixel, .99f, .398f}, pixel);
     }
 }
 // Shells share the bulkhead between adjoining cells, so the end of a visible room is always closed.
-constexpr const char *wingNames[]{"LOAD CELL",  "SHOT SILO",    "ARC COURT",   "WIND TUNNEL", "WEIGH HOUSE",
-                                  "TIDAL WELL", "BELL FOUNDRY", "SPRING SPAN", "IMPACT LINE", "POLAR CRANE"};
+constexpr std::string_view wingNames[wingRooms]{"LOAD CELL",   "SHOT SILO",  "ARC COURT",    "WIND TUNNEL",
+                                                "WEIGH HOUSE", "TIDAL WELL", "BELL FOUNDRY", "SPRING SPAN",
+                                                "IMPACT LINE", "POLAR CRANE"};
 void bulkhead(Builder &b, int id, float zMin, float zMax, float roof) {
-    const auto gate = gates[id];
+    const Gate &gate = gates[id];
     const float x = gate.x, z = gate.z, top = floorY + gateHeight;
     b.group(id, Motion::Fixed, id + 1);
     b.box(Walkway, {x, floorY - .09f, z}, {1.15f, .18f, gateHalfWidth * 2}, true);
@@ -481,10 +502,10 @@ void bulkhead(Builder &b, int id, float zMin, float zMax, float roof) {
         }
         b.box(Iron, {face, 4.88f, z}, {.42f, .35f, 4.42f});
         b.box(Black, {face, 3.05f, z - 2.45f}, {.20f, 1.16f, .42f});
-        b.box(id < 7 ? Finish(GateLamp0 + id) : WingLamp, {face + side * .13f, 3.05f, z - 2.45f}, {.075f, .78f, .22f});
+        b.box(id < 7 ? nth(GateLamp0, id) : WingLamp, {face + side * .13f, 3.05f, z - 2.45f}, {.075f, .78f, .22f});
         Vec3 right{0, 0, -side};
-        constexpr const char *labels[]{"01 / TRIM", "02 / OPTICS", "03 / GRID", "04 / COMMS",
-                                       "05 / CRYO", "06 / PHASE",  "07 / DOCK"};
+        constexpr std::string_view labels[]{"01 / TRIM", "02 / OPTICS", "03 / GRID", "04 / COMMS",
+                                            "05 / CRYO", "06 / PHASE",  "07 / DOCK"};
         b.sign(Mark, id < 7 ? labels[id] : wingNames[id - 7], {face + side * .22f, 5.52f, z + side * 1.42f}, .045f,
                right);
     }
@@ -559,7 +580,7 @@ void optics(Builder &b) {
     band(b, Copper, jewel + Vec3{0, 4.88f, 0}, .89f, .17f);
     b.scene.collision.push_back({jewel + Vec3{-1.35f, 1.2f, -1.35f}, jewel + Vec3{1.35f, 4.65f, 1.35f}});
     b.group(2, Motion::Crystal);
-    for (const auto &f : crystalFacets())
+    for (const CrystalFacet &f : crystalFacets())
         b.triangle(GlassB, f.a, f.b, f.c);
     b.tube(Violet, {.86f, 1.71f, 0}, {1.27f, 1.71f, 0}, .060f, 8);
     b.group(2);
@@ -601,6 +622,7 @@ void optics(Builder &b) {
     }
     b.group(2, Motion::Impact);
     b.tube(Beam, {0, 0, 0}, {.009f, 0, 0}, .082f, 16);
+    // One unit tube serves every leg of the beam; the renderer stretches an instance along each segment.
     b.group(2, Motion::Beam);
     b.tube(Beam, {0, 0, 0}, {1, 0, 0}, .029f, 10);
     b.group(2);
@@ -623,7 +645,7 @@ void induction(Builder &b) {
             float y = .83f + .37f * k;
             band(b, Copper, p + Vec3{0, y, 0}, 1.09f, .29f, 32);
             if (k % 3 == 1)
-                b.tube(Finish(CoilL + j), p + Vec3{0, y + .12f, 0}, p + Vec3{0, y + .26f, 0}, .83f, 28);
+                b.tube(nth(CoilL, j), p + Vec3{0, y + .12f, 0}, p + Vec3{0, y + .26f, 0}, .83f, 28);
         }
         b.scene.collision.push_back({p - Vec3{1.24f, 0, 1.24f}, p + Vec3{1.24f, 5.8f, 1.24f}});
         b.tube(Iron, p + Vec3{0, 5.7f, 0}, p + Vec3{0, 8.2f, 0}, .29f);
@@ -650,8 +672,8 @@ void observatory(Builder &b) {
     }
     b.box(Iron, {61, 2.17f, -11.84f}, {6.9f, 1.94f, 1.03f}, true);
     for (int i = 0; i < 4; i++) {
-        b.box(Finish(Radio1 + i), {58.75f + 1.45f * i, 2.56f, -11.30f}, {1.17f, .38f, .045f});
-        b.sign(Mark, i == 0 ? "1" : i == 1 ? "2" : i == 2 ? "3" : "4", {58.64f + 1.45f * i, 2.26f, -11.29f}, .051f);
+        b.box(nth(Radio1, i), {58.75f + 1.45f * i, 2.56f, -11.30f}, {1.17f, .38f, .045f});
+        b.sign(Mark, std::string_view{"1234"}.substr(i, 1), {58.64f + 1.45f * i, 2.26f, -11.29f}, .051f);
     }
     b.sign(Mark, "BEACON 03", {58.2f, 3.75f, -11.90f}, .073f);
     b.box(Gunmetal, {60.4f, 3.44f, -12.06f}, {5.54f, .91f, .25f});
@@ -679,7 +701,7 @@ void cryogenics(Builder &b) {
         for (int j = 0; j <= int(cap); ++j) {
             float y = 1.75f + j * .72f;
             b.box(!i && j == 4 ? Amber : Pearl, {x - 1.54f, y, -11.7f}, {.35f, .065f, .14f});
-            b.sign(Mark, std::string_view("012345" + j, 1), {x - 1.94f, y + .13f, -11.59f}, .040f);
+            b.sign(Mark, std::string_view{"012345"}.substr(j, 1), {x - 1.94f, y + .13f, -11.59f}, .040f);
         }
         band(b, Jade, p + Vec3{0, 1.67f, 0}, 1.54f, .08f);
         b.group(5, i ? Motion::TankB : Motion::TankA);
@@ -716,7 +738,7 @@ void resonance(Builder &b) {
         }
         b.box(Amber, c + Vec3{0, 2.19f, .02f}, {.13f, .41f, .15f});
         b.tube(GlassB, c + Vec3{0, 0, -.48f}, c + Vec3{0, 0, .35f}, .51f, 8);
-        b.sign(Mark, i == 0 ? "I" : i == 1 ? "II" : "III", c + Vec3{-.25f, -2.12f, .38f}, .065f);
+        b.sign(Mark, std::string_view{"III"}.substr(0, i + 1), c + Vec3{-.25f, -2.12f, .38f}, .065f);
         b.light(c + Vec3{0, .72f, 1.36f}, {9, 3, 15}, .3f);
         b.box(Amber, {c.x, 8.92f, -5}, {.31f, .12f, 4.55f});
         b.light({c.x, 8.60f, -5.4f}, {13, 6, 2}, .32f);
@@ -763,48 +785,30 @@ Scene buildPumpingStation() {
     galleries(station);
     turbine(station);
     mechanicalDetails(station);
-    consoles(station, 0);
+    consoles(station, rooms::intake);
     station.sign(Mark, "START B / A / PUMP", {-4.8f, 2.67f, -18.29f}, .08f);
-    station.group(1);
-    annex(station);
-    consoles(station, 1);
-    serviceGallery(station, 1);
-    station.group(2);
-    optics(station);
-    consoles(station, 2);
-    serviceGallery(station, 2);
-    station.group(3);
-    induction(station);
-    consoles(station, 3);
-    serviceGallery(station, 3);
-    station.group(4);
-    observatory(station);
-    consoles(station, 4);
-    serviceGallery(station, 4);
-    station.group(5);
-    cryogenics(station);
-    consoles(station, 5);
-    serviceGallery(station, 5);
-    station.group(6);
-    resonance(station);
-    consoles(station, 6);
-    serviceGallery(station, 6);
-    station.group(7);
-    launchDock(station);
-    serviceGallery(station, 7);
-    for (int r = 8; r < roomCount; ++r) {
+
+    using Hall = void (*)(Builder &);
+    constexpr Hall halls[]{annex, optics, induction, observatory, cryogenics, resonance, launchDock};
+    for (int r = rooms::pressureTrim; r < wingFirst; ++r) {
+        station.group(r);
+        halls[r - rooms::pressureTrim](station);
+        consoles(station, r);
+        serviceGallery(station, r);
+    }
+    for (int r = wingFirst; r < roomCount; ++r) {
         station.group(r);
         physicalHall(station, r);
         consoles(station, r);
         serviceGallery(station, r);
     }
-    for (unsigned i = 0; i < actorSpecs().size(); ++i)
+    for (std::size_t i = 0; i < actorSpecs().size(); ++i)
         actorGeometry(station, i);
-    for (int i = 0; i < int(gates.size()); i++)
-        bulkhead(station, i, i == 0 ? -18.9f : -16.25f, i == 0 ? 18.9f : 10.25f,
-                 i == 0   ? 12.f
-                 : i == 1 ? 8.15f
-                 : i >= 7 ? 12.f
-                          : 10.15f);
+    for (int i = 0; i < int(gates.size()); i++) {
+        // The first bulkhead spans the tall intake hall; the old station has lower ceilings than the wing.
+        const bool intake = i == 0;
+        const float roof = intake || i >= 7 ? 12.f : i == 1 ? 8.15f : 10.15f;
+        bulkhead(station, i, intake ? -18.9f : -16.25f, intake ? 18.9f : 10.25f, roof);
+    }
     return station.finish();
 }

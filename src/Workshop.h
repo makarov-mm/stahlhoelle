@@ -1,12 +1,28 @@
 #pragma once
+// The mechanical wing: ten physical training cells and every loose or driven body of the station.
+
 #include "ContactWorld.h"
 #include "Vec3.h"
+
 #include <array>
+#include <cstddef>
 #include <vector>
+
 struct Scene;
-inline constexpr int wingFirst = 8, wingRooms = 10;
-inline constexpr float wingStart = 120.4f, cellWidth = 24.f;
-inline constexpr float cellX(int room) { return wingStart + (room - wingFirst + .5f) * cellWidth; }
+
+// Rooms are numbered from west to east; gate `i` separates rooms `i` and `i + 1`.
+namespace rooms {
+inline constexpr int intake = 0, pressureTrim = 1, optics = 2, inductionGrid = 3, observatory = 4, cryogenics = 5,
+                     resonance = 6, launchDock = 7, loadCell = 8, shotSilo = 9, arcCourt = 10, windTunnel = 11,
+                     weighHouse = 12, tidalWell = 13, bellFoundry = 14, springSpan = 15, impactLine = 16,
+                     polarCrane = 17;
+} // namespace rooms
+
+inline constexpr int wingFirst = rooms::loadCell, wingRooms = 10;
+inline constexpr float wingStart = 120.4f, cellWidth = 24.f, wingEnd = wingStart + wingRooms * cellWidth;
+// Centre of a wing cell along X.
+constexpr float cellX(int room) { return wingStart + (room - wingFirst + .5f) * cellWidth; }
+
 enum class Role {
     Loose,
     Freight,
@@ -24,41 +40,56 @@ enum class Role {
     Armature,
     Carriage
 };
+
 struct ActorSpec {
     int room;
     Role role;
     Vec3 origin, half;
-    float kg;
+    float kg; // zero: moved by its mechanism only
     bool ball, portable;
 };
+
 struct ActorPose {
     Vec3 p;
     float yaw{}, roll{};
 };
-const std::vector<ActorSpec> &actorSpecs();
+
+// Every movable body of the station, in a fixed order shared by the scene, the renderer and the physics.
+[[nodiscard]] const std::vector<ActorSpec> &actorSpecs();
+
 struct Workshop {
     Workshop();
-    unsigned cleared{}, revision{};
+
+    unsigned cleared{};  // one bit per solved wing cell
+    unsigned revision{}; // changes whenever something the renderer draws has moved
     std::array<unsigned, wingRooms> switches{}, score{};
     std::array<float, wingRooms> machine{};
-    int held = -1;
-    void resetCell(Scene &, int room);
-    void tick(Scene &, int room, Vec3 feet, Vec3 drive, Vec3 aim, float dt, bool admitted);
-    int pointed(int room, Vec3 eye, Vec3 ray) const;
-    void grab(int id);
-    void release(Vec3 ray, bool toss);
-    void control(int room, int channel);
+    int held = -1; // actor carried by the player
     std::vector<ActorPose> poses;
 
+    // Puts the bodies and machines of one room back to their initial state. Progress is kept.
+    void resetCell(Scene &, int room);
+    void tick(Scene &, int room, Vec3 feet, Vec3 drive, Vec3 aim, float dt, bool admitted);
+    // The portable actor of `room` that the ray from `eye` points at, or -1.
+    [[nodiscard]] int pointed(int room, Vec3 eye, Vec3 ray) const;
+    void grab(int id);
+    void release(Vec3 ray, bool toss);
+    // Presses a console of a wing room.
+    void control(int room, int channel);
+
   private:
+    void resetBody(std::size_t i);
+    void sync(Scene &, std::size_t i);
+    void rebuildWalls(const Scene &, int room);
+
     std::vector<Promzona::Body> bodies;
     std::vector<float> spin;
     std::array<float, wingRooms> dwell{};
     Promzona::ContactWorld contacts;
     int previousRoom = -1, lastStep = -1;
     bool relayHit = false;
+    // Static geometry of the current room, the player and the list handed to the contact solver.
     std::vector<Promzona::Body> walls;
+    Promzona::Body walker;
     std::vector<Promzona::Body *> active;
-    void resetBody(unsigned i);
-    void sync(Scene &, unsigned i);
 };

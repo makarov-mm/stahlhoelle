@@ -1,32 +1,38 @@
-#include "Station.h"
+// Geometric optics of the transfer bench: one ray, two mirrors and a crystal.
 #include "../shaders/shared.h"
+#include "Station.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numbers>
 
 namespace {
+
 constexpr float tau = 2 * std::numbers::pi_v<float>, minDistance = .0003f;
+
+// Rotates about the vertical axis by the angle whose cosine and sine are given.
 Vec3 yaw(Vec3 p, float c, float s) { return {c * p.x - s * p.z, p.y, s * p.x + c * p.z}; }
 
 enum class Surface { Stop, Receiver, Mirror1, Mirror2, Glass };
+
 struct Hit {
     float t = std::numeric_limits<float>::infinity();
     Surface surface = Surface::Stop;
     Vec3 normal{};
 };
 
-// Both sides of a facet can be hit, including after total internal reflection.
+// Moller-Trumbore. Both sides of a facet can be hit, including after total internal reflection.
 void intersectFacet(Vec3 p, Vec3 d, const CrystalFacet &f, Hit &hit) {
-    Vec3 u = f.b - f.a, v = f.c - f.a, h = cross(d, v);
-    float det = dot(u, h);
+    const Vec3 u = f.b - f.a, v = f.c - f.a, h = cross(d, v);
+    const float det = dot(u, h);
     if (std::abs(det) < 1e-7f)
         return;
-    Vec3 delta = p - f.a, q = cross(delta, u);
-    float a = dot(delta, h) / det, b = dot(d, q) / det;
+    const Vec3 delta = p - f.a, q = cross(delta, u);
+    const float a = dot(delta, h) / det, b = dot(d, q) / det;
     if (a < -1e-6f || b < -1e-6f || a + b > 1.000001f)
         return;
-    float t = dot(v, q) / det;
+    const float t = dot(v, q) / det;
     if (t > minDistance && t < hit.t)
         hit = {t, Surface::Glass, normalize(cross(u, v))};
 }
@@ -38,44 +44,47 @@ BeamPath traceBench(const OpticsPose &pose) {
     Vec3 p = beamSource, d{1, 0, 0};
     BeamPath path;
     bool inside = false, transmitted = false;
-    unsigned mirrors = 0;
+    unsigned mirrors = 0; // bit per mirror the beam has met
     while (path.count < maxBeamSegments) {
         Hit hit;
         if (!inside) {
             // Finite rectangular optical surfaces in the same world coordinates as the meshes.
-            auto panel = [&](Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth, float halfHeight,
-                             Surface surface) {
-                float denom = dot(normal, d);
+            const auto panel = [&](Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth, float halfHeight,
+                                   Surface surface) {
+                const float denom = dot(normal, d);
                 if (std::abs(denom) < 1e-6f)
                     return;
-                float t = dot(centre - p, normal) / denom;
+                const float t = dot(centre - p, normal) / denom;
                 if (t <= minDistance || t >= hit.t)
                     return;
-                Vec3 offset = p + d * t - centre;
+                const Vec3 offset = p + d * t - centre;
                 if (std::abs(dot(offset, horizontal)) <= halfWidth &&
                     std::abs(dot(offset, cross(normal, horizontal))) <= halfHeight)
                     hit = {t, surface, denom < 0 ? normal : -normal};
             };
+            // Walls, floor and ceiling of the room.
             panel({27.2f, 4.5f, -15.77f}, {0, 0, 1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
             panel({27.2f, 4.5f, 9.77f}, {0, 0, -1}, {1, 0, 0}, 8.6f, 3.3f, Surface::Stop);
             panel({27.2f, floorY, -3}, {0, 1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
             panel({27.2f, 7.8f, -3}, {0, -1, 0}, {1, 0, 0}, 8.6f, 13.f, Surface::Stop);
             panel({18.85f, 4.5f, -3}, {1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
             panel({35.55f, 4.5f, -3}, {-1, 0, 0}, {0, 0, 1}, 13.f, 3.3f, Surface::Stop);
+            // Beam dumps behind the mirrors, and the housing of the source itself.
             panel({26.f, 3.12f, -5.25f}, {0, 0, -1}, {1, 0, 0}, .325f, .335f, Surface::Stop);
             panel({20.1f, 3.12f, -13.f}, {1, 0, 0}, {0, 0, 1}, .325f, .335f, Surface::Stop);
             if (d.x < 0)
                 panel(beamSource + Vec3{.01f, 0, 0}, {1, 0, 0}, {0, 0, 1}, .32f, .32f, Surface::Stop);
             panel({receiver.x, 4.f, -11.6f}, {-1, 0, 0}, {0, 0, 1}, 3.4f, 2.35f, Surface::Receiver);
             for (int i = 0; i < 2; ++i) {
-                Vec3 n = mirrorNormal(pose, i);
+                const Vec3 n = mirrorNormal(pose, i);
                 panel(mirrorCenters[i], n, {-n.z, 0, n.x}, 1.02f, .84f, i == 0 ? Surface::Mirror1 : Surface::Mirror2);
             }
         }
+        // The facets are stored in the crystal's own frame: turn the ray instead of the mesh.
         Hit facet;
         facet.t = hit.t;
-        Vec3 localP = yaw(p - crystalPivot, c, -s), localD = yaw(d, c, -s);
-        for (const auto &f : crystalFacets())
+        const Vec3 localP = yaw(p - crystalPivot, c, -s), localD = yaw(d, c, -s);
+        for (const CrystalFacet &f : crystalFacets())
             intersectFacet(localP, localD, f, facet);
         if (facet.surface == Surface::Glass) {
             hit = facet;
@@ -85,13 +94,14 @@ BeamPath traceBench(const OpticsPose &pose) {
         }
         if (!std::isfinite(hit.t))
             break;
-        Vec3 end = p + d * hit.t;
+        const Vec3 end = p + d * hit.t;
         path.segments[path.count++] = {p, end, inside};
         p = end;
         if (hit.surface == Surface::Glass) {
-            float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
-            float cosI = std::clamp(-dot(d, hit.normal), 0.f, 1.f);
-            float k = 1.f - eta * eta * (1.f - cosI * cosI);
+            // Snell's law; without a real solution the facet reflects totally.
+            const float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
+            const float cosI = std::clamp(-dot(d, hit.normal), 0.f, 1.f);
+            const float k = 1.f - eta * eta * (1.f - cosI * cosI);
             if (k >= 0.f) {
                 d = normalize(d * eta + hit.normal * (eta * cosI - std::sqrt(k)));
                 transmitted |= inside;
@@ -102,6 +112,7 @@ BeamPath traceBench(const OpticsPose &pose) {
             mirrors |= hit.surface == Surface::Mirror1 ? 1u : 2u;
         } else {
             path.impactNormal = hit.normal;
+            // Only a beam that took the whole route counts: both mirrors, then through the crystal.
             path.received = hit.surface == Surface::Receiver && d.x > 0 && mirrors == 3u && transmitted &&
                             length(p - receiver) <= receiverRadius;
             break;
@@ -112,17 +123,18 @@ BeamPath traceBench(const OpticsPose &pose) {
 }
 
 const std::array<CrystalFacet, crystalSides * 10> &crystalFacets() {
+    // Five rings of vertices, alternate rings twisted, closed by a fan at either end.
     static const auto mesh = [] {
         static constexpr float radii[]{.18f, 1.21f, 1.36f, .90f, .59f}, heights[]{1.98f, 2.90f, 3.76f, 4.38f, 4.64f};
-        auto vertex = [](int side, int row) {
-            float a = tau * (side % crystalSides) / float(crystalSides) + (row % 2) * .20f;
+        const auto vertex = [](int side, int row) {
+            const float a = tau * (side % crystalSides) / float(crystalSides) + (row % 2) * .20f;
             return Vec3{radii[row] * std::cos(a), heights[row], .88f * radii[row] * std::sin(a)};
         };
         std::array<CrystalFacet, crystalSides * 10> faces{};
         int i = 0;
         for (int j = 0; j < crystalSides; ++j) {
             for (int k = 0; k < 4; ++k) {
-                Vec3 a = vertex(j, k), c = vertex(j + 1, k + 1);
+                const Vec3 a = vertex(j, k), c = vertex(j + 1, k + 1);
                 faces[i++] = {a, vertex(j, k + 1), c};
                 faces[i++] = {a, c, vertex(j + 1, k)};
             }
@@ -133,4 +145,5 @@ const std::array<CrystalFacet, crystalSides * 10> &crystalFacets() {
     }();
     return mesh;
 }
+
 Vec3 mirrorNormal(const OpticsPose &pose, int mirror) { return {std::cos(pose[mirror]), 0, std::sin(pose[mirror])}; }

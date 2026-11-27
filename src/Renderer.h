@@ -2,30 +2,40 @@
 // Hardware ray tracer: acceleration structures, ray-tracing pipeline, shader
 // binding table and the per-frame trace -> accumulate -> blit -> present loop.
 
-#include <array>
-#include <cstdint>
-#include <filesystem>
-#include <vector>
-
 #include "../shaders/shared.h"
 #include "Camera.h"
 #include "Scene.h"
 #include "Swapchain.h"
 #include "Vulkan.h"
 
-class VulkanContext;
-struct Scene;
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
 
+class VulkanContext;
+
+// Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
+inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2, kEnding = 1u << 3;
+
+// Everything about the game that one frame depends on.
 struct FrameState {
-    float time{}, rotorAngle{}, errorTime{};
-    int room{};
+    float time{};       // water clock, seconds
+    float rotorAngle{}; // turbine
+    float errorTime{};  // "wrong input" feedback, or the clock of the ending
+    int room{};         // room of the camera
     std::array<float, gates.size()> lift{};
     OpticsPose pose = homePose;
     BeamPath beam{};
     float phase{}, exhibitTime{};
-    unsigned stars{}, workshopHud{}, physicsRevision{};
-    gpu::vec4 splash{};
-    std::uint32_t flags{}, stations{}, nearby{}, waveSteps{};
+    unsigned stars{};           // plates of the star route visited
+    unsigned workshopHud{};     // cleared cells << 3 | score << 13 | switches << 18 | carrying << 20 | pointing << 21
+    unsigned physicsRevision{}; // Workshop::revision
+    gpu::vec4 splash{};         // x, z and strength of a new ripple
+    std::uint32_t flags{};
+    std::uint32_t stations{};  // Station::state
+    std::uint32_t nearby{};    // console in reach + 1
+    std::uint32_t waveSteps{}; // water simulation steps to run before this frame
 };
 
 class Renderer {
@@ -59,29 +69,31 @@ class Renderer {
     void createFrames();
     bool rebuildSwapchain(VkExtent2D windowSize);
     void createImages(VkExtent2D extent);
+    // Rewrites the instance list and rebuilds (`rebuild`) or refits the top-level structure.
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
-    std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
+    // Instances of the current room and its neighbours, posed for this frame.
+    [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
     void record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
                 const FrameState &state) const;
 
     const VulkanContext &context_;
     Buffer waves_, lamps_;
     const Scene &level_;
-    std::array<unsigned, roomCount + 1> lampOffsets_{};
+    std::array<unsigned, roomCount + 1> lampOffsets_{}; // first lamp of each room; the last entry is the total
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
     Buffer vertices_;
     Buffer indices_;
     Buffer instances_;
-    std::uint32_t glassBeamData_{};
+    std::uint32_t glassBeamData_{}; // instance data of a beam segment inside the crystal
     std::vector<Buffer> blasStorage_;
     std::vector<UniqueAccelerationStructure> blas_;
     Buffer tlasStorage_;
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
-    std::vector<VkAccelerationStructureInstanceKHR> templates_;
-    FrameState previous_{};
+    std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
+    FrameState previous_{};                                     // state of the last frame presented
 
     // Pipeline and shader binding table.
     UniqueDescriptorSetLayout descriptorSetLayout_;
@@ -99,8 +111,8 @@ class Renderer {
     Swapchain swapchain_;
     bool swapchainValid_ = false;
     VkExtent2D windowSize_{};
-    Image output_; // rgba8, gamma-encoded; blitted to the swapchain
-    Image guide_;
+    Image output_;       // rgba8, gamma-encoded; blitted to the swapchain
+    Image guide_;        // rgba32f first-hit data for the display filter
     Image accumulation_; // rgba32f running average, always in GENERAL layout
     VkExtent2D imageExtent_{};
 

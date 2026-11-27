@@ -1,17 +1,22 @@
 #include "Renderer.h"
 
+#include "Scene.h"
+#include "VulkanContext.h"
+
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <print>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
-
-#include "Scene.h"
-#include "VulkanContext.h"
 
 namespace {
 
@@ -24,13 +29,15 @@ constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba3
 // Shader groups, in pipeline order: ray generation, two miss shaders, one hit group.
 enum ShaderGroup : std::uint32_t { kRaygen, kMiss, kShadowMiss, kHitGroup, kGroupCount };
 
+constexpr VkTransformMatrixKHR kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+
 gpu::vec4 toVec4(Vec3 v, float w = 0.0f) { return {v.x, v.y, v.z, w}; }
 
+// Maps local +X onto `axis` (keeping its length) at `p`; the other two axes are scaled by `width`.
 VkTransformMatrixKHR alongAxis(Vec3 p, Vec3 axis, float width = 1.f) {
-    Vec3 d = normalize(axis);
-    Vec3 z = normalize(cross(d, std::abs(d.y) > .95f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
-    Vec3 y = cross(z, d) * width;
-    z = z * width;
+    const Vec3 d = normalize(axis);
+    const Vec3 side = normalize(cross(d, std::abs(d.y) > .95f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
+    const Vec3 y = cross(side, d) * width, z = side * width;
     return {{{axis.x, y.x, z.x, p.x}, {axis.y, y.y, z.y, p.y}, {axis.z, y.z, z.z, p.z}}};
 }
 
@@ -275,8 +282,8 @@ void Renderer::createSceneResources(const Scene &scene) {
     for (const Mesh &mesh : scene.meshes) {
         meshes.push_back({static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(mesh.vertices.size()),
                           static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(mesh.indices.size())});
-        vertices.insert(vertices.end(), mesh.vertices.begin(), mesh.vertices.end());
-        indices.insert(indices.end(), mesh.indices.begin(), mesh.indices.end());
+        vertices.append_range(mesh.vertices);
+        indices.append_range(mesh.indices);
     }
 
     std::vector<gpu::InstanceData> instanceData;
@@ -287,10 +294,9 @@ void Renderer::createSceneResources(const Scene &scene) {
     }
 
     // Reuse the beam BLAS for the brighter light scattered along the path in glass.
-    auto beam = std::find_if(scene.instances.begin(), scene.instances.end(),
-                             [](const Instance &i) { return i.motion == Motion::Beam; });
-    if (beam != scene.instances.end()) {
-        auto core = instanceData[beam - scene.instances.begin()];
+    if (const auto beam = std::ranges::find(scene.instances, Motion::Beam, &Instance::motion);
+        beam != scene.instances.end()) {
+        gpu::InstanceData core = instanceData[static_cast<std::size_t>(std::distance(scene.instances.begin(), beam))];
         core.albedo = {1.8f, 6.4f, 3.1f, 0.f};
         glassBeamData_ = static_cast<std::uint32_t>(instanceData.size());
         instanceData.push_back(core);
@@ -377,16 +383,17 @@ void Renderer::createSceneResources(const Scene &scene) {
     for (std::uint32_t i = 0; const Instance &instance : scene.instances) {
         // Each batch contains world-space geometry sharing one finish.
         VkAccelerationStructureInstanceKHR &entry = tlasInstances.emplace_back();
-        entry.transform = {{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+        entry.transform = kIdentity;
         entry.instanceCustomIndex = i++; // indexes the instance data in the closest-hit shader
-        entry.mask = static_cast<uint8_t>(instance.mask);
+        entry.mask = static_cast<std::uint8_t>(instance.mask);
         entry.instanceShaderBindingTableRecordOffset = 0;
         entry.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
         entry.accelerationStructureReference = blasAddresses.at(instance.mesh);
     }
+    // The buffer has room for every instance; only those near the current room are in the structure.
     templates_ = tlasInstances;
-    auto initial = visibleInstances(FrameState{});
-    std::copy(initial.begin(), initial.end(), tlasInstances.begin());
+    const auto initial = visibleInstances(FrameState{});
+    std::ranges::copy(initial, tlasInstances.begin());
     tlasInstances_ =
         upload.add(bytesOf(tlasInstances), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
 
@@ -414,7 +421,7 @@ void Renderer::createSceneResources(const Scene &scene) {
                             tlasStorage_);
     tlasBuild.dstAccelerationStructure = tlas_;
     reserveScratch(tlasSizes.buildScratchSize);
-    tlasRange.primitiveCount = static_cast<unsigned>(initial.size());
+    tlasRange.primitiveCount = static_cast<std::uint32_t>(initial.size());
     refitScratch_ =
         context_.createBuffer(std::max(tlasSizes.buildScratchSize, tlasSizes.updateScratchSize) + scratchAlignment,
                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -568,84 +575,108 @@ void Renderer::createFrames() {
 }
 
 std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const FrameState &state) const {
+    using enum Motion;
     std::vector<VkAccelerationStructureInstanceKHR> visible;
     visible.reserve(templates_.size());
-    const auto &beam = state.beam;
-    for (size_t i = 0; i < templates_.size(); ++i) {
-        const auto &part = level_.instances[i];
+    const BeamPath &beam = state.beam;
+    for (std::size_t i = 0; i < templates_.size(); ++i) {
+        const Instance &part = level_.instances[i];
         if (part.firstRoom > state.room + 1 || part.lastRoom < state.room - 1)
             continue;
-        auto e = templates_[i];
-        if (part.motion == Motion::Rotor) {
-            float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
+        VkAccelerationStructureInstanceKHR e = templates_[i];
+        const Vec3 p = part.pivot;
+        switch (part.motion) {
+        case Fixed:
+            break;
+        case Rotor: { // about the turbine shaft, which runs along Z
+            const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
             e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
-        } else if (part.motion == Motion::Door) {
+            break;
+        }
+        case Door:
             e.transform.matrix[1][3] = state.lift[part.motionIndex];
-        } else if (part.motion == Motion::Fan) {
-            float a = state.exhibitTime * (2.5f + .24f * (part.firstRoom % 5)) + part.pivot.x;
-            float c = std::cos(a), s = std::sin(a);
-            Vec3 p = part.pivot;
+            break;
+        case Fan: { // every blower turns at its own speed and phase
+            const float a = state.exhibitTime * (2.5f + .24f * (part.firstRoom % 5)) + p.x;
+            const float c = std::cos(a), s = std::sin(a);
             e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
-        } else if (part.motion == Motion::WindRotor) {
-            Vec3 p = part.pivot;
-            float a = level_.windAngle, c = std::cos(a), s = std::sin(a);
+            break;
+        }
+        case WindRotor: {
+            const float c = std::cos(level_.windAngle), s = std::sin(level_.windAngle);
             e.transform = {{{1, 0, 0, p.x}, {0, c, -s, p.y}, {0, s, c, p.z}}};
-        } else if (part.motion == Motion::Vane) {
-            Vec3 p = part.pivot;
-            float a = level_.vaneAngle, c = std::cos(a), s = std::sin(a);
+            break;
+        }
+        case Vane: {
+            const float c = std::cos(level_.vaneAngle), s = std::sin(level_.vaneAngle);
             e.transform = {{{c, 0, -s, p.x}, {0, 1, 0, p.y}, {s, 0, c, p.z}}};
-        } else if (part.motion == Motion::Spring) {
-            auto p = level_.actorPoses[part.motionIndex].p;
-            float height = std::max(.07f, p.y - actorSpecs()[part.motionIndex].half.y - floorY);
-            e.transform = {{{1, 0, 0, p.x}, {0, height, 0, floorY}, {0, 0, 1, p.z}}};
-        } else if (part.motion == Motion::Flood) {
-            e.transform.matrix[1][1] = level_.floodLevel - 1.24f;
-            e.transform.matrix[1][3] = 1.24f;
-        } else if (part.motion == Motion::Actor || part.motion == Motion::Cable) {
-            const auto &pose = level_.actorPoses[part.motionIndex];
-            Vec3 p = pose.p;
-            if (part.motion == Motion::Cable)
-                e.transform = alongAxis(part.pivot, p - part.pivot);
-            else {
-                float c = std::cos(pose.yaw), s = std::sin(pose.yaw), v = std::cos(pose.roll), u = std::sin(pose.roll);
-                e.transform = {{{c * v, c * u, -s, p.x}, {-u, v, 0, p.y}, {s * v, s * u, c, p.z}}};
-            }
-        } else if (part.motion == Motion::TankA || part.motion == Motion::TankB) {
-            bool a = part.motion == Motion::TankA;
-            unsigned level = a ? ((state.stations >> 22) & 7u) : ((state.stations >> 25) & 3u);
+            break;
+        }
+        case Spring: { // a unit coil stretched from the floor to the underside of its step
+            const Vec3 top = level_.actorPoses[part.motionIndex].p;
+            const float height = std::max(.07f, top.y - actorSpecs()[part.motionIndex].half.y - floorY);
+            e.transform = {{{1, 0, 0, top.x}, {0, height, 0, floorY}, {0, 0, 1, top.z}}};
+            break;
+        }
+        case Flood: { // a unit slab of water scaled up from the basin floor
+            constexpr float basinFloor = 1.24f;
+            e.transform.matrix[1][1] = level_.floodLevel - basinFloor;
+            e.transform.matrix[1][3] = basinFloor;
+            break;
+        }
+        case Cable:
+            e.transform = alongAxis(p, level_.actorPoses[part.motionIndex].p - p);
+            break;
+        case Actor: { // yaw about Y after the roll of a ball about its own Z
+            const ActorPose &pose = level_.actorPoses[part.motionIndex];
+            const float c = std::cos(pose.yaw), s = std::sin(pose.yaw), v = std::cos(pose.roll),
+                        u = std::sin(pose.roll);
+            e.transform = {{{c * v, c * u, -s, pose.p.x}, {-u, v, 0, pose.p.y}, {s * v, s * u, c, pose.p.z}}};
+            break;
+        }
+        case TankA:
+        case TankB: { // a unit column of coolant, one step per litre
+            const bool a = part.motion == TankA;
+            const unsigned level = (a ? stationBits::tankA : stationBits::tankB).get(state.stations);
             if (!level)
                 e.mask = 0;
-            else {
-                float h = level * .72f;
-                e.transform = {{{1, 0, 0, a ? 74.9f : 79.6f}, {0, h, 0, 1.75f}, {0, 0, 1, -12.0f}}};
-            }
-        } else if (part.motion == Motion::Mirror0 || part.motion == Motion::Mirror1) {
-            int m = int(part.motion) - int(Motion::Mirror0);
-            e.transform = alongAxis(mirrorCenters[m], mirrorNormal(state.pose, m));
-        } else if (part.motion == Motion::Crystal) {
-            float angle = state.pose[2];
+            else
+                e.transform = {{{1, 0, 0, a ? 74.9f : 79.6f}, {0, level * .72f, 0, 1.75f}, {0, 0, 1, -12.0f}}};
+            break;
+        }
+        case Mirror0:
+        case Mirror1: {
+            const int mirror = part.motion == Mirror0 ? 0 : 1;
+            e.transform = alongAxis(mirrorCenters[mirror], mirrorNormal(state.pose, mirror));
+            break;
+        }
+        case Crystal: {
+            const float angle = state.pose[2];
             e.transform = alongAxis(crystalPivot, {std::cos(angle), 0, std::sin(angle)});
-        } else if (part.motion == Motion::Beam) {
-            if (part.motionIndex >= unsigned(beam.count))
+            break;
+        }
+        case Beam: // one instance per possible segment of the path; unused ones are hidden
+            if (part.motionIndex >= static_cast<unsigned>(beam.count))
                 e.mask = 0;
             else {
-                const auto &segment = beam.segments[part.motionIndex];
+                const BeamSegment &segment = beam.segments[part.motionIndex];
                 e.transform = alongAxis(segment.a, segment.b - segment.a, segment.inGlass ? 1.48f : 1.f);
                 if (segment.inGlass)
                     e.instanceCustomIndex = glassBeamData_;
             }
-        } else if (part.motion == Motion::Impact) {
-            if (!beam.count || length(beam.impactNormal) == 0.f)
+            break;
+        case Impact: // glow where the beam ends, slightly off the surface
+            if (!beam.count || beam.impactNormal == Vec3{})
                 e.mask = 0;
-            else {
-                Vec3 n = beam.impactNormal;
-                e.transform = alongAxis(beam.segments[beam.count - 1].b + n * .017f, n);
-            }
+            else
+                e.transform = alongAxis(beam.segments[beam.count - 1].b + beam.impactNormal * .017f, beam.impactNormal);
+            break;
         }
         visible.push_back(e);
     }
     return visible;
 }
+
 void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const {
     const auto entries = visibleInstances(state);
     constexpr auto build = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
@@ -656,10 +687,11 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
                   build | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, asRead | asWrite | VK_ACCESS_2_TRANSFER_WRITE_BIT);
     // A room transition changes the primitive list and requires BUILD. With the same
     // list, doors, mirrors, masked beam legs and the impeller may be refitted in place.
-    constexpr size_t perChunk = 65536 / sizeof(entries[0]);
-    for (size_t i = 0; i < entries.size(); i += perChunk)
-        vkCmdUpdateBuffer(cmd, tlasInstances_.buffer, i * sizeof(entries[0]),
-                          std::min(perChunk, entries.size() - i) * sizeof(entries[0]), entries.data() + i);
+    constexpr std::size_t entrySize = sizeof(VkAccelerationStructureInstanceKHR);
+    constexpr std::size_t perChunk = 65536 / entrySize; // limit of vkCmdUpdateBuffer
+    for (std::size_t i = 0; i < entries.size(); i += perChunk)
+        vkCmdUpdateBuffer(cmd, tlasInstances_.buffer, i * entrySize, std::min(perChunk, entries.size() - i) * entrySize,
+                          entries.data() + i);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, build,
                   VK_ACCESS_2_SHADER_READ_BIT);
     VkAccelerationStructureGeometryKHR geo{
@@ -680,16 +712,17 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
         .geometryCount = 1,
         .pGeometries = &geo,
         .scratchData = {.deviceAddress = alignUp<VkDeviceAddress>(refitScratch_.address, alignment)}};
-    VkAccelerationStructureBuildRangeInfoKHR range{.primitiveCount = static_cast<unsigned>(entries.size())};
+    VkAccelerationStructureBuildRangeInfoKHR range{.primitiveCount = static_cast<std::uint32_t>(entries.size())};
     const auto *rangePtr = &range;
     vkrt.cmdBuildAccelerationStructures(cmd, 1, &update, &rangePtr);
     memoryBarrier(cmd, build, asWrite, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, asRead);
 }
 
 void Renderer::captureBmp(const std::filesystem::path &path) const {
-    VkDeviceSize bytes = VkDeviceSize(imageExtent_.width) * imageExtent_.height * 4;
-    auto staging = context_.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    const VkDeviceSize bytes = VkDeviceSize{imageExtent_.width} * imageExtent_.height * 4;
+    const Buffer staging =
+        context_.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                              VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     context_.submitAndWait([&](VkCommandBuffer cmd) {
         auto ready =
             imageBarrier(output_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -702,25 +735,25 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
         memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT,
                       VK_ACCESS_2_HOST_READ_BIT);
     });
-    BITMAPFILEHEADER file{};
-    file.bfType = 0x4d42;
-    file.bfOffBits = sizeof(file) + sizeof(BITMAPINFOHEADER);
-    file.bfSize = file.bfOffBits + static_cast<DWORD>(bytes);
-    BITMAPINFOHEADER info{};
-    info.biSize = sizeof(info);
-    info.biWidth = static_cast<LONG>(imageExtent_.width);
-    info.biHeight = -static_cast<LONG>(imageExtent_.height);
-    info.biPlanes = 1;
-    info.biBitCount = 32;
+    constexpr DWORD headerBytes = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
+    const BITMAPFILEHEADER file{.bfType = 0x4d42, // "BM"
+                                .bfSize = headerBytes + static_cast<DWORD>(bytes),
+                                .bfOffBits = headerBytes};
+    const BITMAPINFOHEADER info{.biSize = sizeof(BITMAPINFOHEADER),
+                                .biWidth = static_cast<LONG>(imageExtent_.width),
+                                .biHeight = -static_cast<LONG>(imageExtent_.height), // negative: top row first
+                                .biPlanes = 1,
+                                .biBitCount = 32};
+    // The image is RGBA, the file wants BGRA.
+    const std::span pixels{static_cast<std::uint8_t *>(staging.mapped), static_cast<std::size_t>(bytes)};
+    for (std::size_t i = 0; i < pixels.size(); i += 4)
+        std::swap(pixels[i], pixels[i + 2]);
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char *>(&file), sizeof(file));
     out.write(reinterpret_cast<const char *>(&info), sizeof(info));
-    auto pixels = static_cast<std::uint8_t *>(staging.mapped);
-    for (std::size_t i = 0; i < bytes; i += 4)
-        std::swap(pixels[i], pixels[i + 2]);
-    out.write(reinterpret_cast<const char *>(pixels), static_cast<std::streamsize>(bytes));
+    out.write(reinterpret_cast<const char *>(pixels.data()), static_cast<std::streamsize>(pixels.size()));
     if (!out)
-        throw std::runtime_error("Could not write frame capture");
+        throw std::runtime_error(std::format("Could not write frame capture {}", displayPath(path)));
 }
 
 // ---- Window size -------------------------------------------------------------
@@ -847,12 +880,16 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
                                              .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     check(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
-    bool changedRoom = state.room != previous_.room;
-    if (changedRoom || state.physicsRevision != previous_.physicsRevision ||
-        (state.room >= 1 && state.exhibitTime != previous_.exhibitTime) ||
-        (state.room < 2 && state.rotorAngle != previous_.rotorAngle) || state.lift != previous_.lift ||
-        (std::abs(state.room - 2) <= 1 && state.pose != previous_.pose) ||
-        (std::abs(state.room - 5) <= 1 && ((state.stations ^ previous_.stations) & (31u << 22))))
+    // The instances only need rewriting when something visible from this room has moved.
+    const auto beside = [&](int room) { return std::abs(state.room - room) <= 1; };
+    constexpr unsigned tankBits = stationBits::tankA.mask() | stationBits::tankB.mask();
+    const bool changedRoom = state.room != previous_.room;
+    const bool fansTurned = state.room >= rooms::pressureTrim && state.exhibitTime != previous_.exhibitTime;
+    const bool rotorTurned = beside(rooms::intake) && state.rotorAngle != previous_.rotorAngle;
+    const bool opticsTurned = beside(rooms::optics) && state.pose != previous_.pose;
+    const bool tanksChanged = beside(rooms::cryogenics) && ((state.stations ^ previous_.stations) & tankBits);
+    if (changedRoom || state.physicsRevision != previous_.physicsRevision || fansTurned || rotorTurned ||
+        state.lift != previous_.lift || opticsTurned || tanksChanged)
         updateScene(commandBuffer, state, changedRoom);
 
     // The previous frame's blit must finish reading the output image before it
@@ -876,20 +913,23 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
         .forward = toVec4(view.forward),
         .right = toVec4(view.right),
         .up = toVec4(view.up),
-        .effects = {state.room >= 2 ? state.exhibitTime : state.time, float(lampOffsets_[std::max(0, state.room - 1)]),
-                    float(state.room), state.errorTime},
+        .effects = {state.room >= rooms::optics ? state.exhibitTime : state.time,
+                    float(lampOffsets_[std::max(0, state.room - 1)]), float(state.room), state.errorTime},
         .splash = state.splash,
-        .counters = {accumulatedFrames_, static_cast<unsigned>(frameIndex_), waveTick_,
+        .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
                      lampOffsets_[std::min(roomCount, state.room + 2)]},
         .state = {state.flags, state.stations, state.nearby, state.stars | state.workshopHud},
     };
     constants.splash.w = state.phase;
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;
-    auto push = [&] { vkCmdPushConstants(commandBuffer, pipelineLayout_, stages, 0, sizeof(constants), &constants); };
+    const auto push = [&] {
+        vkCmdPushConstants(commandBuffer, pipelineLayout_, stages, 0, sizeof(constants), &constants);
+    };
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &descriptorSet_, 0,
                             nullptr);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavePipeline_);
-    for (unsigned i = 0; i < state.waveSteps; ++i) {
+    // Water: one dispatch per simulation step; only the first carries the new splash.
+    for (std::uint32_t i = 0; i < state.waveSteps; ++i) {
         memoryBarrier(
             commandBuffer, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,

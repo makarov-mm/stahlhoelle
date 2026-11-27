@@ -8,10 +8,10 @@ Undertow — головоломка от первого лица на C++ и Vul
 
 Для запуска нужны Windows x64, драйвер Vulkan 1.3 и видеокарта с аппаратной трассировкой лучей (`VK_KHR_ray_tracing_pipeline` и `VK_KHR_acceleration_structure`). Для сборки установите Visual Studio 2026 с компонентами разработки классических приложений на C++, набором инструментов v145 и Windows SDK. Установщик Vulkan SDK задаёт переменную `VULKAN_SDK`, по которой проект находит заголовки, библиотеки и компилятор шейдеров.
 
-Откройте `Undertow.sln`, выберите **Release | x64** и нажмите **F5**. В Developer PowerShell for Visual Studio сборку и запуск можно выполнить из корня репозитория.
+Откройте `Undertow.slnx`, выберите **Release | x64** и нажмите **F5**. В Developer PowerShell for Visual Studio сборку и запуск можно выполнить из корня репозитория.
 
 ```powershell
-msbuild .\Undertow.sln /m /p:Configuration=Release /p:Platform=x64
+msbuild .\Undertow.slnx /m /p:Configuration=Release /p:Platform=x64
 .\bin\Release\Undertow.exe
 ```
 
@@ -45,7 +45,7 @@ msbuild .\Undertow.sln /m /p:Configuration=Release /p:Platform=x64
 В репозитории есть автоматический маршрут через все 17 шлюзов. Он проверяет условия головоломок, движение игрока, ошибки и сброс механизмов, финальную сцену и обратный проход. Для прогона откройте Developer PowerShell в корне репозитория.
 
 ```powershell
-msbuild .\Undertow.sln /m /p:Configuration=Release /p:Platform=x64 /p:UndertowWalkthrough=true
+msbuild .\Undertow.slnx /m /p:Configuration=Release /p:Platform=x64 /p:UndertowWalkthrough=true
 New-Item -ItemType Directory -Force TestResults | Out-Null
 $game = Start-Process .\bin\Walkthrough\Release\Undertow.exe -ArgumentList '--capture TestResults/route.bmp --clean' -RedirectStandardOutput TestResults/route.log -RedirectStandardError TestResults/route.err -WindowStyle Hidden -Wait -PassThru
 $game.ExitCode

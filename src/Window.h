@@ -31,6 +31,7 @@ class Window {
     bool processMessages();
     // Blocks until a message arrives (used while idle).
     void waitForMessages() const;
+    // Returns the input gathered since the last call and starts afresh.
     [[nodiscard]] Input takeInput();
 
     [[nodiscard]] HWND handle() const { return hwnd_; }
@@ -43,18 +44,20 @@ class Window {
   private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam);
+    void onKeyDown(WPARAM key);
+    // Confines and hides the cursor for mouse look, or gives it back.
+    void grabMouse(bool on);
+    void destroy() noexcept;
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     bool open_ = true;
-    void grabMouse(bool on);
     bool grabbed_ = false;
     Input input_;
 };
 
-// UTF-8 <-> UTF-16 for the Win32 API.
+// UTF-8 to UTF-16 for the Win32 API.
 [[nodiscard]] std::wstring widen(std::string_view utf8);
-[[nodiscard]] std::string narrow(std::wstring_view utf16);
 
 // Folder of the running executable (shaders are looked up next to it).
 [[nodiscard]] std::filesystem::path executableDirectory();

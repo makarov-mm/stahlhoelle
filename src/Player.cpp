@@ -1,44 +1,59 @@
 #include "Player.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+
 namespace {
+
 constexpr float radius = .26f, height = 1.65f, stepHeight = .25f, tolerance = .0002f;
+constexpr float kMouseSensitivity = .00205f, kMaxPitch = 1.48f; // radians per count, radians
+constexpr float kGravity = 18.f, kTerminalSpeed = 20.f, kJumpSpeed = 6.8f, kWetJumpSpeed = 6.0f;
+
+// True if the player's cylinder at `p` overlaps `b` in plan. Actor boxes are tested against the
+// actual shape of the actor: a ball, or a box turned about the vertical axis.
 bool footprint(const Scene &scene, Vec3 p, const Box &b) {
     if (p.x + radius <= b.lo.x || p.x - radius >= b.hi.x || p.z + radius <= b.lo.z || p.z - radius >= b.hi.z)
         return false;
-    size_t index = &b - scene.collision.data();
+    const auto index = static_cast<std::size_t>(&b - scene.collision.data());
     if (index < scene.firstActorBox)
         return true;
-    const auto i = index - scene.firstActorBox;
-    const auto &pose = scene.actorPoses[i];
-    const auto &spec = actorSpecs()[i];
-    Promzona::Vec2 delta{p.x - pose.p.x, p.z - pose.p.z};
+    const std::size_t actor = index - scene.firstActorBox;
+    const ActorPose &pose = scene.actorPoses[actor];
+    const ActorSpec &spec = actorSpecs()[actor];
+    const Promzona::Vec2 delta{p.x - pose.p.x, p.z - pose.p.z};
     if (spec.ball)
         return delta.length2() < (radius + spec.half.x) * (radius + spec.half.x);
-    auto local = Promzona::rotate(delta, -pose.yaw);
-    auto dx = std::max(0., std::abs(local.x) - spec.half.x), dz = std::max(0., std::abs(local.z) - spec.half.z);
+    const Promzona::Vec2 local = Promzona::rotate(delta, -pose.yaw);
+    const double dx = std::max(0., std::abs(local.x) - spec.half.x), dz = std::max(0., std::abs(local.z) - spec.half.z);
     return dx * dx + dz * dz < radius * radius;
 }
+
 bool inside(const Scene &scene, Vec3 p, const Box &b) {
     return footprint(scene, p, b) && p.y + height > b.lo.y + tolerance && p.y < b.hi.y - tolerance;
 }
+
 } // namespace
+
 void Player::look(float dx, float dy) {
-    yaw_ = std::remainder(yaw_ + dx * .00205f, 2.f * std::numbers::pi_v<float>);
-    pitch_ = std::clamp(pitch_ - dy * .00205f, -1.48f, 1.48f);
+    yaw_ = std::remainder(yaw_ + dx * kMouseSensitivity, 2.f * std::numbers::pi_v<float>);
+    pitch_ = std::clamp(pitch_ - dy * kMouseSensitivity, -kMaxPitch, kMaxPitch);
 }
+
 bool Player::wading() const {
     return feet_.y < gpu::kWaterY - .03f && std::abs(feet_.x) < gpu::kPoolHalfX && std::abs(feet_.z) < gpu::kPoolHalfZ;
 }
+
 void Player::move(const Scene &scene, Movement input, float dt) {
     previousEyeBase_ = feet_ + Vec3{0, stairOffset_, 0};
-    float startY = feet_.y;
-    bool startedGrounded = grounded_;
+    const float startY = feet_.y;
+    const bool startedGrounded = grounded_;
     const Vec3 forward{std::sin(yaw_), 0, -std::cos(yaw_)}, right{std::cos(yaw_), 0, std::sin(yaw_)};
-    Vec3 wish = normalize(forward * input.advance + right * input.strafe);
-    Vec3 travel = wish * ((wading() ? 2.8f : input.run ? 7.3f : 4.45f) * dt);
-    auto slide = [&](Vec3 delta) {
+    const Vec3 wish = normalize(forward * input.advance + right * input.strafe);
+    const Vec3 travel = wish * ((wading() ? kWadeSpeed : input.run ? kRunSpeed : kWalkSpeed) * dt);
+
+    // Moves along one axis unless something is in the way; low obstacles are stepped onto.
+    const auto slide = [&](Vec3 delta) {
         Vec3 next = feet_ + delta;
         float top = next.y;
         for (const Box &b : scene.collision)
@@ -55,24 +70,26 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     slide({travel.x, 0, 0});
     slide({0, 0, travel.z});
     float stepped = feet_.y - startY;
+
     if (input.jump && grounded_) {
-        vertical_ = wading() ? 6.0f : 6.8f;
+        vertical_ = wading() ? kWetJumpSpeed : kJumpSpeed;
         grounded_ = false;
     }
-    vertical_ = std::max(vertical_ - 18.f * dt, -20.f);
+    vertical_ = std::max(vertical_ - kGravity * dt, -kTerminalSpeed);
     float y = feet_.y + vertical_ * dt;
     grounded_ = false;
     for (const Box &b : scene.collision) {
         if (!footprint(scene, feet_, b))
             continue;
         if (vertical_ <= 0 && feet_.y >= b.hi.y - tolerance && y <= b.hi.y + tolerance) {
-            y = b.hi.y;
+            y = b.hi.y; // landed
             grounded_ = true;
         } else if (vertical_ > 0 && feet_.y + height <= b.lo.y + tolerance && y + height >= b.lo.y) {
-            y = b.lo.y - height;
+            y = b.lo.y - height; // bumped the head
             vertical_ = 0;
         }
     }
+    // Walking off a low edge keeps the feet on the ground instead of starting a fall.
     if (startedGrounded && !input.jump && !grounded_ && vertical_ <= 0) {
         float support = feet_.y - stepHeight - tolerance;
         for (const Box &b : scene.collision)
@@ -93,11 +110,11 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     if (grounded_)
         vertical_ = 0;
 }
+
 CameraView Player::view(float aspect, float alpha) const {
-    Vec3 f{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
-    Vec3 r = normalize(cross(f, {0, 1, 0}));
-    constexpr float tanHalf = .665f;
-    Vec3 eyeBase =
+    const Vec3 f{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
+    const Vec3 r = normalize(cross(f, {0, 1, 0}));
+    const Vec3 eyeBase =
         previousEyeBase_ + (feet_ + Vec3{0, stairOffset_, 0} - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);
-    return {eyeBase + Vec3{0, 1.54f, 0}, f, r * (tanHalf * aspect), cross(r, f) * tanHalf};
+    return {eyeBase + Vec3{0, kEyeHeight, 0}, f, r * (kTanHalfFov * aspect), cross(r, f) * kTanHalfFov};
 }

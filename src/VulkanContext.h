@@ -1,27 +1,29 @@
 #pragma once
 // Instance, surface, GPU selection, logical device and resource helpers.
 
-#include <functional>
-#include <string>
-
 #include "Vulkan.h"
 
+#include <concepts>
+#include <functional>
+#include <string>
+#include <utility>
+
 class VulkanContext {
-public:
+  public:
     VulkanContext(HINSTANCE instance, HWND window);
-    VulkanContext(const VulkanContext&) = delete;
-    VulkanContext& operator=(const VulkanContext&) = delete;
+    VulkanContext(const VulkanContext &) = delete;
+    VulkanContext &operator=(const VulkanContext &) = delete;
 
     [[nodiscard]] VkPhysicalDevice physicalDevice() const { return physicalDevice_; }
     [[nodiscard]] VkDevice device() const { return device_.get(); }
     [[nodiscard]] VkSurfaceKHR surface() const { return surface_; }
     [[nodiscard]] VkQueue queue() const { return queue_; }
     [[nodiscard]] std::uint32_t queueFamily() const { return queueFamily_; }
-    [[nodiscard]] const std::string& deviceName() const { return deviceName_; }
-    [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& rayTracingProperties() const {
+    [[nodiscard]] const std::string &deviceName() const { return deviceName_; }
+    [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR &rayTracingProperties() const {
         return rayTracingProperties_;
     }
-    [[nodiscard]] const VkPhysicalDeviceAccelerationStructurePropertiesKHR& accelerationStructureProperties() const {
+    [[nodiscard]] const VkPhysicalDeviceAccelerationStructurePropertiesKHR &accelerationStructureProperties() const {
         return accelerationStructureProperties_;
     }
 
@@ -32,13 +34,19 @@ public:
     [[nodiscard]] Image createImage(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage) const;
 
     // Records commands with `record`, submits them and waits until they finish.
-    void submitAndWait(const std::function<void(VkCommandBuffer)>& record) const;
+    template <std::invocable<VkCommandBuffer> Record> void submitAndWait(Record &&record) const {
+        beginCommands();
+        std::invoke(std::forward<Record>(record), commandBuffer_);
+        submitCommandsAndWait();
+    }
 
-private:
+  private:
     void createInstance();
     void pickPhysicalDevice();
     void createDevice();
-    [[nodiscard]] UniqueMemory allocate(const VkMemoryRequirements& requirements, VkMemoryPropertyFlags properties,
+    void beginCommands() const;
+    void submitCommandsAndWait() const;
+    [[nodiscard]] UniqueMemory allocate(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags properties,
                                         bool deviceAddress) const;
 
     UniqueInstance instance_;
@@ -53,5 +61,5 @@ private:
     UniqueDevice device_;
     VkQueue queue_ = VK_NULL_HANDLE;
     UniqueCommandPool commandPool_;
-    VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE;  // for submitAndWait()
+    VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE; // for submitAndWait()
 };

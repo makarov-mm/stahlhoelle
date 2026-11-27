@@ -38,7 +38,7 @@ void basin(Builder &b, float x, float z, float w, float d, float waterY) {
         b.box(Walkway, {x + j * .145f, 2.04f, z}, {.12f, .16f, 2 * d + .44f}, true);
 }
 void serviceGallery(Builder &b, int r) {
-    float x0 = gates[r - 1].x, x1 = r < int(gates.size()) ? gates[r].x : wingStart + 10 * cellWidth;
+    float x0 = gates[r - 1].x, x1 = r < int(gates.size()) ? gates[r].x : wingEnd;
     float x = (x0 + x1) * .5f;
     blower(b, r, {x, 4.9f, 9.51f}, r == 1 ? .84f : 1.14f);
     if (r != 1 && (r % 2 == 0 || r == 5))
@@ -56,7 +56,7 @@ void serviceGallery(Builder &b, int r) {
 void sphere(Builder &b, Finish f, float r) {
     constexpr int rings = 12, sides = 20;
     auto at = [&](int j, int k) {
-        float p = 3.14159265f * (float(j) / rings - .5f), a = tau * (k % sides) / sides;
+        float p = std::numbers::pi_v<float> * (float(j) / rings - .5f), a = tau * (k % sides) / sides;
         return Vec3{r * std::cos(p) * std::cos(a), r * std::sin(p), r * std::cos(p) * std::sin(a)};
     };
     for (int j = 0; j < rings; j++)
@@ -69,9 +69,10 @@ void sphere(Builder &b, Finish f, float r) {
                 b.triangle(face, a, at(j + 1, k), c);
         }
 }
-void actorGeometry(Builder &b, unsigned i) {
-    const auto &s = actorSpecs()[i];
-    auto h = s.half;
+void actorGeometry(Builder &b, std::size_t actor) {
+    const ActorSpec &s = actorSpecs()[actor];
+    const Vec3 h = s.half;
+    const auto i = static_cast<unsigned>(actor);
     b.group(s.room, Motion::Actor, -1, i);
     if (s.ball)
         sphere(b,

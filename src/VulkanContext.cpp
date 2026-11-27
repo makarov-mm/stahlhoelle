@@ -3,16 +3,16 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <print>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 namespace {
 
-constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
+constexpr const char *kValidationLayer = "VK_LAYER_KHRONOS_validation";
 #ifdef NDEBUG
 constexpr bool kWantValidation = false;
 #else
@@ -20,15 +20,14 @@ constexpr bool kWantValidation = true;
 #endif
 
 constexpr std::array kDeviceExtensions{
-    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-    VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+    VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
     VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
-    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,  // required by acceleration structures
+    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, // required by acceleration structures
 };
 
 // Called from inside the Vulkan loader: must not throw, hence fprintf.
 VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT, VkDebugUtilsMessageTypeFlagsEXT,
-                                             const VkDebugUtilsMessengerCallbackDataEXT* data, void*) {
+                                             const VkDebugUtilsMessengerCallbackDataEXT *data, void *) {
     std::fprintf(stderr, "[Vulkan] %s\n", data->pMessage);
     return VK_FALSE;
 }
@@ -38,7 +37,7 @@ bool hasInstanceLayer(std::string_view name) {
     vkEnumerateInstanceLayerProperties(&count, nullptr);
     std::vector<VkLayerProperties> layers(count);
     vkEnumerateInstanceLayerProperties(&count, layers.data());
-    return std::ranges::any_of(layers, [&](const VkLayerProperties& layer) { return name == layer.layerName; });
+    return std::ranges::any_of(layers, [&](const VkLayerProperties &layer) { return name == layer.layerName; });
 }
 
 bool hasDeviceExtensions(VkPhysicalDevice device) {
@@ -48,7 +47,7 @@ bool hasDeviceExtensions(VkPhysicalDevice device) {
     vkEnumerateDeviceExtensionProperties(device, nullptr, &count, available.data());
     return std::ranges::all_of(kDeviceExtensions, [&](std::string_view required) {
         return std::ranges::any_of(available,
-                                   [&](const VkExtensionProperties& e) { return required == e.extensionName; });
+                                   [&](const VkExtensionProperties &e) { return required == e.extensionName; });
     });
 }
 
@@ -77,15 +76,16 @@ std::optional<std::uint32_t> findQueueFamily(VkPhysicalDevice device, VkSurfaceK
         VkBool32 present = VK_FALSE;
         vkGetPhysicalDeviceSurfaceSupportKHR(device, i, surface, &present);
         constexpr VkQueueFlags required = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
-        if ((families[i].queueFlags & required) == required && present) return i;
+        if ((families[i].queueFlags & required) == required && present)
+            return i;
     }
     return std::nullopt;
 }
 
-template <typename Function>
-void load(VkDevice device, Function& function, const char* name) {
+template <typename Function> void load(VkDevice device, Function &function, const char *name) {
     function = reinterpret_cast<Function>(vkGetDeviceProcAddr(device, name));
-    if (!function) throw std::runtime_error(std::format("{} is not available", name));
+    if (!function)
+        throw std::runtime_error(std::format("{} is not available", name));
 }
 
 } // namespace
@@ -117,14 +117,16 @@ VulkanContext::VulkanContext(HINSTANCE instance, HWND window) {
 }
 
 void VulkanContext::createInstance() {
-    const bool requested=kWantValidation || GetEnvironmentVariableW(L"UNDERTOW_VALIDATE",nullptr,0)>0;
+    // Debug builds validate; a release build does if UNDERTOW_VALIDATE is set to anything.
+    const bool requested = kWantValidation || GetEnvironmentVariableW(L"UNDERTOW_VALIDATE", nullptr, 0) > 0;
     const bool validation = requested && hasInstanceLayer(kValidationLayer);
     if (requested && !validation) {
         std::println(stderr, "{} is not installed; running without validation.", kValidationLayer);
     }
 
-    std::vector<const char*> extensions{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
-    if (validation) extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+    std::vector<const char *> extensions{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    if (validation)
+        extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 
     const VkDebugUtilsMessengerCreateInfoEXT messengerInfo{
         .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
@@ -134,12 +136,11 @@ void VulkanContext::createInstance() {
                        VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
         .pfnUserCallback = debugCallback,
     };
-    const VkApplicationInfo appInfo{.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-                                    .pApplicationName = "Undertow",
-                                    .apiVersion = VK_API_VERSION_1_3};
+    const VkApplicationInfo appInfo{
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Undertow", .apiVersion = VK_API_VERSION_1_3};
     const VkInstanceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-        .pNext = validation ? &messengerInfo : nullptr,  // also covers vkCreateInstance itself
+        .pNext = validation ? &messengerInfo : nullptr, // also covers vkCreateInstance itself
         .pApplicationInfo = &appInfo,
         .enabledLayerCount = validation ? 1u : 0u,
         .ppEnabledLayerNames = &kValidationLayer,
@@ -153,6 +154,8 @@ void VulkanContext::createInstance() {
     if (validation) {
         const auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
+        if (!create)
+            throw std::runtime_error("vkCreateDebugUtilsMessengerEXT is not available");
         VkDebugUtilsMessengerEXT messenger = VK_NULL_HANDLE;
         check(create(instance, &messengerInfo, nullptr, &messenger));
         debugMessenger_ = {instance, messenger};
@@ -189,14 +192,14 @@ void VulkanContext::pickPhysicalDevice() {
                                  "A ray-tracing capable GPU and current drivers are required.");
     }
 
-    accelerationStructureProperties_ = {
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+    accelerationStructureProperties_ = {.sType =
+                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
     rayTracingProperties_ = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR,
                              .pNext = &accelerationStructureProperties_};
     VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
                                            .pNext = &rayTracingProperties_};
     vkGetPhysicalDeviceProperties2(physicalDevice_, &properties);
-    rayTracingProperties_.pNext = nullptr;  // the chain was only for the query
+    rayTracingProperties_.pNext = nullptr; // the chain was only for the query
     deviceName_ = properties.properties.deviceName;
     vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties_);
     std::println("GPU: {}", deviceName_);
@@ -245,7 +248,7 @@ void VulkanContext::createDevice() {
     load(device, vkrt.cmdTraceRays, "vkCmdTraceRaysKHR");
 }
 
-UniqueMemory VulkanContext::allocate(const VkMemoryRequirements& requirements, VkMemoryPropertyFlags properties,
+UniqueMemory VulkanContext::allocate(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags properties,
                                      bool deviceAddress) const {
     std::optional<std::uint32_t> type;
     for (std::uint32_t i = 0; i < memoryProperties_.memoryTypeCount && !type; ++i) {
@@ -254,7 +257,8 @@ UniqueMemory VulkanContext::allocate(const VkMemoryRequirements& requirements, V
             type = i;
         }
     }
-    if (!type) throw std::runtime_error("No suitable memory type");
+    if (!type)
+        throw std::runtime_error("No suitable memory type");
 
     const VkMemoryAllocateFlagsInfo flags{.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO,
                                           .flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT};
@@ -327,19 +331,20 @@ Image VulkanContext::createImage(VkExtent2D extent, VkFormat format, VkImageUsag
     return result;
 }
 
-void VulkanContext::submitAndWait(const std::function<void(VkCommandBuffer)>& record) const {
+void VulkanContext::beginCommands() const {
     check(vkResetCommandBuffer(commandBuffer_, 0));
     const VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                              .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     check(vkBeginCommandBuffer(commandBuffer_, &beginInfo));
-    record(commandBuffer_);
+}
+
+void VulkanContext::submitCommandsAndWait() const {
     check(vkEndCommandBuffer(commandBuffer_));
 
     const VkCommandBufferSubmitInfo commandInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
                                                 .commandBuffer = commandBuffer_};
-    const VkSubmitInfo2 submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-                               .commandBufferInfoCount = 1,
-                               .pCommandBufferInfos = &commandInfo};
+    const VkSubmitInfo2 submit{
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &commandInfo};
     check(vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE));
     check(vkQueueWaitIdle(queue_));
 }

@@ -1,10 +1,40 @@
 #pragma once
+// Puzzle state of the station: gates, consoles, the optical bench and the star chart.
+
 #include "Workshop.h"
+
 #include <array>
 #include <cstdint>
+#include <string_view>
+
 struct Scene;
 class Player;
 struct Movement;
+
+// A field of `width` bits at `shift` in a packed state word.
+struct BitField {
+    unsigned shift, width;
+
+    [[nodiscard]] constexpr unsigned mask() const { return ((1u << width) - 1u) << shift; }
+    [[nodiscard]] constexpr unsigned get(unsigned word) const { return (word & mask()) >> shift; }
+    // Stores `value` modulo the range of the field.
+    [[nodiscard]] constexpr unsigned set(unsigned word, unsigned value) const {
+        return (word & ~mask()) | ((value << shift) & mask());
+    }
+};
+
+// Layout of Station::state. The shaders read the same word (FrameConstants::state.y).
+namespace stationBits {
+inline constexpr unsigned relayA = 1u << 0, relayB = 1u << 1, relays = relayA | relayB;
+inline constexpr BitField pressure{3, 4};
+inline constexpr BitField mirrors{8, 2}; // one bit per mirror: turned to +45 degrees
+inline constexpr BitField coils{11, 3}, channel{15, 2}, detent{18, 3};
+// Bit 21 is gpu::kReceiverLit.
+inline constexpr BitField tankA{22, 3}, tankB{25, 2}, latches{28, 2};
+inline constexpr unsigned flightPathAccepted = 1u << 31;
+} // namespace stationBits
+
+// A sliding gate in a bulkhead. Gates 0..7 open on a bit of Station::state, the rest on a cleared wing cell.
 struct Gate {
     float x, z;
     unsigned unlock;
@@ -16,7 +46,7 @@ inline constexpr std::array<Gate, 17> gates{{{11.15f, -7, 1u << 2},
                                              {69.f, .4f, 1u << 17},
                                              {85.6f, -10.f, 1u << 27},
                                              {102.4f, .4f, 1u << 30},
-                                             {wingStart + 0 * cellWidth, 1.f, 1u << 31},
+                                             {wingStart + 0 * cellWidth, 1.f, stationBits::flightPathAccepted},
                                              {wingStart + 1 * cellWidth, -10.f, 0u},
                                              {wingStart + 2 * cellWidth, 1.f, 0u},
                                              {wingStart + 3 * cellWidth, -10.f, 0u},
@@ -28,52 +58,91 @@ inline constexpr std::array<Gate, 17> gates{{{11.15f, -7, 1u << 2},
                                              {wingStart + 9 * cellWidth, -10.f, 0u}}};
 inline constexpr int roomCount = int(gates.size()) + 1;
 inline constexpr float floorY = 1.2f, gateHeight = 3.5f, gateHalfWidth = 1.9f, gateTravel = 3.82f;
+
+// A console the player operates with E. `name` is engraved on its front.
 struct Terminal {
     Vec3 position;
     int room;
-    const char *name;
+    std::string_view name;
 };
-inline constexpr std::array<Terminal, 24> terminals{{{{-8.65f, 1.2f, 4.6f}, 0, "A"},
-                                                     {{8.55f, 1.2f, -13.8f}, 0, "B"},
-                                                     {{8.3f, 1.2f, -6.6f}, 0, "PUMP"},
-                                                     {{14.8f, 1.2f, -10.4f}, 1, "+3"},
-                                                     {{14.8f, 1.2f, -.2f}, 1, "-2"},
-                                                     {{23.2f, 1.2f, -6.1f}, 2, "M1"},
-                                                     {{26.4f, 1.2f, -10.75f}, 2, "M2"},
-                                                     {{39.05f, 1.2f, -8.7f}, 3, "L"},
-                                                     {{44.2f, 1.2f, -8.7f}, 3, "C"},
-                                                     {{49.35f, 1.2f, -8.7f}, 3, "R"},
-                                                     {{57.7f, 1.2f, -6.5f}, 4, "TUNE"},
-                                                     {{64.3f, 1.2f, -6.5f}, 4, "SEND"},
-                                                     {{30.2f, 1.2f, -7.1f}, 2, "CRYSTAL"},
-                                                     {{72.03f, 1.2f, -7.2f}, 5, "FILL A"},
-                                                     {{77.2f, 1.2f, -7.2f}, 5, "A TO B"},
-                                                     {{82.37f, 1.2f, -7.2f}, 5, "DRAIN B"},
-                                                     {{94.f, 1.2f, -7.3f}, 6, "LATCH"},
-                                                     {{cellX(9) + -6.f, 1.2f, 0.f}, 9, "OUTLET"},
-                                                     {{cellX(11) + -5.f, 1.2f, 0.f}, 11, "BLOWER"},
-                                                     {{cellX(11) + 3.f, 1.2f, 0.f}, 11, "VANE"},
-                                                     {{cellX(13) + -5.f, 1.2f, 0.f}, 13, "FLOOD"},
-                                                     {{cellX(14) + -5.f, 1.2f, 0.f}, 14, "SWING"},
-                                                     {{cellX(17) + -5.f, 1.2f, 0.f}, 17, "LIFT"},
-                                                     {{cellX(17) + 3.f, 1.2f, 0.f}, 17, "TRAVEL"}}};
+// Indices into `terminals`.
+namespace terminal {
+enum : int {
+    relayA,
+    relayB,
+    pump,
+    pressureUp,
+    pressureDown,
+    mirror1,
+    mirror2,
+    coilLeft,
+    coilCentre,
+    coilRight,
+    tune,
+    send,
+    crystal,
+    fillA,
+    pourAToB,
+    drainB,
+    latch,
+    outlet,
+    blower,
+    vane,
+    flood,
+    swing,
+    lift,
+    travel,
+    count
+};
+} // namespace terminal
+inline constexpr std::array<Terminal, terminal::count> terminals{{
+    {{-8.65f, 1.2f, 4.6f}, rooms::intake, "A"},
+    {{8.55f, 1.2f, -13.8f}, rooms::intake, "B"},
+    {{8.3f, 1.2f, -6.6f}, rooms::intake, "PUMP"},
+    {{14.8f, 1.2f, -10.4f}, rooms::pressureTrim, "+3"},
+    {{14.8f, 1.2f, -.2f}, rooms::pressureTrim, "-2"},
+    {{23.2f, 1.2f, -6.1f}, rooms::optics, "M1"},
+    {{26.4f, 1.2f, -10.75f}, rooms::optics, "M2"},
+    {{39.05f, 1.2f, -8.7f}, rooms::inductionGrid, "L"},
+    {{44.2f, 1.2f, -8.7f}, rooms::inductionGrid, "C"},
+    {{49.35f, 1.2f, -8.7f}, rooms::inductionGrid, "R"},
+    {{57.7f, 1.2f, -6.5f}, rooms::observatory, "TUNE"},
+    {{64.3f, 1.2f, -6.5f}, rooms::observatory, "SEND"},
+    {{30.2f, 1.2f, -7.1f}, rooms::optics, "CRYSTAL"},
+    {{72.03f, 1.2f, -7.2f}, rooms::cryogenics, "FILL A"},
+    {{77.2f, 1.2f, -7.2f}, rooms::cryogenics, "A TO B"},
+    {{82.37f, 1.2f, -7.2f}, rooms::cryogenics, "DRAIN B"},
+    {{94.f, 1.2f, -7.3f}, rooms::resonance, "LATCH"},
+    {{cellX(rooms::shotSilo) - 6.f, 1.2f, 0.f}, rooms::shotSilo, "OUTLET"},
+    {{cellX(rooms::windTunnel) - 5.f, 1.2f, 0.f}, rooms::windTunnel, "BLOWER"},
+    {{cellX(rooms::windTunnel) + 3.f, 1.2f, 0.f}, rooms::windTunnel, "VANE"},
+    {{cellX(rooms::tidalWell) - 5.f, 1.2f, 0.f}, rooms::tidalWell, "FLOOD"},
+    {{cellX(rooms::bellFoundry) - 5.f, 1.2f, 0.f}, rooms::bellFoundry, "SWING"},
+    {{cellX(rooms::polarCrane) - 5.f, 1.2f, 0.f}, rooms::polarCrane, "LIFT"},
+    {{cellX(rooms::polarCrane) + 3.f, 1.2f, 0.f}, rooms::polarCrane, "TRAVEL"},
+}};
+inline constexpr int crystalControl = terminal::crystal;
+
+// ---- Optical bench -------------------------------------------------------------
+
 inline constexpr Vec3 beamSource{20.5f, 3.12f, -8.5f}, receiver{33.55f, 4.23f, -9.52f};
 inline constexpr std::array<Vec3, 2> mirrorCenters{{{26.f, 3.12f, -8.5f}, {26.f, 3.12f, -13.f}}};
 inline constexpr Vec3 crystalPivot{29.65f, 0, -12.34f};
-inline constexpr int crystalControl = 12, crystalSides = 7, maxBeamSegments = 12;
-inline constexpr unsigned crystalDetentMask = 7u << 18, opticsMask = crystalDetentMask | (3u << 8);
+inline constexpr int crystalSides = 7, maxBeamSegments = 12;
 inline constexpr float receiverRadius = .22f;
+
 struct CrystalFacet {
     Vec3 a, b, c;
 };
-const std::array<CrystalFacet, crystalSides * 10> &crystalFacets();
+// Triangles of the crystal about its pivot; shared by the glass mesh and the beam tracer.
+[[nodiscard]] const std::array<CrystalFacet, crystalSides * 10> &crystalFacets();
+
+// Yaw of the two mirrors and of the crystal, radians.
 using OpticsPose = std::array<float, 3>;
 inline constexpr float eighthTurn = .7853981633974483f;
 inline constexpr OpticsPose homePose{-eighthTurn, -eighthTurn, 0};
-inline constexpr unsigned flightPathAccepted = 1u << 31;
-inline constexpr std::array<int, 5> starRoute{0, 3, 4, 7, 8};
-inline constexpr Vec3 starPlate(int i) { return {107.4f + 3.25f * (i % 3), floorY, -3.0f - 3.25f * (i / 3)}; }
-Vec3 mirrorNormal(const OpticsPose &pose, int mirror);
+[[nodiscard]] Vec3 mirrorNormal(const OpticsPose &pose, int mirror);
+
 struct BeamSegment {
     Vec3 a, b;
     bool inGlass{};
@@ -81,35 +150,50 @@ struct BeamSegment {
 struct BeamPath {
     std::array<BeamSegment, maxBeamSegments> segments{};
     int count{};
-    Vec3 impactNormal{};
+    Vec3 impactNormal{}; // zero if the path was cut short
     bool received{};
 };
-int roomAt(float x);
-int nearbyTerminal(Vec3 feet, Vec3 facing = {});
-BeamPath traceBench(const OpticsPose &pose);
-unsigned coilLights(unsigned state);
+// Follows the beam from its source through mirrors and crystal until something absorbs it.
+[[nodiscard]] BeamPath traceBench(const OpticsPose &pose);
+
+// ---- Launch dock ---------------------------------------------------------------
+
+// Floor plates to step on, in order.
+inline constexpr std::array<int, 5> starRoute{0, 3, 4, 7, 8};
+constexpr Vec3 starPlate(int i) { return {107.4f + 3.25f * (i % 3), floorY, -3.0f - 3.25f * (i / 3)}; }
+
+[[nodiscard]] int roomAt(float x);
+// Index of the console within reach that the player most nearly faces, or -1.
+[[nodiscard]] int nearbyTerminal(Vec3 feet, Vec3 facing = {});
+[[nodiscard]] unsigned coilLights(unsigned state);
+
 class Station {
   public:
-    unsigned state = 2u << 11; // centre induction coil starts energised
-    std::array<float, gates.size()> lift{};
+    unsigned state = stationBits::coils.set(0, 2); // centre induction coil starts energised
+    std::array<float, gates.size()> lift{};        // how far each gate has risen
     OpticsPose pose = homePose;
     BeamPath beam = traceBench(homePose);
-    float errorTime{}, phase{};
-    unsigned stars{};
+    float errorTime{}; // seconds left of the "wrong input" feedback
+    float phase{};     // resonance sweep, 0..1
+    unsigned stars{};  // plates of the star route visited so far
     Workshop wing;
-    bool finished() const { return (wing.cleared & (1u << 9)) != 0; }
-    bool gateOpen(int i) const {
-        return i < 8 ? (state & gates[i].unlock) != 0 : (wing.cleared & (1u << (i - 8))) != 0;
+
+    [[nodiscard]] bool finished() const { return (wing.cleared & (1u << (wingRooms - 1))) != 0; }
+    [[nodiscard]] bool gateOpen(int i) const {
+        return i < wingFirst ? (state & gates[i].unlock) != 0 : (wing.cleared & (1u << (i - wingFirst))) != 0;
     }
 
+    // Operates console `id`; ignored unless its room is reachable and still unsolved.
     void use(int id);
     void advanceOptics(float dt);
     void tick(Scene &scene, Vec3 player, float dt, Vec3 drive = {}, Vec3 aim = {0, 0, -1});
+    // One fixed step of the station followed by the player, who rides whatever stands under the feet.
     void stepPlayer(Scene &, Player &, Movement, float dt, Vec3 aim);
     void reset(Scene &scene);
 
   private:
     void turnOptic(int axis);
+
     OpticsPose startPose = homePose, targetPose = homePose, turnTime{1, 1, 1};
     int lastPlate = -1;
     std::array<bool, gates.size()> approaching{};
