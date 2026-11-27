@@ -88,6 +88,7 @@ enum Finish {
     Spectrum,
     CircuitLamp,
     BeatLamp,
+    CargoLamp,
     Count
 };
 constexpr Finish nth(Finish first, int offset) { return static_cast<Finish>(first + offset); }
@@ -162,7 +163,8 @@ constexpr FinishData finishes[]{{{.245f, .229f, .19f}, .025f, kConcrete, 1},
                                 {{1, 1, 1}, 0, kDeckPlate, 4},
                                 {{1, 1, 1}, 0, kSpectrum, 4},
                                 {{1, 1, 1}, 0, kCircuitLamp, 4},
-                                {{1, 1, 1}, 0, kBeatLamp, 4}};
+                                {{1, 1, 1}, 0, kBeatLamp, 4},
+                                {{1, 1, 1}, 0, kCargoLamp, 4}};
 static_assert(std::size(finishes) == Count);
 
 // Collects geometry into one mesh per finish. group() closes the current set of meshes and starts
@@ -300,7 +302,7 @@ class Builder {
         flush();
         scene.firstActorBox = scene.collision.size();
         for (const ActorSpec &s : actorSpecs()) {
-            scene.actorPoses.push_back({s.origin});
+            scene.actorPoses.push_back({s.origin, 0, 0, s.room});
             scene.collision.push_back({s.origin - s.half, s.origin + s.half});
         }
         // Per-room lists of the boxes a player in that room can touch: its own actors and

@@ -23,6 +23,6 @@ class Checkpoint {
     std::filesystem::path file_;
     void *lock_{};
     bool preserveDamaged_{}, useBackup_{};
-    template <class Visit> static void fields(Visit &, Player &, Station &, float &, float &, float &, bool &);
+    template <class Visit> static void fields(Visit &, Player &, Station &, float &, float &, float &, bool &, int);
     static bool restore(const std::filesystem::path &, Player &, Station &, Scene &, bool &);
 };

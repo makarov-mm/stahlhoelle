@@ -151,7 +151,9 @@ const Instrument &instrument(int room) {
         {"LENS TOWER", "SET APERTURE TO 2 AND FOCUS TO 3 BEFORE EXPOSURE.", {"IRIS", "FOCUS", "EXPOSE"}},
         {"AIR MANIFOLD", "ISOLATE THE LEAK BEFORE PRESSURE REACHES THREE.", {"SEAL", "PUMP", "BLEED"}},
         {"SIPHON", "PRIME A THREE-UNIT HEAD; DRAIN INTO THE OTHER LEG.", {"PRIME", "SIPHON", "DRAIN"}},
-        {"TRACK SCALE", "THE BALANCE READS LEFT TWICE AS HEAVY AS RIGHT: 4:2.", {"LEFT +2", "RIGHT +1", "TARE"}},
+        {"TRACK SCALE",
+         "FETCH BOTH SIPHON WEIGHTS. LEFT CARRIES TWICE THE RIGHT.",
+         {"LEFT PAN", "RIGHT PAN", "CERTIFY"}},
         {"KILN GALLERY", "GLAZE NEEDS TWO HEAT CYCLES AND ONE QUENCH.", {"FIRE", "QUENCH", "INSPECT"}},
         {"POLARIZER", "CROSS BOTH OPTICAL AXES BY A QUARTER TURN.", {"AXIS A", "AXIS B", "ANALYSE"}},
         {"RATCHET", "ALTERNATE PAWLS TO ADVANCE FOUR TEETH WITHOUT SLIP.", {"PAWL L", "PAWL R", "REWIND"}},
@@ -198,7 +200,7 @@ std::string_view instrumentGoal(int room) {
         "FOCUS THE LENS: APERTURE PLUS FOCUS IS FIVE; FOCUS LEADS BY ONE.",
         "BRING THE ISOLATED MANIFOLD TO WORKING PRESSURE.",
         "SEND A THREE-UNIT HEAD THROUGH THE SECOND LEG.",
-        "BALANCE SIX TONNES; THE LEFT PAN CARRIES TWICE THE RIGHT.",
+        "FETCH SIX KG FROM THE SIPHON. BALANCE BOTH PANS, THEN CERTIFY.",
         "INSPECT A DOUBLE-FIRED, SINGLE-QUENCHED GLAZE.",
         "SET THE AXES A QUARTER TURN APART, WITH A LEADING.",
         "ADVANCE THE RATCHET THROUGH FOUR TEETH WITHOUT SLIPPING.",
@@ -406,14 +408,8 @@ DeviceResult operate(int index, Reading &v, int k, int phase) {
             return DeviceResult::rejected;
         }
         break;
-    case sideRoom::trackScale: // a: left pan in steps of two, b: right pan in steps of one.
-        if (k == 0)
-            a = (a + 2) % 8;
-        else if (k == 1)
-            b = (b + 1) % 5;
-        else
-            v = {};
-        return advance(a == 4 && b == 2);
+    case sideRoom::trackScale: // Registers are live readings from the physical pans.
+        return k == 2 ? submit(a == 4 && b == 2) : DeviceResult::idle;
     case sideRoom::kilnGallery: // a: heat cycles, b: quenched after exactly two of them.
         if (k == 0) {
             a = std::min(3, a + 1);

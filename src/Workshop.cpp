@@ -32,6 +32,11 @@ float eastWall(int room) { return room < int(gates.size()) ? gates[room].x : win
 
 } // namespace
 
+Vec3 cargoReceiver(int room) {
+    const Vec3 c = deckRoom(room).center;
+    return c + (room == mainRooms + sideRoom::zenithReader ? Vec3{-2.8f, 1.62f, 2.5f} : Vec3{-2.8f, 1.34f, 2.5f});
+}
+
 const std::vector<ActorSpec> &actorSpecs() {
     static const auto list = [] {
         std::vector<ActorSpec> out;
@@ -68,6 +73,21 @@ const std::vector<ActorSpec> &actorSpecs() {
         prop(rooms::polarCrane, Role::Carriage, -4, 6.55f, -8, {.94f, .37f, .86f}, 0);
         for (int r = wingFirst; r < wingFirst + wingRooms; ++r)
             prop(r, Role::Loose, 7.8f, 1.72f, 5.1f, {.48f, .52f, .53f}, 5, false, true);
+        for (int room = mainRooms; room < totalRooms; ++room) {
+            const DeckRoom d = deckRoom(room);
+            const Vec3 p = d.center + Vec3{-5.2f, .37f, d.slot == 0 ? -7.4f * d.side : -2.3f};
+            const bool ball = d.slot != 0 && (room - mainRooms) % 3 == 2;
+            add(room, Role::Loose, p.x, p.y, p.z, {.37f, .37f, .37f}, ball ? 3.f : 4.f, ball, true);
+        }
+        const auto cargo = [&](int source, Role role, float x, float size, float kg, bool ball = false) {
+            const int room = mainRooms + source;
+            const Vec3 p = deckRoom(room).center + Vec3{x, size, 1.8f};
+            add(room, role, p.x, p.y, p.z, {size, size, size}, kg, ball, true);
+        };
+        cargo(sideRoom::spectralMixer, Role::Filter, -2.8f, .32f, 1);
+        cargo(sideRoom::siphon, Role::HeavyStandard, -2.8f, .40f, 4);
+        cargo(sideRoom::siphon, Role::LightStandard, 2.8f, .29f, 2);
+        cargo(sideRoom::footfallCipher, Role::Sample, -2.8f, .27f, 1, true);
         return out;
     }();
     return list;
@@ -97,7 +117,7 @@ void Workshop::resetBody(std::size_t i) {
     b.setMass(s.kg);
     b.restitution = s.ball ? .24 : .04;
     b.friction = s.ball ? .22 : .64;
-    poses[i] = {s.origin};
+    poses[i] = {s.origin, 0, 0, s.room};
     spin[i] = 0;
 }
 
@@ -105,7 +125,16 @@ void Workshop::resetBody(std::size_t i) {
 void Workshop::sync(Scene &scene, std::size_t i) {
     const Body &b = bodies[i];
     const ActorSpec &s = actorSpecs()[i];
-    poses[i] = {centre(b), float(b.angle), spin[i]};
+    const Vec3 p = centre(b);
+    const int owner = s.portable ? roomAt(p) : s.room;
+    const int oldRoom = scene.actorPoses[i].room;
+    if (owner != oldRoom) {
+        const auto box = scene.firstActorBox + i;
+        std::erase(scene.solids[oldRoom], box);
+        scene.solids[owner].push_back(box);
+        ++scene.actorRoomRevision;
+    }
+    poses[i] = {p, float(b.angle), spin[i], owner};
     scene.actorPoses[i] = poses[i];
     const float c = float(std::abs(std::cos(b.angle))), t = float(std::abs(std::sin(b.angle)));
     const Vec3 h = s.ball ? s.half : Vec3{c * s.half.x + t * s.half.z, s.half.y, t * s.half.x + c * s.half.z};
@@ -114,13 +143,13 @@ void Workshop::sync(Scene &scene, std::size_t i) {
 
 void Workshop::resetCell(Scene &scene, int room) {
     for (std::size_t i = 0; i < bodies.size(); ++i)
-        if (actorSpecs()[i].room == room) {
+        if (actorSpecs()[i].room == room || poses[i].room == room) {
             if (held == int(i))
                 held = -1;
             resetBody(i);
             sync(scene, i);
         }
-    if (room >= wingFirst) {
+    if (room >= wingFirst && room < mainRooms) {
         const int k = room - wingFirst;
         score[k] = 0;
         switches[k] = 0;
@@ -148,7 +177,8 @@ int Workshop::pointed(int room, Vec3 eye, Vec3 ray) const {
     int found = -1;
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ActorSpec &s = actorSpecs()[i];
-        if (s.room != room || !s.portable)
+        if (!s.portable ||
+            (poses[i].room != room && parentRoom(poses[i].room) != room && parentRoom(room) != poses[i].room))
             continue;
         const Vec3 delta = poses[i].p - eye;
         const float t = dot(delta, ray);
@@ -202,14 +232,19 @@ void Workshop::control(int room, int channel) {
 // Static boxes of the room for the contact solver, taken from the player's collision boxes.
 void Workshop::rebuildWalls(const Scene &scene, int room) {
     walls.clear();
-    const float lo = westWall(room), hi = eastWall(room);
-    for (std::size_t i = 0; i < scene.firstActorBox; ++i) {
+    std::vector<std::size_t> indices;
+    for (int r = 0; r < totalRooms; ++r) {
+        nearbyRooms[r] = r == room || parentRoom(r) == room || parentRoom(room) == r;
+        if (nearbyRooms[r])
+            for (auto id : scene.solids[r])
+                if (id < scene.firstActorBox)
+                    indices.push_back(id);
+    }
+    std::ranges::sort(indices);
+    auto duplicates = std::ranges::unique(indices);
+    indices.erase(duplicates.begin(), duplicates.end());
+    for (auto i : indices) {
         const Box &box = scene.collision[i];
-        if (box.hi.x < lo || box.lo.x > hi || box.hi.y <= floorY + .025f)
-            continue;
-        // Door bodies stay inside their own training cell. Door motion remains authoritative for the player.
-        if (std::ranges::contains(scene.doorColliders, i))
-            continue;
         Body w;
         w.id = kFirstWallId + static_cast<std::uint32_t>(i);
         w.p = {(box.lo.x + box.hi.x) * .5, (box.lo.z + box.hi.z) * .5};
@@ -225,21 +260,33 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     if (dt <= 0)
         return;
     const auto &specs = actorSpecs();
-    if (held >= 0 && specs[held].room != room)
-        held = -1;
+    if (held >= 0 && length(poses[held].p - (feet + Vec3{0, kEyeHeight, 0})) > 5.f)
+        release({}, false);
     if (previousRoom != room) {
         contacts.clear();
         rebuildWalls(scene, room);
         previousRoom = room;
     }
+    for (Body &wall : walls) {
+        const Box &box = scene.collision[wall.id - kFirstWallId];
+        wall.height = (box.hi.y + box.lo.y) * .5;
+        wall.verticalExtent = box.hi.y - box.lo.y;
+    }
+    const auto relevant = [&](std::size_t i) {
+        const int owner = poses[i].room;
+        return owner == room || int(i) == held || (specs[i].portable && nearbyRooms[owner]);
+    };
     active.clear();
-    for (std::size_t i = 0; i < bodies.size(); ++i)
-        if (specs[i].room == room)
+    simulating.resize(bodies.size());
+    for (std::size_t i = 0; i < bodies.size(); ++i) {
+        simulating[i] = relevant(i);
+        if (simulating[i])
             active.push_back(&bodies[i]);
+    }
     if (active.empty())
         return;
 
-    const bool inWing = room >= wingFirst;
+    const bool inWing = room >= wingFirst && room < mainRooms;
     const int k = std::max(0, room - wingFirst);
     const float cx = cellX(room);
     const unsigned sw = inWing ? switches[k] : 0;
@@ -271,7 +318,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     // They feed the same contact and player collision meshes as loose bodies.
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (s.room != room)
+        if (!simulating[i])
             continue;
         Body &b = bodies[i];
         if (s.role == Role::Pan) {
@@ -316,7 +363,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     // ---- Forces and vertical motion of the loose bodies -----------------------
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (s.room != room)
+        if (!simulating[i])
             continue;
         Body &b = bodies[i];
         if (b.isStatic())
@@ -324,7 +371,9 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         const bool carried = int(i) == held;
         const Vec3 p = centre(b);
         double ay = -gravity, ax = 0, az = 0;
-        const bool airborne = b.height - s.half.y > floorY + .045;
+        const int owner = poses[i].room;
+        const float base = owner >= mainRooms ? deckRoom(owner).base : floorY;
+        const bool airborne = b.height - s.half.y > base + .045;
         if (carried) {
             // A critically damped spring pulls the body to a point in front of the eyes.
             Vec3 delta = feet + Vec3{0, kEyeHeight, 0} + aim * 2.05f - p;
@@ -371,7 +420,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         b.height += b.verticalSpeed * dt;
 
         // The contact solver is planar: floors, ceilings and stacking are resolved here.
-        double floor = floorY, ceiling = 1e6;
+        double floor = owner > rooms::intake && owner < mainRooms ? floorY : -30., ceiling = 1e6;
         if (s.role == Role::Marble && p.x < cx + 6.2f && std::abs(p.z + 8) < 1.72f)
             floor = 1.39 + std::max(0.f, cx + 6.2f - p.x) * .19;
         const auto overlaps = [&](double x, double z, double halfW, double halfH) {
@@ -401,7 +450,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             b.verticalSpeed = b.verticalSpeed < -.90 ? -b.verticalSpeed * b.restitution : std::max(0., b.verticalSpeed);
         }
         // A ball falling through the hoop.
-        if (s.role == Role::Toss && b.verticalSpeed < 0 && old > 3.30 && b.height <= 3.30 &&
+        if (room == rooms::arcCourt && s.role == Role::Toss && b.verticalSpeed < 0 && old > 3.30 && b.height <= 3.30 &&
             planar(centre(b), {cx + 3, 0, -9}) < 1.05f && !carried)
             achieved = true;
     }
@@ -416,8 +465,16 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     walker.verticalExtent = 1.6;
     walker.p = {feet.x + drive.x * dt, feet.z + drive.z * dt};
     walker.v = {drive.x, drive.z};
-    for (Body &w : walls)
-        active.push_back(&w);
+    const std::size_t actorCount = active.size();
+    for (Body &w : walls) {
+        const auto close = [&](const Body *b) {
+            return std::abs(w.height - b->height) < (w.verticalExtent + b->verticalExtent) * .5 &&
+                   std::abs(w.p.x - b->p.x) < w.halfW + b->halfW + b->halfH + .25 &&
+                   std::abs(w.p.z - b->p.z) < w.halfH + b->halfW + b->halfH + .25;
+        };
+        if (std::ranges::any_of(std::span(active).first(actorCount), close))
+            active.push_back(&w);
+    }
     active.push_back(&walker);
     contacts.step(active, dt);
 
@@ -434,10 +491,13 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             relayHit = true;
     }
 
+    if (room == mainRooms + sideRoom::trackScale)
+        scaleLoad = {};
+    bool filterInBeam = false;
     // ---- Constraints, publication and goals ----------------------------------
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (s.room != room)
+        if (!simulating[i])
             continue;
         Body &b = bodies[i];
         if (s.role == Role::Bob) {
@@ -451,27 +511,48 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             b.verticalSpeed = vel.y;
             achieved |= p.x > cx + 3.05f;
         }
-        if (!b.isStatic()) {
+        if (!s.portable && !b.isStatic()) {
             // Keep clear of the bulkheads and the side walls.
             const float lo = room ? westWall(room) + .48f : -10.f;
             const float hi = room < int(gates.size()) ? eastWall(room) - .48f : wingEnd - .5f;
             b.p.x = std::clamp(b.p.x, double(lo + s.half.x), double(hi - s.half.x));
             b.p.z = std::clamp(b.p.z, double(-15.6 + s.half.z), double(9.6 - s.half.z));
-            if (s.ball)
-                spin[i] = std::remainder(spin[i] + float(b.v.x) * dt / s.half.y, tau);
+        }
+        if (s.ball)
+            spin[i] = std::remainder(spin[i] + float(b.v.x) * dt / s.half.y, tau);
+        if (b.height < -15.) {
+            resetBody(i);
+            if (held == int(i))
+                held = -1;
         }
         const Vec3 p = centre(b);
         changed |= length(p - poses[i].p) > .00001f || std::abs(float(b.angle) - poses[i].yaw) > .00001f ||
                    spin[i] != poses[i].roll;
         auto oldPose = poses[i].p;
         for (const auto &water : scene.pools)
-            if (water.room == room && std::abs(p.x - water.center.x) < water.w &&
+            if (water.room == poses[i].room && std::abs(p.x - water.center.x) < water.w &&
                 std::abs(p.z - water.center.z) < water.d) {
                 float y = water.tidal ? scene.floodLevel : water.center.y;
                 if (oldPose.y - s.half.y >= y && p.y - s.half.y < y)
                     scene.disturb(p, .35f);
             }
         sync(scene, i);
+        if (room == mainRooms + sideRoom::zenithReader && s.role == Role::Filter && int(i) == held)
+            filterInBeam = length(p - cargoReceiver(room)) < .60f;
+        if (s.role == Role::Sample && poses[i].room == mainRooms + sideRoom::gasChromatograph && int(i) != held) {
+            const Vec3 inlet = cargoReceiver(poses[i].room);
+            if (oldPose.y >= inlet.y && p.y < inlet.y && planar(p, inlet) < .66f && b.verticalSpeed < -.6)
+                calibrated |= 1u << sideRoom::gasChromatograph;
+        }
+        if (room == mainRooms + sideRoom::trackScale && int(i) != held && s.portable &&
+            std::abs(b.verticalSpeed) < .15 && b.v.length() < .25) {
+            for (int pan = 0; pan < 2; ++pan) {
+                const Vec3 pad = devicePosition(room, pan);
+                if (std::abs(p.x - pad.x) < .72f && std::abs(p.z - pad.z) < .72f &&
+                    std::abs(p.y - s.half.y - pad.y - .12f) < .17f)
+                    scaleLoad[pan] += int(std::lround(s.kg));
+            }
+        }
         if (s.role == Role::Freight && b.v.length() < .8) {
             for (int j = 0; j < 2; j++)
                 if (planar(p, {cx + 4.5f, 0, -6.f + 4.4f * j}) < 1.58f)
@@ -491,6 +572,9 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
                     occupied |= 1u << j;
         }
     }
+    filterExposure = filterInBeam ? std::min(.60f, filterExposure + dt) : 0.f;
+    if (filterExposure >= .55f)
+        calibrated |= 1u << sideRoom::zenithReader;
     if (room == rooms::loadCell || room == rooms::polarCrane) {
         score[k] = (occupied & 1u) + (occupied >> 1);
         achieved = occupied == 3;

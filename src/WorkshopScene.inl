@@ -79,13 +79,17 @@ void actorGeometry(Builder &b, std::size_t actor) {
     b.group(s.room, Motion::Actor, -1, i);
     if (s.ball)
         sphere(b,
-               s.role == Role::Bob     ? Copper
+               s.role == Role::Sample  ? Violet
+               : s.role == Role::Bob   ? Copper
                : s.role == Role::Relay ? Amber
                : s.role == Role::Toss  ? Jade
                                        : Pearl,
                h.x);
     else {
-        Finish f = s.role == Role::Float                         ? Copper
+        Finish f = s.role == Role::Filter                        ? GlassA
+                   : s.role == Role::HeavyStandard               ? Iron
+                   : s.role == Role::LightStandard               ? Pearl
+                   : s.role == Role::Float                       ? Copper
                    : s.role == Role::Armature                    ? Iron
                    : s.role == Role::Pan || s.role == Role::Step ? Walkway
                                                                  : Gunmetal;
@@ -94,6 +98,14 @@ void actorGeometry(Builder &b, std::size_t actor) {
             b.box(Copper, {sign * h.x * .76f, 0, 0}, {.075f, h.y * 2 + .024f, h.z * 2 + .025f});
             b.box(s.role == Role::Loose ? Mark : Stripe, {0, h.y * .23f, sign * (h.z + .012f)},
                   {h.x * 1.60f, std::min(.23f, h.y * .64f), .023f});
+        }
+        if (s.role == Role::Filter || s.role == Role::HeavyStandard || s.role == Role::LightStandard) {
+            const bool filter = s.role == Role::Filter;
+            for (int side : {-1, 1}) {
+                b.box(filter ? Jade : Amber, {0, h.y + .018f, side * h.z * .73f}, {h.x * 1.65f, .038f, .05f});
+                const auto label = filter ? "CYAN" : s.role == Role::HeavyStandard ? "4 KG" : "2 KG";
+                b.sign(Mark, label, {-.21f * side, -.09f, side * (h.z + .022f)}, .017f, {float(side), 0, 0});
+            }
         }
         if (s.role == Role::Step || s.role == Role::Pan)
             for (float edge : {-1.f, 1.f})

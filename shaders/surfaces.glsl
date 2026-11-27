@@ -150,6 +150,12 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     if(m==kPulseLamp){int code=int(h.albedo.x+.5);const uint seq[4]=uint[](2u,0u,1u,3u);
         return seq[deck.telemetry.x]==uint(code)?vec3(.35,4.4,2.5):vec3(.075,.16,.15);}
+    if(m==kCargoLamp){
+        int sensor=clamp(int(h.albedo.x+.5),0,3);
+        uint value=deck.cargo[sensor];
+        uint target=sensor==2?4u:sensor==3?2u:1u;
+        return value==target?vec3(.15,3.2,1.1):value>0u?vec3(2.5,.23,.04):vec3(.58,.36,.12);
+    }
     if(m==kDeckPlate)return deck.telemetry.y==uint(h.albedo.x+.5)+1u?vec3(.18,3.2,.54):vec3(.61,.46,.16);
     if(m==kFilament)return vec3(3.6,1.55,.52)*(circuitRestored(uint(h.albedo.x+.5))?1.:flicker(frame.effects.x,p.x));
     if(m==kCircuitLamp)return circuitRestored(uint(h.albedo.x+.5))?vec3(.15,3.1,1.25):vec3(.65,.14,.035);
@@ -203,7 +209,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint bit=m==kRelayA?1u:m==kRelayB?2u:4u;
     return (s&bit)!=0u?vec3(.15,3.7,2.):vec3(3.3,.62,.09);
 }
-bool emissive(uint m){return m==kCircuitLamp || m==kBeatLamp || m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
+bool emissive(uint m){return m==kCargoLamp || m==kCircuitLamp || m==kBeatLamp || m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
 vec3 finish(HitPayload h,vec3 p) {
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);

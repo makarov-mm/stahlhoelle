@@ -70,7 +70,8 @@ bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 
 // The format stores gameplay quantities explicitly. Geometry, contact caches, GPU objects and pointers are rebuilt.
 template <class Visit>
-void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending) {
+void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending,
+                        int version) {
     auto array = [&](auto &seq) {
         for (auto &x : seq)
             visit(x);
@@ -97,7 +98,11 @@ void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float
     array(w.score);
     array(w.machine);
     array(w.dwell);
+    if (version >= 2)
+        visit(w.calibrated, w.filterExposure);
     for (size_t i = 0; i < w.bodies.size(); ++i) {
+        if (version == 1 && actorSpecs()[i].room >= mainRooms)
+            break; // Side-room bodies were appended in version 2.
         auto &b = w.bodies[i];
         visit(b.p.x, b.p.z, b.height, b.angle, b.v.x, b.v.z, b.verticalSpeed, b.w, b.sleeping, b.sleepTimer, w.spin[i]);
     }
@@ -110,9 +115,9 @@ bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
     values.imbue(std::locale::classic());
     values << std::setprecision(std::numeric_limits<double>::max_digits10);
     auto write = [&](const auto &...v) { ((values << v << ' '), ...); };
-    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending);
+    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 2);
     const auto data = values.str();
-    const std::string bytes = "UNDERTOW 1 " + std::to_string(checksum(data)) + "\n" + data;
+    const std::string bytes = "UNDERTOW 2 " + std::to_string(checksum(data)) + "\n" + data;
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
@@ -147,7 +152,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (split == bytes.npos)
         return false;
     std::string payload = bytes.substr(split + 1);
-    if (bytes.substr(0, split) != "UNDERTOW 1 " + std::to_string(checksum(payload)))
+    const int version = bytes.starts_with("UNDERTOW 1 ") ? 1 : 2;
+    if (bytes.substr(0, split) != "UNDERTOW " + std::to_string(version) + " " + std::to_string(checksum(payload)))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
@@ -161,7 +167,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             valid &= std::isfinite(v) && std::abs(v) < 1.e9;
     };
     auto read = [&](auto &...v) { (scalar(v), ...); };
-    fields(read, p, s, flood, wind, vane, seen);
+    fields(read, p, s, flood, wind, vane, seen, version);
     if (!values || !valid)
         return false;
     values >> std::ws;

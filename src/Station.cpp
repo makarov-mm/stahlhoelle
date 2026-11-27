@@ -98,6 +98,14 @@ void Station::use(int id) {
     }
     if (id >= firstDeckDevice && id < firstDeckDevice + annexCount * devicesPerRoom) {
         const int device = id - firstDeckDevice, room = mainRooms + device / devicesPerRoom;
+        const int key = device % devicesPerRoom;
+        const int index = room - mainRooms;
+        if (key != liftKey && !decks.complete(room) &&
+            (index == sideRoom::zenithReader || index == sideRoom::gasChromatograph) &&
+            !(wing.calibrated & (1u << index))) {
+            errorTime = 1.1f;
+            return;
+        }
         if (gateOpen(edgeFor(room)))
             errorTime = decks.use(room, device % devicesPerRoom) == DeviceResult::rejected ? 1.1f : 0.f;
         return;
@@ -205,16 +213,18 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     // The sweep speeds up with every latch that has been set.
     if (room == rooms::resonance && !localDone(rooms::resonance))
         phase = std::fmod(phase + dt * (.38f + .12f * latches.get(state)), 1.f);
-    if (room < mainRooms)
-        wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(room - 1));
-
-    if (room >= mainRooms)
-        wing.held = -1; // nothing is carried off the main deck
+    wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edgeFor(room)));
+    if (room == mainRooms + sideRoom::trackScale && dt > 0) {
+        auto &scale = decks.meters[sideRoom::trackScale];
+        scale.a = std::min(wing.scaleLoad[0], 32);
+        scale.b = std::min(wing.scaleLoad[1], 32);
+    }
+    scene.calibrated = wing.calibrated;
     decks.clock = std::fmod(decks.clock + dt, 7200.f);
     decks.visited |= 1ull << room;
     // Floor plates act once when stepped on; stepping off arms them again.
     int contact = -1;
-    if (room >= mainRooms)
+    if (room >= mainRooms && room != mainRooms + sideRoom::trackScale)
         for (int key = 0; key < deviceKeys; ++key)
             if (floorInput(room, key)) {
                 const Vec3 d = p - devicePosition(room, key);
@@ -258,12 +268,26 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         if (r && gateOpen(edgeFor(r)))
             scene.unlocked |= 1ull << edgeFor(r);
     }
+    // A rising shutter stays clear while a parcel straddles its sill after the player leaves.
+    const auto cargoInDoor = [&](std::size_t collider, float sill) {
+        const Box &door = scene.collision[collider];
+        for (std::size_t i = 0; i < wing.poses.size(); ++i) {
+            if (!actorSpecs()[i].portable)
+                continue;
+            const Box &body = scene.collision[scene.firstActorBox + i];
+            if (body.hi.x > door.lo.x - .08f && body.lo.x < door.hi.x + .08f && body.hi.z > door.lo.z - .08f &&
+                body.lo.z < door.hi.z + .08f && body.hi.y > sill && body.lo.y < sill + gateHeight)
+                return true;
+        }
+        return false;
+    };
     for (int i = 0; i < annexCount; ++i) {
         const int annexRoom = mainRooms + i;
         const DeckRoom d = deckRoom(annexRoom);
         const Vec3 delta = p - d.entrance;
         const bool approached = std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f;
-        const float target = gateOpen(edgeFor(annexRoom)) && approached ? 3.9f : 0.f;
+        const bool occupied = decks.doors[i] > 0 && cargoInDoor(scene.extraDoors[i], d.entrance.y);
+        const float target = gateOpen(edgeFor(annexRoom)) && (approached || occupied) ? 3.9f : 0.f;
         decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
         Box &door = scene.collision[scene.extraDoors[i]];
         door.lo.y = d.entrance.y + decks.doors[i];
@@ -293,7 +317,8 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         const Gate &g = gates[i];
         const float dx = std::abs(p.x - g.x), dz = std::max(0.f, std::abs(p.z - g.z) - gateHalfWidth);
         const float distance = std::hypot(dx, dz);
-        approaching[i] = gateOpen(int(i)) && distance < (approaching[i] ? 4.6f : 3.4f);
+        const bool occupied = motorPhase[i] > 0 && cargoInDoor(scene.doorColliders[i], floorY);
+        approaching[i] = gateOpen(int(i)) && (distance < (approaching[i] ? 4.6f : 3.4f) || occupied);
         const float speed = approaching[i] ? 1.36f : -1.04f;
         const float doorPhase = motorPhase[i] = std::clamp(motorPhase[i] + speed * dt, 0.f, 1.f);
         lift[i] = gateTravel * doorPhase * doorPhase * (3.f - 2.f * doorPhase);
@@ -313,10 +338,10 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
     // An actor under the feet carries the player along with whatever it moves by in this step.
     int support = -1;
     Vec3 lastSupport{};
-    if (!move.jump && room >= wingFirst && room < mainRooms)
+    if (!move.jump)
         for (std::size_t i = 0; i < actorSpecs().size(); ++i) {
             const ActorSpec &spec = actorSpecs()[i];
-            if (spec.room != room || int(i) == wing.held)
+            if (wing.poses[i].room != room || int(i) == wing.held)
                 continue;
             const Vec3 pos = wing.poses[i].p;
             const Vec3 delta = feet - pos;
@@ -349,7 +374,7 @@ void Station::reset(Scene &scene) {
     const unsigned revision = wing.revision;
     *this = Station{};
     wing.revision = revision + 1;
-    for (int r = 1; r < mainRooms; ++r)
+    for (int r = 0; r < totalRooms; ++r)
         wing.resetCell(scene, r);
     scene.ripples = {};
     scene.rippleHead = 0;

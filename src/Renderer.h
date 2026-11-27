@@ -32,6 +32,7 @@ struct FrameState {
     // cleared cells << 3 | score << 13 | switches 0-1 << 18 | carrying << 20 | pointing << 21 | switch 2 << 22
     unsigned workshopHud{};
     unsigned geometryRevision{}; // Scene::geometryRevision
+    unsigned actorRoomRevision{}; // moved actors may enter or leave the visible set
     unsigned physicsRevision{};  // Workshop::revision
     gpu::vec4 splash{};          // x, z and strength of a new ripple
     std::uint32_t flags{};

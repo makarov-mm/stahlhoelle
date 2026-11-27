@@ -2,6 +2,7 @@
 // The mechanical wing: ten physical training cells and every loose or driven body of the station.
 
 #include "ContactWorld.h"
+#include "Decks.h"
 #include "Vec3.h"
 
 #include <array>
@@ -38,7 +39,11 @@ enum class Role {
     Striker,
     Relay,
     Armature,
-    Carriage
+    Carriage,
+    Filter,
+    HeavyStandard,
+    LightStandard,
+    Sample
 };
 
 struct ActorSpec {
@@ -52,13 +57,20 @@ struct ActorSpec {
 struct ActorPose {
     Vec3 p;
     float yaw{}, roll{};
+    int room{};
 };
 
 // Every movable body of the station, in a fixed order shared by the scene, the renderer and the physics.
 [[nodiscard]] const std::vector<ActorSpec> &actorSpecs();
 
+// Receiver centre for the optical scanner and the sample inlet.
+[[nodiscard]] Vec3 cargoReceiver(int room);
+
 struct Workshop {
     Workshop();
+    unsigned calibrated{};          // bit by annex index, latched once its physical calibration succeeds
+    std::array<int, 2> scaleLoad{}; // kilograms on each track-scale pan
+    float filterExposure{};
 
     unsigned cleared{};  // one bit per solved wing cell
     unsigned revision{}; // changes whenever something the renderer draws has moved
@@ -86,12 +98,14 @@ struct Workshop {
 
     std::vector<Promzona::Body> bodies;
     std::vector<float> spin;
+    std::vector<char> simulating;
     std::array<float, wingRooms> dwell{};
     Promzona::ContactWorld contacts;
     int previousRoom = -1, lastStep = -1;
     bool relayHit = false;
     // Static geometry of the current room, the player and the list handed to the contact solver.
     std::vector<Promzona::Body> walls;
+    std::array<bool, totalRooms> nearbyRooms{};
     Promzona::Body walker;
     std::vector<Promzona::Body *> active;
 };

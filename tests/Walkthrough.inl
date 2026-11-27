@@ -3,6 +3,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     auto require=[](bool ok,const char* what){if(!ok)throw std::runtime_error(what);};
     // Exhaust the finite puzzle graphs, including mistakes, and propagate reachability back from every solution.
     for(int room=0;room<annexCount;++room){
+        if(room==sideRoom::trackScale)continue; // Actual loads are exercised with transported bodies below.
         std::vector<Reading> readings(1);std::vector<std::vector<int>> next;std::vector<char> canFinish;
         for(size_t j=0;j<readings.size();++j){next.emplace_back();canFinish.push_back(false);
             require(readings.size()<4096,"unbounded puzzle");
@@ -17,7 +18,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         }}
         if(std::ranges::find(canFinish,0)!=canFinish.end())throw std::runtime_error(std::format("dead-end in {}",instrument(mainRooms+room).name));
     }
-    std::puts("32 puzzle graphs recover from every reachable error without reset");
+    std::puts("31 discrete puzzle graphs recover from every reachable error without reset");
     const auto testDir=opt.capture.parent_path()/std::format("checkpoint-{}-{}",GetCurrentProcessId(),GetTickCount64());
     Checkpoint checkpoint(testDir);require(checkpoint.writable(),"test save slot unavailable");
     auto resumeGame=[&](bool end=false){
@@ -27,7 +28,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         Player loaded;Station restored;bool visitedEnd=!end;
         require(checkpoint.load(loaded,restored,scene,visitedEnd)==Checkpoint::Resume::loaded,"resume failed");
         require(visitedEnd==end&&length(loaded.position()-feet)<.0001f&&length(loaded.view(1).forward-aim)<.0001f&&restored.decks.meters==meters&&
-                restored.decks.visited==visits&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
+                restored.decks.visited==visits&&restored.wing.calibrated==game.wing.calibrated&&restored.wing.held==held&&restored.wing.cleared==cleared&&restored.state==game.state,"lost game state");
         for(size_t i=0;i<savedPose.size();++i)require(length(savedPose[i].p-restored.wing.poses[i].p)<.0001f,"lost actor pose");
         player=loaded;game=std::move(restored);
     };
@@ -41,6 +42,7 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
 
         if(GetEnvironmentVariableW(L"UNDERTOW_QA_FAST",nullptr,0))return;
         state.flags=(pt?1u:0u)|(std::string_view(tag).starts_with("hud-")?0u:4u);
+        state.actorRoomRevision=scene.actorRoomRevision;
         state.geometryRevision=scene.geometryRevision;state.room=roomAt(camera.eye);state.stations=game.state;state.lift=game.lift;state.pose=game.pose;state.beam=game.beam;state.phase=game.phase;state.stars=game.stars;state.exhibitTime=4.1f;
         state.workshopHud=game.wing.cleared<<3;state.physicsRevision=game.wing.revision;state.nearby=0;state.errorTime=0;
         renderer.resetAccumulation();
@@ -56,7 +58,10 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
         if(ticks>=16)std::printf("%s steady submission interval: %.2f ms/frame over %d frames\n",tag,std::chrono::duration<double,std::milli>(BenchClock::now()-begin).count()/(ticks-8),ticks-8);
         renderer.captureBmp(opt.capture.parent_path()/(std::string(tag)+".bmp"));
         unsigned active=0,lights=0;
-        for(const auto& e:scene.instances)active+=graphDistance(e.firstRoom,state.room)<=1 || graphDistance(e.lastRoom,state.room)<=1;
+        for(const auto& e:scene.instances) {
+            if(e.motion==Motion::Actor)active+=graphDistance(scene.actorPoses[e.motionIndex].room,state.room)<=1;
+            else active+=graphDistance(e.firstRoom,state.room)<=1 || graphDistance(e.lastRoom,state.room)<=1;
+        }
         for(int i=0;i<roomCount;i++)if(graphDistance(i,state.room)<=1)lights+=scene.lightCounts[i];
         std::printf("%s -> room %d, %u/%zu instances, %u/%zu lamps\n",tag,state.room,active,scene.instances.size(),lights,scene.lamps.size());
     };
@@ -260,6 +265,6 @@ void walkthrough(const Options& opt,Window& window,Scene& scene,Renderer& render
     {std::ofstream damaged(testDir/L"station.sav",std::ios::binary|std::ios::trunc);damaged<<"incomplete";}
     bool restoredEnd=false;require(checkpoint.load(player,game,scene,restoredEnd)==Checkpoint::Resume::backup,"backup not restored");
     std::puts("Checkpoint resumed on a lift, while carrying, after the ending and from a damaged primary");
-    std::printf("PASS 50 rooms, 49 gates, all ten physical solutions, reset and final. %u frames.\n",frameNumber);
+    std::printf("PASS 50 rooms, 49 gates, ten mechanical cells, three cargo puzzles, reset and final. %u frames.\n",frameNumber);
 }
 

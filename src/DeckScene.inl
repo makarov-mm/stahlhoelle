@@ -115,6 +115,32 @@ void buildDeck(Builder &b, int r) {
             b.group(r);
         }
     }
+    if (i == zenithReader) {
+        const Vec3 scan = cargoReceiver(r);
+        for (int sign : {-1, 1}) {
+            const Vec3 head = scan + Vec3{sign * .96f, 0, 0};
+            b.box(Iron, head - Vec3{0, .76f, 0}, {.19f, 1.52f, .32f}, true);
+            b.box(CargoLamp, head + Vec3{0, .20f, 0}, {.15f, .06f, .21f});
+            b.box(Silver, head, {.34f, .35f, .38f});
+            b.box(Jade, head - Vec3{sign * .18f, 0, 0}, {.035f, .19f, .23f});
+        }
+        b.tube(Jade, scan - Vec3{.8f, 0, 0}, scan + Vec3{.8f, 0, 0}, .018f, 8);
+        b.light(scan + Vec3{0, .24f, 0}, {1.3f, 6, 5}, .18f);
+    }
+    if (i == gasChromatograph) {
+        const Vec3 inlet = cargoReceiver(r);
+        // Four lips leave the centre open for the descending sample.
+        for (int sign : {-1, 1}) {
+            b.box(Amber, inlet + Vec3{sign * .94f, 0, 0}, {.16f, .12f, 2.04f}, true);
+            b.box(Copper, inlet + Vec3{0, 0, sign * .94f}, {1.72f, .12f, .16f}, true);
+            b.box(Iron, inlet + Vec3{sign * .94f, -.67f, .94f}, {.13f, 1.34f, .13f}, true);
+        }
+        b.box(Gunmetal, inlet - Vec3{0, 1.27f, 0}, {2.04f, .14f, 2.04f}, true);
+        b.group(r, Motion::Fixed, -1, 1);
+        b.box(CargoLamp, inlet + Vec3{0, -.12f, .94f}, {1.5f, .09f, .14f});
+        b.group(r);
+        b.light(inlet - Vec3{0, .32f, 0}, {8, 3, 1}, .16f);
+    }
     float labelWidth = instrument(r).name.size() * .51f;
     b.box(Black, {c.x + 6.787f, high - 1.24f, c.z - 6.65f + labelWidth * .5f}, {.022f, .82f, labelWidth + .24f});
     b.sign(Mark, instrument(r).name, {c.x + 6.767f, high - .95f, c.z - 6.65f}, .085f, {0, 0, 1});
@@ -122,9 +148,9 @@ void buildDeck(Builder &b, int r) {
         auto p = devicePosition(r, k);
         auto label = instrument(r).labels[k];
         if (floorInput(r, k)) {
-            b.box(Stripe, p + Vec3{0, .045f, 0}, {1.58f, .09f, 1.58f});
-            b.group(r, Motion::Fixed, -1, i * 4 + k);
-            b.box(DeckPlate, p + Vec3{0, .105f, 0}, {1.22f, .03f, 1.20f});
+            b.box(Stripe, p + Vec3{0, .045f, 0}, {1.58f, .09f, 1.58f}, i == trackScale);
+            b.group(r, Motion::Fixed, -1, i == trackScale ? 2 + k : i * 4 + k);
+            b.box(i == trackScale ? CargoLamp : DeckPlate, p + Vec3{0, .105f, 0}, {1.22f, .03f, 1.20f});
             b.group(r);
             float width = float(label.size()) * .15f;
             b.box(Black, p + Vec3{0, .25f, .69f}, {width + .12f, .35f, .06f});

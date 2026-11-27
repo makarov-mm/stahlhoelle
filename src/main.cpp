@@ -254,8 +254,8 @@ void run(const Options &opt) {
             if (startRoom >= mainRooms) {
                 station.decks.meters[startRoom - mainRooms] = {};
                 station.decks.ascending[startRoom - mainRooms] = false;
-            } else if (startRoom >= wingFirst)
-                station.wing.resetCell(scene, startRoom);
+            }
+            station.wing.resetCell(scene, startRoom);
         }
         // Remembered for the sound cues below.
         const int beforePlate = station.decks.plate, previousBeat = pulsePhase(station.decks.clock);
@@ -263,6 +263,7 @@ void run(const Options &opt) {
         const auto beforeDoors = station.decks.doors;
         const auto beforeLifts = station.lift;
         const auto beforeSolved = scene.solved;
+        const auto beforeCalibration = station.wing.calibrated;
         const float startLift = hasElevator(startRoom) ? station.decks.drive[startRoom - mainRooms] : 0;
         const Vec3 aim = player.view(1).forward;
         for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
@@ -343,6 +344,7 @@ void run(const Options &opt) {
         state.beam = station.beam;
         state.phase = station.phase;
         state.stars = station.stars;
+        state.actorRoomRevision = scene.actorRoomRevision;
         state.physicsRevision = station.wing.revision;
         const int cell = std::clamp(room - wingFirst, 0, wingRooms - 1);
         state.workshopHud = (station.wing.cleared << 3) | (station.wing.score[cell] << 13) |
@@ -389,7 +391,7 @@ void run(const Options &opt) {
             sound.play(Cue::Splash);
         if (station.decks.plate != beforePlate && station.decks.plate >= 0)
             sound.play(station.errorTime > 0 ? Cue::Reject : Cue::Switch);
-        if (beforeSolved != scene.solved)
+        if (beforeSolved != scene.solved || beforeCalibration != station.wing.calibrated)
             sound.play(Cue::Chime);
         if (input.jump)
             sound.play(Cue::Step);
@@ -449,7 +451,8 @@ void run(const Options &opt) {
             }
         }
         const int occupied = roomAt(player.position());
-        if (checkpoint && (now >= nextSave || occupied != savedRoom || scene.solved != savedSolves)) {
+        if (checkpoint && (now >= nextSave || occupied != savedRoom || scene.solved != savedSolves ||
+                           beforeCalibration != station.wing.calibrated)) {
             saveGame();
             savedRoom = occupied;
             savedSolves = scene.solved;

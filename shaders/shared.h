@@ -18,7 +18,7 @@ CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5
               kEmitter=6u, kPaint=7u, kRelayA=8u, kRelayB=9u, kCore=10u, kCeramic=11u,
               kGlass=12u, kMirror=13u, kGateLamp=14u, kCoilLamp=18u, kReceiver=21u, kSkyWindow=22u,
               kPressureLamp=23u, kRadioLamp=27u, kOuterGate=31u, kCoolant=34u, kResonator=35u,
-              kDockPlate=36u, kDawn=37u, kWingGate=38u, kWingTrim=39u, kWingSensor=40u, kBasinTile=41u,kInterlock=42u,kFilament=43u,kViewport=44u,kPulseLamp=45u,kDeckPlate=46u,kWoven=47u,kLabPanel=48u,kSpectrum=49u,kCircuitLamp=50u,kBeatLamp=51u;
+              kDockPlate=36u, kDawn=37u, kWingGate=38u, kWingTrim=39u, kWingSensor=40u, kBasinTile=41u,kInterlock=42u,kFilament=43u,kViewport=44u,kPulseLamp=45u,kDeckPlate=46u,kWoven=47u,kLabPanel=48u,kSpectrum=49u,kCircuitLamp=50u,kBeatLamp=51u,kCargoLamp=52u;
 CONSTANT float kGlassIor=1.52f;
 CONSTANT uint kReceiverLit=1u<<21;
 CONSTANT uint kWaveX=144u, kWaveZ=416u;
@@ -39,6 +39,7 @@ struct DeckPacket {         // local map, ripples and HUD text; rewritten every 
     vec4 navigation;        // player position and heading on the map
     uvec4 route;            // unlocked doors (64 bits), rooms on the map, doors on the map
     uvec4 telemetry;        // beat, pressed floor plate + 1, spectral mixer filters
+    uvec4 cargo;            // optical scan, accepted sample, left/right pan loads in kg
     uvec4 textLines[90];    // five rows of kTextRowWords
 };
 struct Lamp { vec4 position; vec4 energy; }; // centre/radius, linear RGB intensity

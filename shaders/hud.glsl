@@ -458,6 +458,8 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     if(room>=18){
         liveText(c,p,corner+vec2(0,21),0,aqua);vec2 o=res.x>=700.?vec2(240,res.y-26.):vec2(22,res.y-158.);
         liveText(c,p,o,1,frame.effects.w>0.?vec3(1.,.44,.3):paper);liveText(c,p,o+vec2(0,-19),2,aqua);liveText(c,p,res*.5+vec2(-52,25),3,gold);
+        if((frame.state.w&((1u<<20)|(1u<<21)))!=0u)
+            label(c,p,res*.5+vec2(-52,43),(frame.state.w&(1u<<20))!=0u?Carry:Grab,1.,gold);
         label(c,p,vec2(res.x-190.,res.x>=900.?res.y-41.:25.),LocalReset,1.,aqua);
         label(c,p,res-vec2(91,22),Hint,1.,paper);
         if(max(abs(p.x-res.x*.5),abs(p.y-res.y*.5))<1.)c=paper;drawHelp(c,p);return c;

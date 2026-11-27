@@ -318,7 +318,8 @@ void Renderer::createSceneResources(const Scene &scene) {
         // Materials that show live state carry the index of what they show instead of a colour.
         const std::uint32_t m = instance.material;
         gpu::InstanceData &data = instanceData.back();
-        if (m == gpu::kPulseLamp || m == gpu::kDeckPlate || m == gpu::kCircuitLamp || m == gpu::kBeatLamp)
+        if (m == gpu::kPulseLamp || m == gpu::kDeckPlate || m == gpu::kCircuitLamp || m == gpu::kBeatLamp ||
+            m == gpu::kCargoLamp)
             data.albedo.x = float(instance.motionIndex);
         if (m == gpu::kFilament)
             data.albedo.x = float(instance.firstRoom - mainRooms);
@@ -622,7 +623,9 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
     const BeamPath &beam = state.beam;
     for (std::size_t i = 0; i < templates_.size(); ++i) {
         const Instance &part = level_.instances[i];
-        if (!visibleRooms_[state.room][part.firstRoom] && !visibleRooms_[state.room][part.lastRoom])
+        const auto &visibleFromHere = visibleRooms_[state.room];
+        if (part.motion == Actor ? !visibleFromHere[level_.actorPoses[part.motionIndex].room]
+                                 : !visibleFromHere[part.firstRoom] && !visibleFromHere[part.lastRoom])
             continue;
         VkAccelerationStructureInstanceKHR e = templates_[i];
         const Vec3 p = part.pivot;
@@ -1053,6 +1056,10 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
                         static_cast<std::uint32_t>(level_.pressedPlate + 1),
                         static_cast<std::uint32_t>(mixer.a | (mixer.b << 1) | (mixer.c << 2)),
                         static_cast<uint32_t>(level_.solved >> mainRooms)};
+    const Reading &scale = level_.meters[sideRoom::trackScale];
+    const auto accepted = [&](int i) { return ((level_.calibrated >> i) | (level_.solved >> (mainRooms + i))) & 1u; };
+    packet.cargo = {unsigned(accepted(sideRoom::zenithReader)), unsigned(accepted(sideRoom::gasChromatograph)),
+                    unsigned(scale.a), unsigned(scale.b)};
     line(4, std::format("STATION   {}/{} RESTORED", std::popcount(level_.solved), totalRooms));
     const auto done = [&](int room) { return bit(level_.solved, room); };
     if (state.room >= mainRooms) {
@@ -1072,6 +1079,21 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
         }
         if (!done(state.room) && state.errorTime > 0)
             hint = "INPUT REJECTED / CHECK THE INSTRUMENT";
+        const int index = state.room - mainRooms;
+        if (!done(state.room) && !(level_.calibrated & (1u << index))) {
+            if (index == sideRoom::zenithReader)
+                hint = "HOLD THE MIXER FILTER IN THE GREEN SCANNER BEAM.";
+            if (index == sideRoom::gasChromatograph)
+                hint = "SEND THE FOOTFALL CAPSULE DOWN THROUGH THE AMBER INLET.";
+        }
+        if (done(state.room)) {
+            if (index == sideRoom::spectralMixer && !done(mainRooms + sideRoom::zenithReader))
+                hint = "TAKE THE CYAN FILTER TO THE ZENITH READER.";
+            if (index == sideRoom::siphon && !done(mainRooms + sideRoom::trackScale))
+                hint = "THE TRACK SCALE NEEDS THE TWO CALIBRATION WEIGHTS.";
+            if (index == sideRoom::footfallCipher && !done(mainRooms + sideRoom::gasChromatograph))
+                hint = "BRING THE VIOLET SAMPLE TO THE GAS CHROMATOGRAPH.";
+        }
         line(1, hint);
         const int beat = pulsePhase(level_.clock);
         if (state.room == mainRooms + sideRoom::lensMemory && !done(state.room)) {
@@ -1108,7 +1130,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     // The instances only need rewriting when something visible from this room has moved.
     const auto beside = [&](int room) { return visibleRooms_[state.room][room]; };
     constexpr unsigned tankBits = stationBits::tankA.mask() | stationBits::tankB.mask();
-    const bool changedRoom = state.room != previous_.room;
+    const bool changedRoom = state.room != previous_.room || state.actorRoomRevision != previous_.actorRoomRevision;
     const bool fansTurned = state.room >= rooms::pressureTrim && state.exhibitTime != previous_.exhibitTime;
     const bool rotorTurned = beside(rooms::intake) && state.rotorAngle != previous_.rotorAngle;
     const bool opticsTurned = beside(rooms::optics) && state.pose != previous_.pose;

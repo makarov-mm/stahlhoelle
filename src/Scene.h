@@ -84,6 +84,7 @@ struct Scene {
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
     unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
+    unsigned actorRoomRevision{}, calibrated{};
     unsigned geometryRevision{};                     // changes when a side door, lift or instrument has moved
     bool freezeFx{};                                 // path tracing: hold cloth and ripples still
     std::array<Vec3, 24> fabric{}, previousFabric{}; // nodes of the hanging cloth, relative to its pin

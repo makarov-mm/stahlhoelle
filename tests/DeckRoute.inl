@@ -5,7 +5,7 @@ auto branchTour = [&](int hub) {
     auto openBranch = [&](int r) { require(game.gateOpen(edgeFor(r)), "entry interlock stayed red"); };
     static constexpr std::string_view scripts[]{"00001",   "12",        "0001002", "012",    "00112",
                                                 "01",      "01",        "011102",  "12",     "0002",
-                                                "0012",    "001112",    "0111",    "00012",  "0011",
+                                                "0012",    "001112",    "0111",    "00012",  "2",
                                                 "0012",    "02",        "0101",    "201",    "02221",
                                                 "0101012", "00011112",  "01000",   "0012",   "00000000000000002",
                                                 "0110",    "001",       "02",      "000111", "000112",
@@ -142,12 +142,122 @@ auto branchTour = [&](int hub) {
         require(std::abs(player.position().y - (floorY + s * 5.4f)) < .05f, "stairs failed");
         openBranch(foyer + 1);
         moveTo(x + 1.09f, hall.center.z);
+        auto fetch = [&](Role role) {
+            auto it = std::ranges::find(actorSpecs(), role, &ActorSpec::role);
+            int id = int(it - actorSpecs().begin());
+            Vec3 pos = game.wing.poses.at(id).p;
+            moveTo(pos.x, hall.center.z);
+            moveTo(pos.x, pos.z - 1.38f);
+            auto eye = player.view(1).eye;
+            require(game.wing.pointed(foyer + 1, eye, normalize(pos-eye)) == id, "cannot reach delivery item");
+            game.wing.grab(id);
+            aim = {0,0,1};
+            idle(112);
+            return id;
+        };
+        if (foyer == mainRooms + sideRoom::dynamoBrake) {
+            const int id = fetch(Role::Filter);
+            moveTo(player.position().x, hall.center.z);
+            aim = {1,0,0};
+            moveTo(hall.center.x + 5.65f, hall.center.z);
+            idle(140);
+            require(game.wing.poses[id].room == foyer + 1 && game.wing.held == id, "filter passed a closed door");
+            game.wing.resetCell(scene, foyer + 1);
+            require(game.wing.held < 0, "local reset did not recall cargo");
+            aim = {0,0,-1};
+            moveTo(hall.center.x, hall.center.z);
+        }
         solve(foyer + 1);
+        if (foyer == mainRooms + sideRoom::dynamoBrake) {
+            const int id = fetch(Role::Filter);
+            moveTo(player.position().x, hall.center.z);
+            moveTo(x+1.09f, hall.center.z);
+            aim = {0,0,-s};
+            moveTo(x+1.09f,z-s*2.6f);
+            idle(65);
+            require(game.wing.held == id && game.wing.poses[id].room == hub, "cargo lost on descent to main deck");
+            aim = {0,0,s};
+            moveTo(x+1.09f,hall.center.z);
+            idle(65);
+            require(game.wing.held == id && game.wing.poses[id].room == hall.id, "cargo lost on ascent to side deck");
+            aim = {1,0,0};
+            moveTo(x+4.6f,hall.center.z);
+            idle(140);
+            require(game.wing.poses[id].room == hall.id, "filter already across before throw");
+            game.wing.release(aim,true);
+            idle(85);
+            require(roomAt(player.position()) == hall.id && game.wing.poses[id].room == foyer+3,
+                    "thrown cargo stopped simulating across open hatch");
+            game.wing.resetCell(scene,hall.id);
+            require(game.wing.poses[id].room == hall.id, "source reset did not recall exported cargo");
+            aim = {0,0,-1};
+        }
         for (int t : {2, 3}) {
             int child = foyer + t;
             auto c = deckRoom(child).center;
             openBranch(child);
-            moveTo(c.x, c.z);
+            auto deliver = [&](Role role, Vec3 target) {
+                const int id = fetch(role);
+                moveTo(player.position().x, hall.center.z);
+                aim = {t == 2 ? -1.f : 1.f,0,0};
+                moveTo(c.x,c.z);
+                idle(75);
+                require(game.wing.held == id && game.wing.poses[id].room == child, "cargo lost at open door");
+                const auto collider = scene.firstActorBox + id;
+                require(std::ranges::contains(scene.solids[child], collider) &&
+                        !std::ranges::contains(scene.solids[hall.id], collider), "wrong cargo collision room");
+                if (role == Role::Filter) {
+                    aim = {-1,0,0};
+                    moveTo(hall.center.x, hall.center.z);
+                    idle(60);
+                    require(game.wing.poses[id].room == hall.id && game.wing.held == id, "return crossing lost cargo");
+                    resumeGame();
+                    aim = {1,0,0};
+                    moveTo(c.x,c.z);
+                }
+                moveTo(target.x, c.z);
+                moveTo(target.x, target.z - 2.05f);
+                aim = role == Role::Sample ? normalize(Vec3{0,.36f,1}) : Vec3{0,0,1};
+                idle(180);
+                if (role == Role::Filter) {
+                    require(game.wing.calibrated & (1u << sideRoom::zenithReader), "filter scan failed");
+                    // Leave the filter beside the scanner so the operator can walk the centre aisle.
+                    moveTo(c.x - 4.6f, c.z + .6f);
+                }
+                if (role == Role::Sample) {
+                    require(!(game.wing.calibrated & (1u << sideRoom::gasChromatograph)), "held sample counted");
+                    auto sample = game.wing.poses[id].p;
+                    if (length(Vec3{sample.x-target.x,0,sample.z-target.z}) > .66f || sample.y < target.y+.25f)
+                        throw std::runtime_error(std::format("sample outside inlet: offset {:.2f} {:.2f} {:.2f}",sample.x-target.x,sample.y-target.y,sample.z-target.z));
+                    game.wing.release(aim,false);
+                } else
+                    game.wing.release(aim,false);
+                idle(180);
+                require(game.wing.poses[id].room == child, "dropped cargo lost");
+                aim = {0,0,-1};
+                moveTo(player.position().x,c.z);
+                moveTo(c.x,c.z);
+            };
+            if (child == mainRooms + sideRoom::zenithReader || child == mainRooms + sideRoom::gasChromatograph) {
+                game.use(firstDeckDevice + (child-mainRooms)*devicesPerRoom);
+                require(game.errorTime > 0, "instrument accepted input without its sample");
+                deliver(child == mainRooms + sideRoom::zenithReader ? Role::Filter : Role::Sample, cargoReceiver(child));
+                require(game.wing.calibrated & (1u << (child-mainRooms)), "physical calibration missing");
+                resumeGame();
+                auto focus = cargoReceiver(child);
+                shot(child == mainRooms+sideRoom::zenithReader ? "filter-scanner" : "sample-inlet",
+                     viewAt(focus + Vec3{2.5f,1.05f,-3.2f},focus),4);
+            } else if (child == mainRooms + sideRoom::trackScale) {
+                deliver(Role::HeavyStandard, devicePosition(child,0));
+                require(game.wing.scaleLoad == std::array{4,0}, "single standard misread");
+                game.use(firstDeckDevice + sideRoom::trackScale*devicesPerRoom+2);
+                require(game.errorTime > 0 && !game.decks.complete(child), "scale certified a missing weight");
+                moveTo(x,hall.center.z);
+                deliver(Role::LightStandard, devicePosition(child,1));
+                require(game.wing.scaleLoad == std::array{4,2}, "two-pan mass reading incorrect");
+                resumeGame();
+            } else
+                moveTo(c.x, c.z);
             solve(child);
             moveTo(x, hall.center.z);
         }
