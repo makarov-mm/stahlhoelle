@@ -1,35 +1,52 @@
+// The save slot: a checksummed text file that is replaced atomically, with the previous autosave kept as a backup.
 #include "Checkpoint.h"
+
 #include "Player.h"
 #include "Station.h"
 #include "Window.h"
 
+#include <shlobj.h> // needs <windows.h>, which Window.h provides
+
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <format>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
-#include <shlobj.h>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <type_traits>
+
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ole32.lib")
 
 namespace fs = std::filesystem;
+
 namespace {
-constexpr size_t maxSaveBytes = 128 * 1024;
-uint32_t checksum(std::string_view bytes) {
-    uint32_t h = 2166136261u;
-    for (unsigned char c : bytes) {
+
+constexpr int kVersion = 5; // of the field list in Checkpoint::fields
+constexpr std::size_t maxSaveBytes = 128 * 1024;
+
+// FNV-1a.
+std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
+    for (const unsigned char c : bytes) {
         h ^= c;
         h *= 16777619u;
     }
     return h;
 }
+
 fs::path suffix(fs::path file, const wchar_t *ending) {
     file += ending;
     return file;
 }
+
 } // namespace
 
 fs::path Checkpoint::userDirectory() {
@@ -58,6 +75,7 @@ Checkpoint::Checkpoint(fs::path dir) {
     fs::create_directories(dir, ec);
     if (ec)
         return;
+    // Held without sharing for as long as this instance lives: a second copy of the game cannot open it.
     HANDLE handle = CreateFileW((dir / L"station.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle != INVALID_HANDLE_VALUE)
@@ -70,6 +88,7 @@ Checkpoint::~Checkpoint() {
 bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 
 // The format stores gameplay quantities explicitly. Geometry, contact caches, GPU objects and pointers are rebuilt.
+// Saving and loading walk the same list, so the two cannot drift apart; new fields go behind a version check.
 template <class Visit>
 void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending,
                         int version) {
@@ -128,10 +147,22 @@ bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
     std::ostringstream values;
     values.imbue(std::locale::classic());
     values << std::setprecision(std::numeric_limits<double>::max_digits10);
-    auto write = [&](const auto &...v) { ((values << v << ' '), ...); };
-    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, 5);
+    bool finite = true;
+    const auto put = [&](const auto &v) {
+        if constexpr (std::is_floating_point_v<std::remove_cvref_t<decltype(v)>>) {
+            finite &= std::isfinite(v);
+            // A velocity that has decayed into the subnormal range is rest; not every runtime reads such text back.
+            values << (std::fpclassify(v) == FP_SUBNORMAL ? 0 : v) << ' ';
+        } else
+            values << v << ' ';
+    };
+    const auto write = [&](const auto &...v) { (put(v), ...); };
+    fields(write, p, s, sc.floodLevel, sc.windAngle, sc.vaneAngle, ending, kVersion);
+    // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
+    if (!finite)
+        return false;
     const auto data = values.str();
-    const std::string bytes = "UNDERTOW 5 " + std::to_string(checksum(data)) + "\n" + data;
+    const std::string bytes = std::format("UNDERTOW {} {}\n{}", kVersion, checksum(data), data);
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
@@ -165,16 +196,18 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     auto split = bytes.find('\n');
     if (split == bytes.npos)
         return false;
-    std::string payload = bytes.substr(split + 1);
-    const int version = bytes.starts_with("UNDERTOW 1 ")   ? 1
-                        : bytes.starts_with("UNDERTOW 2 ") ? 2
-                        : bytes.starts_with("UNDERTOW 3 ") ? 3
-                        : bytes.starts_with("UNDERTOW 4 ") ? 4
-                                                           : 5;
-    if (bytes.substr(0, split) != "UNDERTOW " + std::to_string(version) + " " + std::to_string(checksum(payload)))
+    // Header: "UNDERTOW <version> <checksum of the rest>".
+    const std::string_view header = std::string_view{bytes}.substr(0, split);
+    const std::string payload = bytes.substr(split + 1);
+    int version = 0;
+    for (int v = 1; v <= kVersion; ++v)
+        if (header == std::format("UNDERTOW {} {}", v, checksum(payload)))
+            version = v;
+    if (!version)
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
+    // Everything is read and checked on copies: a rejected file leaves the running game untouched.
     Player p;
     Station s;
     float flood{}, wind{}, vane{};
@@ -191,6 +224,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     values >> std::ws;
     if (!values.eof())
         return false;
+    // Mechanisms added after a save was written start in the state that its solved rooms imply.
     auto &f = s.floatCircuit;
     if (version < 5 && s.decks.complete(mirrorPool::room)) {
         f.primed = f.started = f.held = true;

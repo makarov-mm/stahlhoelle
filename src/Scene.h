@@ -94,7 +94,7 @@ struct Scene {
     std::array<Reading, annexCount> meters{};
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
-    unsigned impactSerial{};                         // counts hard landings of loose bodies, for the sound
+    unsigned impactSerial{}; // counts hard landings of loose bodies, for the sound
     OpticsPose shaftPose = lightWell::home;
     bool emitterOpen{};
     BeamPath shaftBeam{}, poolBeam{};

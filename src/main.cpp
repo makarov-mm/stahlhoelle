@@ -1,7 +1,6 @@
 // Entry point: the game loop, the command line and the capture mode used for screenshots.
-#include "Player.h"
 #include "Checkpoint.h"
-#include <fstream>
+#include "Player.h"
 #include "Renderer.h"
 #include "Sound.h"
 #include "VulkanContext.h"
@@ -17,6 +16,7 @@
 #include <cwchar>
 #include <exception>
 #include <format>
+#include <fstream> // tests/Walkthrough.inl
 #include <memory>
 #include <numbers>
 #include <optional>
@@ -163,8 +163,11 @@ void run(const Options &opt) {
     float endTime = 0, exhibitClock = 0;
     gpu::vec4 pendingSplash{};
 
+    // ---- Save slot ---------------------------------------------------------------------
+    // Capture runs neither load nor save. The game saves on entering a room, on every solved
+    // puzzle, every 15 seconds and on exit.
     std::optional<Checkpoint> checkpoint;
-    bool saveWarning = false;
+    bool saveWarning = false; // a failed write is reported once, not every 15 seconds
     if (!capture) {
         checkpoint.emplace(Checkpoint::userDirectory());
         auto resumed = checkpoint->load(player, station, scene, endingSeen);
@@ -193,7 +196,7 @@ void run(const Options &opt) {
         saveWarning = true;
     };
     int savedRoom = roomAt(player.position());
-    uint64_t savedSolves = scene.solved;
+    std::uint64_t savedSolves = scene.solved;
     auto nextSave = Clock::now() + std::chrono::seconds(15);
     while (window.processMessages()) {
         const auto now = Clock::now();

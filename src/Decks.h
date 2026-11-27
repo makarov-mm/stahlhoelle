@@ -8,8 +8,8 @@
 
 #include <array>
 #include <cstdint>
-#include <string_view>
 #include <string>
+#include <string_view>
 
 struct Scene;
 
@@ -96,7 +96,8 @@ enum class DeviceResult { adjusted, rejected, solved, idle };
 [[nodiscard]] bool rhythmic(int room);
 [[nodiscard]] std::string instrumentReadout(int room, Reading value, int beat);
 [[nodiscard]] std::string_view instrumentGoal(int room);
-// Applies input `key` to instrument `index` (sideRoom::*); true once it is solved.
+// Applies input `key` to instrument `index` (sideRoom::*) and tells what came of it: `rejected`
+// is a mistake the player should hear, `idle` a press that changed nothing.
 // `phase` is the beat of the station clock, 0..3.
 [[nodiscard]] DeviceResult operate(int index, Reading &v, int key, int phase);
 // The station clock beats 1.5 times a second in bars of four.
