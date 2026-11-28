@@ -106,7 +106,7 @@ struct Scene {
     [[nodiscard]] float surfaceY(const PoolSurface &p) const {
         if (p.floatBasin)
             return p.center.y + mirrorCircuit.level;
-        if (p.room == transferPump::dockRoom)
+        if (p.room == transferPump::dock_room)
             return p.center.y + dockFill;
         return p.tidal ? floodLevel : p.center.y;
     }

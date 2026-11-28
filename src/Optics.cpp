@@ -8,63 +8,83 @@
 #include <numbers>
 
 namespace {
+    constexpr float tau = 2 * std::numbers::pi_v<float>, minDistance = .0003f;
 
-constexpr float tau = 2 * std::numbers::pi_v<float>, minDistance = .0003f;
+    // Rotates about the vertical axis by the angle whose cosine and sine are given.
+    Vec3 yaw(Vec3 p, float c, float s) {
+        return {
+            .x = c * p.x - s * p.z, 
+            .y = p.y, 
+            .z = s * p.x + c * p.z
+        };
+    }
 
-// Rotates about the vertical axis by the angle whose cosine and sine are given.
-Vec3 yaw(Vec3 p, float c, float s) { return {c * p.x - s * p.z, p.y, s * p.x + c * p.z}; }
+    enum class Surface {
+        Stop,
+        Receiver, 
+        Mirror1, 
+        Mirror2,
+        Glass
+    };
 
-enum class Surface { Stop, Receiver, Mirror1, Mirror2, Glass };
+    struct Hit {
+        float t = std::numeric_limits<float>::infinity();
+        Surface surface = Surface::Stop;
+        Vec3 normal{};
+    };
 
-struct Hit {
-    float t = std::numeric_limits<float>::infinity();
-    Surface surface = Surface::Stop;
-    Vec3 normal{};
-};
+    // Moller-Trumbore. Both sides of a facet can be hit, including after total internal reflection.
+    void intersectFacet(Vec3 p, Vec3 d, const CrystalFacet &f, Hit &hit) {
+        const Vec3 u = f.b - f.a, v = f.c - f.a, h = cross(d, v);
+        const float det = dot(u, h);
+        if (std::abs(det) < 1e-7f)
+            return;
+        const Vec3 delta = p - f.a, q = cross(delta, u);
+        const float a = dot(delta, h) / det, b = dot(d, q) / det;
+        if (a < -1e-6f || b < -1e-6f || a + b > 1.000001f)
+            return;
+        const float t = dot(v, q) / det;
+        if (t > minDistance && t < hit.t)
+            hit = {t, Surface::Glass, normalize(cross(u, v))};
+    }
 
-// Moller-Trumbore. Both sides of a facet can be hit, including after total internal reflection.
-void intersectFacet(Vec3 p, Vec3 d, const CrystalFacet &f, Hit &hit) {
-    const Vec3 u = f.b - f.a, v = f.c - f.a, h = cross(d, v);
-    const float det = dot(u, h);
-    if (std::abs(det) < 1e-7f)
-        return;
-    const Vec3 delta = p - f.a, q = cross(delta, u);
-    const float a = dot(delta, h) / det, b = dot(d, q) / det;
-    if (a < -1e-6f || b < -1e-6f || a + b > 1.000001f)
-        return;
-    const float t = dot(v, q) / det;
-    if (t > minDistance && t < hit.t)
-        hit = {t, Surface::Glass, normalize(cross(u, v))};
+    void intersectPanel(Vec3 p, Vec3 d, Hit &hit, Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth, float halfHeight, Surface surface) {
+        const float denom = dot(normal, d);
+
+        if (std::abs(denom) < 1e-6f)
+            return;
+
+        const float t = dot(centre - p, normal) / denom;
+
+        if (t <= minDistance || t >= hit.t)
+            return;
+
+        if (const Vec3 offset = p + d * t - centre; std::abs(dot(offset, horizontal)) <= halfWidth && std::abs(dot(offset, cross(normal, horizontal))) <= halfHeight) {
+            hit = {
+                .t = t, 
+                .surface = surface, 
+                .normal = denom < 0 
+                    ? normal 
+                    : -normal
+            };
+        }
+    }
+
+    // Returns false at total internal reflection; the caller then reflects from this same facet.
+    bool transmit(Vec3 &d, Vec3 normal, bool &inside, bool &exited) {
+        const float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
+        const float cos_i = std::clamp(-dot(d, normal), 0.f, 1.f);
+        const float k = 1.f - eta * eta * (1.f - cos_i * cos_i);
+
+        if (k < 0)
+            return false;
+
+        d = normalize(d * eta + normal * (eta * cos_i - std::sqrt(k)));
+        exited |= inside;
+        inside = !inside;
+        return true;
+    }
 }
-
-void intersectPanel(Vec3 p, Vec3 d, Hit &hit, Vec3 centre, Vec3 normal, Vec3 horizontal, float halfWidth,
-                    float halfHeight, Surface surface) {
-    const float denom = dot(normal, d);
-    if (std::abs(denom) < 1e-6f)
-        return;
-    const float t = dot(centre - p, normal) / denom;
-    if (t <= minDistance || t >= hit.t)
-        return;
-    const Vec3 offset = p + d * t - centre;
-    if (std::abs(dot(offset, horizontal)) <= halfWidth &&
-        std::abs(dot(offset, cross(normal, horizontal))) <= halfHeight)
-        hit = {t, surface, denom < 0 ? normal : -normal};
-}
-
-// Returns false at total internal reflection; the caller then reflects from this same facet.
-bool transmit(Vec3 &d, Vec3 normal, bool &inside, bool &exited) {
-    const float eta = inside ? gpu::kGlassIor : 1.f / gpu::kGlassIor;
-    const float cosI = std::clamp(-dot(d, normal), 0.f, 1.f);
-    const float k = 1.f - eta * eta * (1.f - cosI * cosI);
-    if (k < 0)
-        return false;
-    d = normalize(d * eta + normal * (eta * cosI - std::sqrt(k)));
-    exited |= inside;
-    inside = !inside;
-    return true;
-}
-
-} // namespace
 
 BeamPath traceBench(const OpticsPose &pose) {
     const float angle = pose[2], c = std::cos(angle), s = std::sin(angle);
@@ -203,7 +223,7 @@ const std::array<CrystalFacet, 8> &facets() {
 
 BeamPath trace(const OpticsPose &pose) {
     BeamPath path;
-    const Vec3 origin = deckRoom(room).center;
+    const Vec3 origin = deck_room(room).center;
     Vec3 p = source, d{0, 0, -1};
     const float cs = std::cos(pose[2]), sn = std::sin(pose[2]);
     bool inside = false, exited = false, turnedInside = false;
@@ -277,22 +297,43 @@ BeamPath trace(const OpticsPose &pose) {
 
 BeamPath mirrorPool::trace(float rise) {
     const Vec3 centre = world(mirror + Vec3{0, rise, 0}), emitter = world(source);
-    const Vec3 incident{0, -1, 0};
+
+    constexpr Vec3 incident{
+        .x = 0,
+        .y = -1,
+        .z = 0
+    };
+
     Hit face;
     intersectPanel(emitter, incident, face, centre, normal, {1, 0, 0}, .81f, .73f, Surface::Mirror1);
     BeamPath path;
+
     if (!std::isfinite(face.t))
         return path;
+
     const Vec3 bounce = emitter + incident * face.t;
-    path.segments[path.count++] = {emitter, bounce};
+
+    path.segments[path.count++] = {
+        .a = emitter, 
+        .b = bounce
+    };
+
     const Vec3 reflected = normalize(incident - normal * (2 * dot(normal, incident)));
     Hit screen;
     const Vec3 rx = world(receiver);
     intersectPanel(bounce, reflected, screen, rx, {0, 0, -1}, {1, 0, 0}, .98f, 2.44f, Surface::Receiver);
-    if (!std::isfinite(screen.t))
+
+    if (!std::isfinite(screen.t)) {
         return path;
+    }
+
     const Vec3 spot = bounce + reflected * screen.t;
-    path.segments[path.count++] = {bounce, spot};
+
+    path.segments[path.count++] = {
+        .a = bounce, 
+        .b = spot
+    };
+
     path.received = length(spot - rx) <= radius;
     path.impactNormal = screen.normal;
     return path;

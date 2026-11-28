@@ -6,7 +6,6 @@
 #include "Vec3.h"
 
 #include <array>
-#include <cstddef>
 #include <vector>
 
 struct Scene;
@@ -14,13 +13,27 @@ struct Box;
 
 // Rooms are numbered from west to east; gate `i` separates rooms `i` and `i + 1`.
 namespace rooms {
-inline constexpr int intake = 0, pressureTrim = 1, optics = 2, inductionGrid = 3, observatory = 4, cryogenics = 5,
-                     resonance = 6, launchDock = 7, loadCell = 8, shotSilo = 9, arcCourt = 10, windTunnel = 11,
-                     weighHouse = 12, tidalWell = 13, bellFoundry = 14, springSpan = 15, impactLine = 16,
-                     polarCrane = 17;
-} // namespace rooms
+    inline constexpr int intake = 0;
+    inline constexpr int pressure_trim = 1;
+    inline constexpr int optics = 2;
+    inline constexpr int induction_grid = 3;
+    inline constexpr int observatory = 4;
+    inline constexpr int cryogenics = 5;
+    inline constexpr int resonance = 6;
+    inline constexpr int launch_dock = 7;
+    inline constexpr int load_cell = 8;
+    inline constexpr int shot_silo = 9;
+    inline constexpr int arc_court = 10;
+    inline constexpr int wind_tunnel = 11;
+    inline constexpr int weigh_house = 12;
+    inline constexpr int tidal_well = 13;
+    inline constexpr int bell_foundry = 14;
+    inline constexpr int spring_span = 15;
+    inline constexpr int impact_line = 16;
+    inline constexpr int polar_crane = 17;
+}
 
-inline constexpr int wingFirst = rooms::loadCell, wingRooms = 10;
+inline constexpr int wingFirst = rooms::load_cell, wingRooms = 10;
 inline constexpr float wingStart = 120.4f, cellWidth = 24.f, wingEnd = wingStart + wingRooms * cellWidth;
 // Centre of a wing cell along X.
 constexpr float cellX(int room) { return wingStart + (room - wingFirst + .5f) * cellWidth; }
@@ -99,22 +112,22 @@ struct Workshop {
     // Presses a console of a wing room.
     void control(int room, int channel);
 
-  private:
+private:
     friend class Checkpoint;
-    void resetBody(std::size_t i);
+    void reset_body(std::size_t i);
     void sync(Scene &, std::size_t i);
-    void rebuildWalls(const Scene &, int room);
+    void rebuild_walls(const Scene &, int room);
 
-    std::vector<Promzona::Body> bodies;
-    std::vector<float> spin;
-    std::vector<char> simulating;
-    std::array<float, wingRooms> dwell{};
-    Promzona::ContactWorld contacts;
-    int previousRoom = -1, lastStep = -1;
-    bool relayHit = false;
+    std::vector<Promzona::Body> bodies_;
+    std::vector<float> spin_;
+    std::vector<char> simulating_;
+    std::array<float, wingRooms> dwell_{};
+    Promzona::ContactWorld contacts_;
+    int previous_room_ = -1, last_step_ = -1;
+    bool relay_hit_ = false;
     // Static geometry of the current room, the player and the list handed to the contact solver.
-    std::vector<Promzona::Body> walls;
-    std::array<bool, totalRooms> nearbyRooms{};
-    Promzona::Body walker;
-    std::vector<Promzona::Body *> active;
+    std::vector<Promzona::Body> walls_;
+    std::array<bool, totalRooms> nearby_rooms_{};
+    Promzona::Body walker_;
+    std::vector<Promzona::Body *> active_;
 };

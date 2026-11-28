@@ -11,7 +11,6 @@
 #include <vulkan/vulkan.h>
 
 #include <concepts>
-#include <cstdint>
 #include <memory>
 #include <source_location>
 #include <string_view>
@@ -20,10 +19,10 @@
 // Throws std::runtime_error naming the failing call site unless `result` is VK_SUCCESS.
 void check(VkResult result, std::source_location location = std::source_location::current());
 
-[[nodiscard]] std::string_view toString(VkResult result);
+[[nodiscard]] std::string_view to_string(VkResult result);
 
 // Rounds `value` up to a multiple of `alignment`.
-template <std::unsigned_integral T> [[nodiscard]] constexpr T alignUp(T value, T alignment) {
+template <std::unsigned_integral T> [[nodiscard]] constexpr T align_up(T value, T alignment) {
     return (value + alignment - 1) / alignment * alignment;
 }
 
@@ -45,8 +44,6 @@ struct RayTracingFunctions {
 };
 inline RayTracingFunctions vkrt;
 
-// ---- Ownership ---------------------------------------------------------------
-
 // Owns a handle created from `parent`; `Destroy(parent, handle, nullptr)` releases it.
 template <typename Parent, typename Handle, auto Destroy> class Unique {
   public:
@@ -55,6 +52,7 @@ template <typename Parent, typename Handle, auto Destroy> class Unique {
     Unique(Unique &&other) noexcept
         : parent_{std::exchange(other.parent_, VK_NULL_HANDLE)}, handle_{std::exchange(other.handle_, VK_NULL_HANDLE)} {
     }
+
     Unique &operator=(Unique &&other) noexcept {
         if (this != &other) {
             reset();
@@ -63,6 +61,7 @@ template <typename Parent, typename Handle, auto Destroy> class Unique {
         }
         return *this;
     }
+
     Unique(const Unique &) = delete;
     Unique &operator=(const Unique &) = delete;
     ~Unique() { reset(); }
@@ -89,11 +88,17 @@ inline void destroyAccelerationStructure(VkDevice device, VkAccelerationStructur
 }
 
 struct InstanceDeleter {
-    void operator()(VkInstance instance) const noexcept { vkDestroyInstance(instance, nullptr); }
+    void operator()(VkInstance instance) const noexcept {
+        vkDestroyInstance(instance, nullptr);
+    }
 };
+
 struct DeviceDeleter {
-    void operator()(VkDevice device) const noexcept { vkDestroyDevice(device, nullptr); }
+    void operator()(VkDevice device) const noexcept {
+        vkDestroyDevice(device, nullptr);
+    }
 };
+
 using UniqueInstance = std::unique_ptr<VkInstance_T, InstanceDeleter>;
 using UniqueDevice = std::unique_ptr<VkDevice_T, DeviceDeleter>;
 using UniqueDebugMessenger = Unique<VkInstance, VkDebugUtilsMessengerEXT, destroyDebugMessenger>;
@@ -124,6 +129,7 @@ struct Buffer {
 
     Buffer() = default;
     Buffer(Buffer &&) noexcept = default;
+
     Buffer &operator=(Buffer &&other) noexcept {
         buffer = std::move(other.buffer);
         memory = std::move(other.memory);
@@ -142,6 +148,7 @@ struct Image {
 
     Image() = default;
     Image(Image &&) noexcept = default;
+
     Image &operator=(Image &&other) noexcept {
         view = std::move(other.view);
         image = std::move(other.image);

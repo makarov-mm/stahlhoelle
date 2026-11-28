@@ -6,34 +6,38 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace {
+    using Promzona::Body;
 
-using Promzona::Body;
+    constexpr float gravity = 9.81f;
+    constexpr float tau = 2 * std::numbers::pi_v<float>;
+    constexpr std::uint32_t kWalkerId = 999, kFirstWallId = 1000; // actors use 1..N
+    constexpr float kFloodFloor = 1.5f, kFloodRange = 3.45f;
+    constexpr float kVaneClosed = -.46f, kVaneOpen = .11f;
 
-constexpr float gravity = 9.81f;
-constexpr float tau = 2 * std::numbers::pi_v<float>;
-constexpr std::uint32_t kWalkerId = 999, kFirstWallId = 1000; // actors use 1..N
-constexpr float kFloodFloor = 1.5f, kFloodRange = 3.45f;
-constexpr float kVaneClosed = -.46f, kVaneOpen = .11f;
+    Vec3 centre(const Body &b) { return {float(b.p.x), float(b.height), float(b.p.z)}; }
 
-Vec3 centre(const Body &b) { return {float(b.p.x), float(b.height), float(b.p.z)}; }
+    float planar(Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); }
 
-float planar(Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.z - b.z); }
+    // True if point `p` rests on the top face of an actor centred at `c`.
+    bool onTop(Vec3 p, const ActorSpec &s, Vec3 c, float slack = .13f) {
+        return std::abs(p.y - c.y - s.half.y) < slack && std::abs(p.x - c.x) < s.half.x + .22f && std::abs(p.z - c.z) < s.half.z + .22f;
+    }
 
-// True if point `p` rests on the top face of an actor centred at `c`.
-bool onTop(Vec3 p, const ActorSpec &s, Vec3 c, float slack = .13f) {
-    return std::abs(p.y - c.y - s.half.y) < slack && std::abs(p.x - c.x) < s.half.x + .22f &&
-           std::abs(p.z - c.z) < s.half.z + .22f;
+    float westWall(int room) {
+        return room ? gates[room - 1].x : -11.f;
+    }
+
+    float eastWall(int room) {
+        return std::cmp_less(room, gates.size()) ? gates[room].x : wingEnd;
+    }
+
 }
 
-float westWall(int room) { return room ? gates[room - 1].x : -11.f; }
-float eastWall(int room) { return room < int(gates.size()) ? gates[room].x : wingEnd; }
-
-} // namespace
-
 Vec3 cargoReceiver(int room) {
-    const Vec3 c = deckRoom(room).center;
+    const Vec3 c = deck_room(room).center;
     return c + (room == mainRooms + sideRoom::zenithReader ? Vec3{-2.8f, 1.62f, 2.5f} : Vec3{-2.8f, 1.34f, 2.5f});
 }
 
@@ -49,39 +53,39 @@ const std::vector<ActorSpec> &actorSpecs() {
         // Wing props are placed relative to the centre of their cell.
         const auto prop = [&](int room, Role r, float x, float y, float z, Vec3 h, float mass, bool ball = false,
                               bool carry = false) { add(room, r, cellX(room) + x, y, z, h, mass, ball, carry); };
-        prop(rooms::loadCell, Role::Freight, -4, 1.95f, -1.6f, {.85f, .75f, .78f}, 32);
-        prop(rooms::loadCell, Role::Freight, -4, 1.95f, -6, {.85f, .75f, .78f}, 32);
-        prop(rooms::shotSilo, Role::Hatch, -2, 2.55f, -8, {.16f, 1.30f, 1.57f}, 0);
+        prop(rooms::load_cell, Role::Freight, -4, 1.95f, -1.6f, {.85f, .75f, .78f}, 32);
+        prop(rooms::load_cell, Role::Freight, -4, 1.95f, -6, {.85f, .75f, .78f}, 32);
+        prop(rooms::shot_silo, Role::Hatch, -2, 2.55f, -8, {.16f, 1.30f, 1.57f}, 0);
         for (int i = 0; i < 12; i++)
-            prop(rooms::shotSilo, Role::Marble, -6.85f + (i % 4) * .95f, 4.25f + .12f * (i / 4), -9.f + (i / 4) * 1.f,
+            prop(rooms::shot_silo, Role::Marble, -6.85f + (i % 4) * .95f, 4.25f + .12f * (i / 4), -9.f + (i / 4) * 1.f,
                  {.39f, .39f, .39f}, 1, true);
         for (int i = 0; i < 3; i++)
-            prop(rooms::arcCourt, Role::Toss, -5 + i * 1.36f, 1.66f, -4.5f, {.46f, .46f, .46f}, 2, true, true);
-        prop(rooms::windTunnel, Role::Sail, -5.6f, 1.91f, -8, {.71f, .71f, .71f}, 2.8f, true);
-        prop(rooms::weighHouse, Role::Pan, 2, 1.89f, -8, {2.12f, .20f, 1.95f}, 0);
-        prop(rooms::weighHouse, Role::Weight, -4.7f, 1.75f, -6, {.55f, .55f, .55f}, 8, false, true);
-        prop(rooms::weighHouse, Role::Weight, 6, 1.75f, -4, {.55f, .55f, .55f}, 8, false, true);
-        prop(rooms::tidalWell, Role::Float, 2, 1.98f, -8, {.96f, .64f, .86f}, 3.1f);
-        prop(rooms::bellFoundry, Role::Bob, 0, 3.3f, -8, {.70f, .70f, .70f}, 7, true);
+            prop(rooms::arc_court, Role::Toss, -5 + i * 1.36f, 1.66f, -4.5f, {.46f, .46f, .46f}, 2, true, true);
+        prop(rooms::wind_tunnel, Role::Sail, -5.6f, 1.91f, -8, {.71f, .71f, .71f}, 2.8f, true);
+        prop(rooms::weigh_house, Role::Pan, 2, 1.89f, -8, {2.12f, .20f, 1.95f}, 0);
+        prop(rooms::weigh_house, Role::Weight, -4.7f, 1.75f, -6, {.55f, .55f, .55f}, 8, false, true);
+        prop(rooms::weigh_house, Role::Weight, 6, 1.75f, -4, {.55f, .55f, .55f}, 8, false, true);
+        prop(rooms::tidal_well, Role::Float, 2, 1.98f, -8, {.96f, .64f, .86f}, 3.1f);
+        prop(rooms::bell_foundry, Role::Bob, 0, 3.3f, -8, {.70f, .70f, .70f}, 7, true);
         for (int j = 0; j < 3; j++)
-            prop(rooms::springSpan, Role::Step, -3.7f + 3.65f * j, 1.65f + .62f * j, -7.f - (j % 2) * 1.05f,
+            prop(rooms::spring_span, Role::Step, -3.7f + 3.65f * j, 1.65f + .62f * j, -7.f - (j % 2) * 1.05f,
                  {1.12f, .20f, 1.12f}, 0);
-        prop(rooms::impactLine, Role::Striker, -5.3f, 1.75f, -8, {.55f, .55f, .55f}, 3, true, true);
-        prop(rooms::impactLine, Role::Relay, -.4f, 1.75f, -8, {.55f, .55f, .55f}, 2.2f, true);
-        prop(rooms::polarCrane, Role::Armature, -4, 1.87f, -8, {.80f, .67f, .78f}, 15);
-        prop(rooms::polarCrane, Role::Armature, -4, 1.87f, -3, {.80f, .67f, .78f}, 15);
-        prop(rooms::polarCrane, Role::Carriage, -4, 6.55f, -8, {.94f, .37f, .86f}, 0);
+        prop(rooms::impact_line, Role::Striker, -5.3f, 1.75f, -8, {.55f, .55f, .55f}, 3, true, true);
+        prop(rooms::impact_line, Role::Relay, -.4f, 1.75f, -8, {.55f, .55f, .55f}, 2.2f, true);
+        prop(rooms::polar_crane, Role::Armature, -4, 1.87f, -8, {.80f, .67f, .78f}, 15);
+        prop(rooms::polar_crane, Role::Armature, -4, 1.87f, -3, {.80f, .67f, .78f}, 15);
+        prop(rooms::polar_crane, Role::Carriage, -4, 6.55f, -8, {.94f, .37f, .86f}, 0);
         for (int r = wingFirst; r < wingFirst + wingRooms; ++r)
             prop(r, Role::Loose, 7.8f, 1.72f, 5.1f, {.48f, .52f, .53f}, 5, false, true);
         for (int room = mainRooms; room < totalRooms; ++room) {
-            const DeckRoom d = deckRoom(room);
+            const DeckRoom d = deck_room(room);
             const Vec3 p = d.center + Vec3{-5.2f, .37f, d.slot == 0 ? -7.4f * d.side : -2.3f};
             const bool ball = d.slot != 0 && (room - mainRooms) % 3 == 2;
             add(room, Role::Loose, p.x, p.y, p.z, {.37f, .37f, .37f}, ball ? 3.f : 4.f, ball, true);
         }
         const auto cargo = [&](int source, Role role, float x, float size, float kg, bool ball = false) {
             const int room = mainRooms + source;
-            const Vec3 p = deckRoom(room).center + Vec3{x, size, 1.8f};
+            const Vec3 p = deck_room(room).center + Vec3{x, size, 1.8f};
             add(room, role, p.x, p.y, p.z, {size, size, size}, kg, ball, true);
         };
         cargo(sideRoom::spectralMixer, Role::Filter, -2.8f, .32f, 1);
@@ -96,38 +100,38 @@ const std::vector<ActorSpec> &actorSpecs() {
 
 Workshop::Workshop() {
     const std::size_t n = actorSpecs().size();
-    bodies.resize(n);
+    bodies_.resize(n);
     poses.resize(n);
-    spin.resize(n);
+    spin_.resize(n);
     for (std::size_t i = 0; i < n; ++i)
-        resetBody(i);
+        reset_body(i);
 }
 
-void Workshop::resetBody(std::size_t i) {
+void Workshop::reset_body(std::size_t i) {
     const ActorSpec &s = actorSpecs()[i];
-    Body &b = bodies[i];
+    Body &b = bodies_[i];
     b = {};
     b.id = static_cast<std::uint32_t>(i) + 1;
     b.p = {s.origin.x, s.origin.z};
     b.height = s.origin.y;
     b.halfW = s.half.x;
     b.halfH = s.half.z;
-    b.verticalExtent = 2 * s.half.y;
+    b.vertical_extent = 2 * s.half.y;
     b.radius = s.half.x;
     b.circle = s.ball;
-    b.setMass(s.kg);
+    b.set_mass(s.kg);
     b.restitution = s.ball ? .24 : .04;
     b.friction = s.ball ? .22 : .64;
     poses[i] = {s.origin, 0, 0, s.room};
-    spin[i] = 0;
+    spin_[i] = 0;
 }
 
 // Publishes a body to the scene: its pose for the renderer and its bounding box for the player.
 void Workshop::sync(Scene &scene, std::size_t i) {
-    const Body &b = bodies[i];
+    const Body &b = bodies_[i];
     const ActorSpec &s = actorSpecs()[i];
     const Vec3 p = centre(b);
-    const int owner = s.portable ? roomAt(p) : s.room;
+    const int owner = s.portable ? room_at(p) : s.room;
     const int oldRoom = scene.actorPoses[i].room;
     if (owner != oldRoom) {
         const auto box = scene.firstActorBox + i;
@@ -135,7 +139,7 @@ void Workshop::sync(Scene &scene, std::size_t i) {
         scene.solids[owner].push_back(box);
         ++scene.actorRoomRevision;
     }
-    poses[i] = {p, float(b.angle), spin[i], owner};
+    poses[i] = {p, float(b.angle), spin_[i], owner};
     scene.actorPoses[i] = poses[i];
     const float c = float(std::abs(std::cos(b.angle))), t = float(std::abs(std::sin(b.angle)));
     const Vec3 h = s.ball ? s.half : Vec3{c * s.half.x + t * s.half.z, s.half.y, t * s.half.x + c * s.half.z};
@@ -143,12 +147,12 @@ void Workshop::sync(Scene &scene, std::size_t i) {
 }
 
 void Workshop::resetCell(Scene &scene, int room) {
-    for (std::size_t i = 0; i < bodies.size(); ++i)
+    for (std::size_t i = 0; i < bodies_.size(); ++i)
         if ((actorSpecs()[i].room == room || poses[i].room == room) &&
             !(pumpOnline && actorSpecs()[i].role == Role::Impeller)) {
             if (held == int(i))
                 held = -1;
-            resetBody(i);
+            reset_body(i);
             sync(scene, i);
         }
     if (room >= wingFirst && room < mainRooms) {
@@ -156,31 +160,31 @@ void Workshop::resetCell(Scene &scene, int room) {
         score[k] = 0;
         switches[k] = 0;
         machine[k] = 0;
-        if (room == rooms::polarCrane)
+        if (room == rooms::polar_crane)
             track = 0;
-        dwell[k] = 0;
-        if (room == rooms::springSpan)
-            lastStep = -1;
-        if (room == rooms::impactLine)
-            relayHit = false;
-        if (room == rooms::tidalWell)
+        dwell_[k] = 0;
+        if (room == rooms::spring_span)
+            last_step_ = -1;
+        if (room == rooms::impact_line)
+            relay_hit_ = false;
+        if (room == rooms::tidal_well)
             scene.floodLevel = kFloodFloor;
-        if (room == rooms::windTunnel) {
+        if (room == rooms::wind_tunnel) {
             scene.windAngle = 0;
             scene.vaneAngle = kVaneClosed;
         }
     }
-    previousRoom = -1; // the walls are rebuilt and the contact cache is dropped on the next tick
+    previous_room_ = -1; // the walls are rebuilt and the contact cache is dropped on the next tick
     ++revision;
 }
 
 int Workshop::pointed(int room, Vec3 eye, Vec3 ray) const {
     float best = 3.55f; // reach
     int found = -1;
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const ActorSpec &s = actorSpecs()[i];
         if ((pumpOnline && s.role == Role::Impeller) || !s.portable ||
-            (poses[i].room != room && parentRoom(poses[i].room) != room && parentRoom(room) != poses[i].room))
+            (poses[i].room != room && parent_room(poses[i].room) != room && parent_room(room) != poses[i].room))
             continue;
         const Vec3 delta = poses[i].p - eye;
         const float t = dot(delta, ray);
@@ -193,10 +197,10 @@ int Workshop::pointed(int room, Vec3 eye, Vec3 ray) const {
 }
 
 void Workshop::grab(int id) {
-    if (id >= 0 && std::size_t(id) < bodies.size() && actorSpecs()[id].portable &&
+    if (id >= 0 && std::size_t(id) < bodies_.size() && actorSpecs()[id].portable &&
         !(pumpOnline && actorSpecs()[id].role == Role::Impeller)) {
         held = id;
-        bodies[id].wake();
+        bodies_[id].wake();
     }
 }
 
@@ -205,7 +209,7 @@ void Workshop::release(Vec3 ray, bool toss) {
         return;
     if (toss) {
         constexpr double speed = 10.6, lift = 2.25;
-        Body &b = bodies[held];
+        Body &b = bodies_[held];
         b.wake();
         b.v = {ray.x * speed, ray.z * speed};
         b.verticalSpeed = ray.y * speed + lift;
@@ -224,15 +228,15 @@ bool Workshop::installImpeller() {
 void Workshop::moveLiftCargo(Scene &scene, int room, const Box &deck, float oldTop, float newTop) {
     if (std::abs(oldTop - newTop) < .000001f)
         return;
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const auto &s = actorSpecs()[i];
         const Vec3 p = poses[i].p;
         if (!s.portable || int(i) == held || poses[i].room != room || (pumpOnline && s.role == Role::Impeller) ||
-            std::abs(p.y - s.half.y - oldTop) > .035f || std::abs(bodies[i].verticalSpeed) > .3 || p.x < deck.lo.x ||
+            std::abs(p.y - s.half.y - oldTop) > .035f || std::abs(bodies_[i].verticalSpeed) > .3 || p.x < deck.lo.x ||
             p.x > deck.hi.x || p.z < deck.lo.z || p.z > deck.hi.z)
             continue;
-        bodies[i].height += newTop - oldTop;
-        bodies[i].verticalSpeed = 0;
+        bodies_[i].height += newTop - oldTop;
+        bodies_[i].verticalSpeed = 0;
         sync(scene, i);
         ++revision;
     }
@@ -267,7 +271,7 @@ void Workshop::updatePump(Scene &scene, Vec3 feet, float dt) {
     if (pumpOnline) {
         static const auto id =
             std::size_t(std::ranges::find(actorSpecs(), Role::Impeller, &ActorSpec::role) - actorSpecs().begin());
-        Body &part = bodies[id];
+        Body &part = bodies_[id];
         const Vec3 seat = transferPump::socket();
         if (poses[id].p != seat || !scene.pumpOnline) {
             part.p = {seat.x, seat.z};
@@ -280,7 +284,7 @@ void Workshop::updatePump(Scene &scene, Vec3 feet, float dt) {
     }
     if (pumpOnline && dt > 0) {
         dockFill = std::min(transferPump::head, dockFill + .47f * dt);
-        advanceFloat(scene, transferPump::dockRoom, scene.collision[scene.pontoonBox], feet, dockFill, pontoonRise,
+        advanceFloat(scene, transferPump::dock_room, scene.collision[scene.pontoonBox], feet, dockFill, pontoonRise,
                      pontoonSpeed, dt);
     }
     const float open = 3.3f * std::clamp((dockFill - 2.12f) / .36f, 0.f, 1.f);
@@ -295,36 +299,36 @@ void Workshop::updatePump(Scene &scene, Vec3 feet, float dt) {
     raft.hi.y = transferPump::floatBase().y + pontoonRise;
     raft.lo.y = raft.hi.y - .24f;
     auto &shutter = scene.collision[scene.shutterBox];
-    shutter.lo.y = deckRoom(transferPump::dockRoom).base + transferPump::sill + open;
+    shutter.lo.y = deck_room(transferPump::dock_room).base + transferPump::sill + open;
     shutter.hi.y = shutter.lo.y + 3.25f;
 }
 
 void Workshop::control(int room, int channel) {
     unsigned &sw = switches[room - wingFirst];
-    if (room == rooms::shotSilo)
+    if (room == rooms::shot_silo)
         sw ^= 1;
-    else if (room == rooms::tidalWell)
+    else if (room == rooms::tidal_well)
         sw = (sw + 1) & 3u; // hold, fill, hold, drain
-    else if (room == rooms::windTunnel || room == rooms::polarCrane)
+    else if (room == rooms::wind_tunnel || room == rooms::polar_crane)
         sw ^= 1u << channel;
-    else if (room == rooms::bellFoundry)
-        for (std::size_t i = 0; i < bodies.size(); ++i)
+    else if (room == rooms::bell_foundry)
+        for (std::size_t i = 0; i < bodies_.size(); ++i)
             if (actorSpecs()[i].role == Role::Bob) {
                 // A kick only counts near the bottom of the swing and never against the motion.
-                Body &bob = bodies[i];
+                Body &bob = bodies_[i];
                 if (std::abs(bob.p.x - cellX(room)) < .95 && bob.v.x > -.3)
-                    bob.applyImpulse({3.75 / bob.invMass, 0});
+                    bob.apply_impulse({3.75 / bob.invMass, 0});
                 break;
             }
 }
 
 // Static boxes of the room for the contact solver, taken from the player's collision boxes.
-void Workshop::rebuildWalls(const Scene &scene, int room) {
-    walls.clear();
+void Workshop::rebuild_walls(const Scene &scene, int room) {
+    walls_.clear();
     std::vector<std::size_t> indices;
     for (int r = 0; r < totalRooms; ++r) {
-        nearbyRooms[r] = r == room || parentRoom(r) == room || parentRoom(room) == r;
-        if (nearbyRooms[r])
+        nearby_rooms_[r] = r == room || parent_room(r) == room || parent_room(room) == r;
+        if (nearby_rooms_[r])
             for (auto id : scene.solids[r])
                 if (id < scene.firstActorBox)
                     indices.push_back(id);
@@ -340,8 +344,8 @@ void Workshop::rebuildWalls(const Scene &scene, int room) {
         w.halfW = (box.hi.x - box.lo.x) * .5;
         w.halfH = (box.hi.z - box.lo.z) * .5;
         w.height = (box.hi.y + box.lo.y) * .5;
-        w.verticalExtent = box.hi.y - box.lo.y;
-        walls.push_back(w);
+        w.vertical_extent = box.hi.y - box.lo.y;
+        walls_.push_back(w);
     }
 }
 
@@ -349,32 +353,32 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     if (dt <= 0)
         return;
     const auto &specs = actorSpecs();
-    if (held >= 0 && length(poses[held].p - (feet + Vec3{0, kEyeHeight, 0})) > 5.f)
+    if (held >= 0 && length(poses[held].p - (feet + Vec3{0, k_eye_height, 0})) > 5.f)
         release({}, false);
-    if (previousRoom != room) {
-        contacts.clear();
-        rebuildWalls(scene, room);
-        previousRoom = room;
+    if (previous_room_ != room) {
+        contacts_.clear();
+        rebuild_walls(scene, room);
+        previous_room_ = room;
     }
-    for (Body &wall : walls) {
+    for (Body &wall : walls_) {
         const Box &box = scene.collision[wall.id - kFirstWallId];
         wall.height = (box.hi.y + box.lo.y) * .5;
-        wall.verticalExtent = box.hi.y - box.lo.y;
+        wall.vertical_extent = box.hi.y - box.lo.y;
     }
     const auto relevant = [&](std::size_t i) {
         if (pumpOnline && specs[i].role == Role::Impeller)
             return false;
         const int owner = poses[i].room;
-        return owner == room || int(i) == held || (specs[i].portable && nearbyRooms[owner]);
+        return owner == room || int(i) == held || (specs[i].portable && nearby_rooms_[owner]);
     };
-    active.clear();
-    simulating.resize(bodies.size());
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
-        simulating[i] = relevant(i);
-        if (simulating[i])
-            active.push_back(&bodies[i]);
+    active_.clear();
+    simulating_.resize(bodies_.size());
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        simulating_[i] = relevant(i);
+        if (simulating_[i])
+            active_.push_back(&bodies_[i]);
     }
-    if (active.empty())
+    if (active_.empty())
         return;
 
     const bool inWing = room >= wingFirst && room < mainRooms;
@@ -384,19 +388,19 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
 
     // ---- Machines driven by the consoles --------------------------------------
     bool turningVane = false;
-    if (room == rooms::windTunnel) {
+    if (room == rooms::wind_tunnel) {
         if (sw & 1)
             scene.windAngle = std::remainder(scene.windAngle + dt * 9.f, tau);
         const float previous = scene.vaneAngle, target = (sw & 2) ? kVaneOpen : kVaneClosed;
         scene.vaneAngle += std::clamp(target - previous, -dt * 1.65f, dt * 1.65f);
         turningVane = scene.vaneAngle != previous;
     }
-    if (room == rooms::tidalWell) {
+    if (room == rooms::tidal_well) {
         const float rate = sw == 1 ? 1.f : sw == 3 ? -1.f : 0.f;
         machine[k] = std::clamp(machine[k] + rate * dt * .70f, 0.f, kFloodRange);
         scene.floodLevel = kFloodFloor + machine[k];
     }
-    if (room == rooms::polarCrane) {
+    if (room == rooms::polar_crane) {
         track += std::clamp(((sw & 4) ? 5.f : 0.f) - track, -dt * 2.4f, dt * 2.4f);
         const float travel = (sw & 2) ? 8.f : 0.f;
         machine[k] += std::clamp(travel - machine[k], -dt * 2.4f, dt * 2.4f);
@@ -407,16 +411,16 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
 
     // ---- Kinematic supports ------------------------------------------------------
     // They feed the same contact and player collision meshes as loose bodies.
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (!simulating[i])
+        if (!simulating_[i])
             continue;
-        Body &b = bodies[i];
+        Body &b = bodies_[i];
         if (s.role == Role::Pan) {
             float supportedMass = 0;
-            for (std::size_t j = 0; j < bodies.size(); ++j)
+            for (std::size_t j = 0; j < bodies_.size(); ++j)
                 if (specs[j].role == Role::Weight && int(j) != held) {
-                    Vec3 base = centre(bodies[j]);
+                    Vec3 base = centre(bodies_[j]);
                     base.y -= specs[j].half.y;
                     if (onTop(base, s, centre(b), .19f)) {
                         ++load;
@@ -436,8 +440,8 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             const float target = s.origin.y - (rider ? .25f : 0.f);
             b.verticalSpeed += ((target - b.height) * 23 - b.verticalSpeed * 3.9) * dt;
             b.height += b.verticalSpeed * dt;
-            if (rider && platform == score[k] && lastStep != int(platform)) {
-                lastStep = int(platform);
+            if (rider && platform == score[k] && last_step_ != int(platform)) {
+                last_step_ = int(platform);
                 ++score[k];
             }
             ++platform;
@@ -452,22 +456,22 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     }
 
     // ---- Forces and vertical motion of the loose bodies -----------------------
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (!simulating[i])
+        if (!simulating_[i])
             continue;
-        Body &b = bodies[i];
+        Body &b = bodies_[i];
         if (b.isStatic())
             continue;
         const bool carried = int(i) == held;
         const Vec3 p = centre(b);
         double ay = -gravity, ax = 0, az = 0;
         const int owner = poses[i].room;
-        const float base = owner >= mainRooms ? deckRoom(owner).base : floorY;
+        const float base = owner >= mainRooms ? deck_room(owner).base : floorY;
         const bool airborne = b.height - s.half.y > base + .045;
         if (carried) {
             // A critically damped spring pulls the body to a point in front of the eyes.
-            Vec3 delta = feet + Vec3{0, kEyeHeight, 0} + aim * 2.05f - p;
+            Vec3 delta = feet + Vec3{0, k_eye_height, 0} + aim * 2.05f - p;
             const float len = length(delta);
             if (len > 1.2f)
                 delta = delta * (1.2f / len);
@@ -521,9 +525,9 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             if (overlaps(x, z, halfW, halfH) && old - s.half.y >= top - .12 && b.verticalSpeed <= .1)
                 floor = std::max(floor, top);
         };
-        for (const Body &w : walls) {
-            support(w.p.x, w.p.z, w.halfW, w.halfH, w.height + w.verticalExtent * .5);
-            const double underside = w.height - w.verticalExtent * .5;
+        for (const Body &w : walls_) {
+            support(w.p.x, w.p.z, w.halfW, w.halfH, w.height + w.vertical_extent * .5);
+            const double underside = w.height - w.vertical_extent * .5;
             if (b.verticalSpeed > 0 && old + s.half.y <= underside + .001 && overlaps(w.p.x, w.p.z, w.halfW, w.halfH))
                 ceiling = std::min(ceiling, underside);
         }
@@ -531,9 +535,9 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             b.height = ceiling - s.half.y - .0001;
             b.verticalSpeed = -b.verticalSpeed * b.restitution;
         }
-        for (const Body *other : active)
+        for (const Body *other : active_)
             if (other != &b && other->height < b.height)
-                support(other->p.x, other->p.z, other->halfW, other->halfH, other->height + other->verticalExtent * .5);
+                support(other->p.x, other->p.z, other->halfW, other->halfH, other->height + other->vertical_extent * .5);
         if (b.height - s.half.y <= floor) {
             if (b.verticalSpeed < -2.3 && !carried)
                 ++scene.impactSerial;
@@ -541,56 +545,56 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             b.verticalSpeed = b.verticalSpeed < -.90 ? -b.verticalSpeed * b.restitution : std::max(0., b.verticalSpeed);
         }
         // A ball falling through the hoop.
-        if (room == rooms::arcCourt && s.role == Role::Toss && b.verticalSpeed < 0 && old > 3.30 && b.height <= 3.30 &&
+        if (room == rooms::arc_court && s.role == Role::Toss && b.verticalSpeed < 0 && old > 3.30 && b.height <= 3.30 &&
             planar(centre(b), {cx + 3, 0, -9}) < 1.05f && !carried)
             achieved = true;
     }
 
     // ---- Planar contacts ---------------------------------------------------------
     // The walking capsule has a prescribed velocity and transfers momentum at contact.
-    walker = {};
-    walker.id = kWalkerId;
-    walker.circle = true;
-    walker.radius = .34;
-    walker.height = feet.y + .81;
-    walker.verticalExtent = 1.6;
-    walker.p = {feet.x + drive.x * dt, feet.z + drive.z * dt};
-    walker.v = {drive.x, drive.z};
-    const std::size_t actorCount = active.size();
-    for (Body &w : walls) {
+    walker_ = {};
+    walker_.id = kWalkerId;
+    walker_.circle = true;
+    walker_.radius = .34;
+    walker_.height = feet.y + .81;
+    walker_.vertical_extent = 1.6;
+    walker_.p = {feet.x + drive.x * dt, feet.z + drive.z * dt};
+    walker_.v = {drive.x, drive.z};
+    const std::size_t actorCount = active_.size();
+    for (Body &w : walls_) {
         const auto close = [&](const Body *b) {
-            return std::abs(w.height - b->height) < (w.verticalExtent + b->verticalExtent) * .5 &&
+            return std::abs(w.height - b->height) < (w.vertical_extent + b->vertical_extent) * .5 &&
                    std::abs(w.p.x - b->p.x) < w.halfW + b->halfW + b->halfH + .25 &&
                    std::abs(w.p.z - b->p.z) < w.halfH + b->halfW + b->halfH + .25;
         };
-        if (std::ranges::any_of(std::span(active).first(actorCount), close))
-            active.push_back(&w);
+        if (std::ranges::any_of(std::span(active_).first(actorCount), close))
+            active_.push_back(&w);
     }
-    active.push_back(&walker);
-    contacts.step(active, dt);
+    active_.push_back(&walker_);
+    contacts_.step(active_, dt);
 
-    if (room == rooms::impactLine && !relayHit) {
+    if (room == rooms::impact_line && !relay_hit_) {
         const Body *striker = nullptr;
         const Body *relay = nullptr;
-        for (std::size_t i = 0; i < bodies.size(); ++i) {
+        for (std::size_t i = 0; i < bodies_.size(); ++i) {
             if (specs[i].role == Role::Striker)
-                striker = &bodies[i];
+                striker = &bodies_[i];
             if (specs[i].role == Role::Relay)
-                relay = &bodies[i];
+                relay = &bodies_[i];
         }
-        if (striker && relay && contacts.normalImpulse(*striker, *relay) > .85)
-            relayHit = true;
+        if (striker && relay && contacts_.normalImpulse(*striker, *relay) > .85)
+            relay_hit_ = true;
     }
 
     if (room == mainRooms + sideRoom::trackScale)
         scaleLoad = {};
     bool filterInBeam = false;
     // ---- Constraints, publication and goals ----------------------------------
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
         const ActorSpec &s = specs[i];
-        if (!simulating[i])
+        if (!simulating_[i])
             continue;
-        Body &b = bodies[i];
+        Body &b = bodies_[i];
         if (s.role == Role::Bob) {
             // The pendulum rod keeps the bob on a sphere around the pin and removes the radial velocity.
             const Vec3 pin{cx, 7.70f, -8}, dir = normalize(centre(b) - pin), p = pin + dir * 4.4f;
@@ -610,15 +614,15 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
             b.p.z = std::clamp(b.p.z, double(-15.6 + s.half.z), double(9.6 - s.half.z));
         }
         if (s.ball)
-            spin[i] = std::remainder(spin[i] + float(b.v.x) * dt / s.half.y, tau);
+            spin_[i] = std::remainder(spin_[i] + float(b.v.x) * dt / s.half.y, tau);
         if (b.height < -15.) {
-            resetBody(i);
+            reset_body(i);
             if (held == int(i))
                 held = -1;
         }
         const Vec3 p = centre(b);
         changed |= length(p - poses[i].p) > .00001f || std::abs(float(b.angle) - poses[i].yaw) > .00001f ||
-                   spin[i] != poses[i].roll;
+                   spin_[i] != poses[i].roll;
         auto oldPose = poses[i].p;
         for (const auto &water : scene.pools)
             if (water.room == poses[i].room && std::abs(p.x - water.center.x) < water.w &&
@@ -638,7 +642,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         if (room == mainRooms + sideRoom::trackScale && int(i) != held && s.portable &&
             std::abs(b.verticalSpeed) < .15 && b.v.length() < .25) {
             for (int pan = 0; pan < 2; ++pan) {
-                const Vec3 pad = devicePosition(room, pan);
+                const Vec3 pad = device_position(room, pan);
                 if (std::abs(p.x - pad.x) < .72f && std::abs(p.z - pad.z) < .72f &&
                     std::abs(p.y - s.half.y - pad.y - .12f) < .17f)
                     scaleLoad[pan] += int(std::lround(s.kg));
@@ -656,7 +660,7 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
         if (s.role == Role::Float)
             achieved = (sw % 2 == 0) && std::abs(p.y - 4.32f) < .24f && std::abs(b.verticalSpeed) < .16;
         if (s.role == Role::Relay)
-            achieved = relayHit && planar(p, {cx + 5.5f, 0, -8}) < 1.4f;
+            achieved = relay_hit_ && planar(p, {cx + 5.5f, 0, -8}) < 1.4f;
         if (s.role == Role::Armature && !(sw & 1) && p.y < 2.05f && std::abs(b.verticalSpeed) < 1) {
             for (int j = 0; j < 2; j++)
                 if (planar(p, {cx + 4, 0, -8.f + 5.f * j}) < 1.05f)
@@ -666,25 +670,25 @@ void Workshop::tick(Scene &scene, int room, Vec3 feet, Vec3 drive, Vec3 aim, flo
     filterExposure = filterInBeam ? std::min(.60f, filterExposure + dt) : 0.f;
     if (filterExposure >= .55f)
         calibrated |= 1u << sideRoom::zenithReader;
-    if (room == rooms::loadCell || room == rooms::polarCrane) {
+    if (room == rooms::load_cell || room == rooms::polar_crane) {
         score[k] = (occupied & 1u) + (occupied >> 1);
         achieved = occupied == 3;
     }
-    if (room == rooms::shotSilo) {
+    if (room == rooms::shot_silo) {
         score[k] = marbles;
         achieved = marbles >= 5 && !(sw & 1);
     }
 
-    const bool blowing = room == rooms::windTunnel && (sw & 1);
-    const bool flooding = room == rooms::tidalWell && (sw & 1) && machine[k] > 0 && machine[k] < kFloodRange;
+    const bool blowing = room == rooms::wind_tunnel && (sw & 1);
+    const bool flooding = room == rooms::tidal_well && (sw & 1) && machine[k] > 0 && machine[k] < kFloodRange;
     if (changed || turningVane || blowing || flooding)
         ++revision;
     if (inWing && admitted) {
-        dwell[k] = achieved ? dwell[k] + dt : 0;
+        dwell_[k] = achieved ? dwell_[k] + dt : 0;
         // Goals that a passing body could meet by chance have to hold for a moment.
-        const bool mustSettle = room == rooms::loadCell || room == rooms::weighHouse || room == rooms::tidalWell ||
-                                room == rooms::polarCrane;
-        if (achieved && dwell[k] >= (mustSettle ? .22f : 0.f))
+        const bool mustSettle = room == rooms::load_cell || room == rooms::weigh_house || room == rooms::tidal_well ||
+                                room == rooms::polar_crane;
+        if (achieved && dwell_[k] >= (mustSettle ? .22f : 0.f))
             cleared |= 1u << k;
     }
 }

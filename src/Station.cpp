@@ -5,30 +5,32 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
+    using namespace stationBits;
 
-using namespace stationBits;
+    constexpr float k_mirror_turn_time = .26f, k_crystal_turn_time = .32f; // seconds per eighth of a turn
+    constexpr int k_crystal_axis = 2;                                  // index into OpticsPose
+    constexpr unsigned kFullTankA = 5, kFullTankB = 3, kTargetTankA = 4;
+    constexpr unsigned kMaxPressure = 9, kTargetPressure = 4, kUplinkChannel = 2, kLatchCount = 3;
+    constexpr float kLatchPhase = .25f, kLatchTolerance = .09f;
 
-constexpr float kMirrorTurnTime = .26f, kCrystalTurnTime = .32f; // seconds per eighth of a turn
-constexpr int kCrystalAxis = 2;                                  // index into OpticsPose
-constexpr unsigned kFullTankA = 5, kFullTankB = 3, kTargetTankA = 4;
-constexpr unsigned kMaxPressure = 9, kTargetPressure = 4, kUplinkChannel = 2, kLatchCount = 3;
-constexpr float kLatchPhase = .25f, kLatchTolerance = .09f;
-
-constexpr float smoothstep(float t) { return t * t * (3 - 2 * t); }
-
-} // namespace
+    constexpr float smoothstep(float t) { return t * t * (3 - 2 * t); }
+}
 
 int roomAt(float x) {
     int room = 0;
-    while (room < int(gates.size()) && x > gates[room].x)
+
+    while (std::cmp_less(room, gates.size()) && x > gates[room].x) {
         ++room;
+    }
+
     return room;
 }
 
 int nearbyTerminal(Vec3 feet, Vec3 facing) {
-    const int room = roomAt(feet);
+    const int room = room_at(feet);
     if (room == mirrorPool::room) {
         if (length(feet - mirrorPool::world(mirrorPool::pump)) < 1.73f)
             return mirrorPool::startPump;
@@ -40,22 +42,22 @@ int nearbyTerminal(Vec3 feet, Vec3 facing) {
             if (length(feet - lightWell::world(lightWell::consoles[axis])) < 1.76f)
                 return lightWell::firstConsole + axis;
     }
-    if (room == transferPump::liftRoom && length(feet + Vec3{0, 1.17f, 0} - transferPump::socket()) < 1.68f)
+    if (room == transferPump::lift_room && length(feet + Vec3{0, 1.17f, 0} - transferPump::socket()) < 1.68f)
         return pumpSocketConsole;
-    if (room == transferPump::liftRoom) {
-        const Vec3 delta = feet - elevatorPosition(room);
+    if (room == transferPump::lift_room) {
+        const Vec3 delta = feet - elevator_position(room);
         if (delta.x < -1.52f && length(delta - Vec3{-2.14f, 0, 0}) < 1.30f)
             return freightLowerCall;
         if (delta.z > 1.40f && length(delta - Vec3{.98f, transferPump::travel, 1.98f}) < 1.18f)
             return freightUpperCall;
     }
-    if (room == transferPump::dockRoom && length(feet - transferPump::bypass()) < 1.78f)
+    if (room == transferPump::dock_room && length(feet - transferPump::bypass()) < 1.78f)
         return bypassConsole;
     if (room >= mainRooms) {
         const int key = nearDevice(room, feet);
         return key < 0 ? -1 : deckDevice(room, key);
     }
-    if (room == rooms::polarCrane && length(feet - Vec3{cellX(room) + 7, floorY, 0}) < 2.35f)
+    if (room == rooms::polar_crane && length(feet - Vec3{cellX(room) + 7, floorY, 0}) < 2.35f)
         return trackConsole;
     int best = -1;
     float bestPriority = 4.f;
@@ -75,9 +77,9 @@ int nearbyTerminal(Vec3 feet, Vec3 facing) {
 
 unsigned coilLights(unsigned state) { return coils.get(state); }
 
-void Station::turnOptic(int axis) {
+void Station::turn_optic(int axis) {
     startPose[axis] = pose[axis];
-    if (axis == kCrystalAxis) {
+    if (axis == k_crystal_axis) {
         state = detent.set(state, detent.get(state) + 1);
         targetPose[axis] += eighthTurn;
     } else {
@@ -88,7 +90,7 @@ void Station::turnOptic(int axis) {
     turnTime[axis] = 0;
 }
 
-void Station::advanceOptics(float dt) {
+void Station::advance_optics(float dt) {
     const auto settled = [&] { return std::ranges::all_of(turnTime, [](float t) { return t >= 1; }); };
     if (settled())
         return;
@@ -96,10 +98,10 @@ void Station::advanceOptics(float dt) {
         if (turnTime[i] >= 1)
             continue;
         const float t = turnTime[i] =
-            std::min(1.f, turnTime[i] + dt / (i == kCrystalAxis ? kCrystalTurnTime : kMirrorTurnTime));
+            std::min(1.f, turnTime[i] + dt / (i == k_crystal_axis ? k_crystal_turn_time : k_mirror_turn_time));
         pose[i] = std::lerp(startPose[i], targetPose[i], smoothstep(t));
         // The crystal keeps turning the same way; snapping to its detent keeps the angle bounded.
-        if (i == kCrystalAxis && t == 1.f)
+        if (i == k_crystal_axis && t == 1.f)
             pose[i] = targetPose[i] = float(detent.get(state)) * eighthTurn;
     }
     beam = traceBench(pose);
@@ -114,7 +116,7 @@ void Station::advanceOptics(float dt) {
 
 void Station::use(int id) {
     if (id == mirrorPool::startPump || id == mirrorPool::holdValve) {
-        if (!gateOpen(edgeFor(mirrorPool::room)))
+        if (!gateOpen(edge_for(mirrorPool::room)))
             return;
         if (id == mirrorPool::startPump && floatCircuit.primed)
             floatCircuit.started = true;
@@ -128,7 +130,7 @@ void Station::use(int id) {
         return;
     }
     if (id >= lightWell::firstConsole && id < lightWell::firstConsole + 3) {
-        if (!gateOpen(edgeFor(lightWell::room)))
+        if (!gateOpen(edge_for(lightWell::room)))
             return;
         const int axis = id - lightWell::firstConsole;
         shaft.stops[axis] = (shaft.stops[axis] + 1) % lightWell::stopCounts[axis];
@@ -141,12 +143,12 @@ void Station::use(int id) {
     }
     if (id == pumpSocketConsole) {
         errorTime =
-            wing.pumpOnline || (gateOpen(edgeFor(transferPump::liftRoom)) && wing.installImpeller()) ? 0.f : 1.1f;
+            wing.pumpOnline || (gateOpen(edge_for(transferPump::lift_room)) && wing.installImpeller()) ? 0.f : 1.1f;
         return;
     }
     if (id == bypassConsole) {
         const auto &m = decks.meters[sideRoom::relayLoom];
-        if (gateOpen(edgeFor(transferPump::dockRoom)) && wing.dockFill >= 2.45f && m == Reading{1, 0, 1}) {
+        if (gateOpen(edge_for(transferPump::dock_room)) && wing.dockFill >= 2.45f && m == Reading{1, 0, 1}) {
             decks.solved |= 1u << sideRoom::relayLoom;
             errorTime = 0;
         } else
@@ -154,8 +156,8 @@ void Station::use(int id) {
         return;
     }
     if (id == trackConsole) {
-        if (gateOpen(edgeFor(rooms::polarCrane)))
-            wing.control(rooms::polarCrane, 2);
+        if (gateOpen(edge_for(rooms::polar_crane)))
+            wing.control(rooms::polar_crane, 2);
         return;
     }
     if (id >= firstDeckDevice && id < firstDeckDevice + annexCount * devicesPerRoom) {
@@ -168,7 +170,7 @@ void Station::use(int id) {
             errorTime = 1.1f;
             return;
         }
-        if (gateOpen(edgeFor(room)) && !(room == lightWell::room && shaft.powered) &&
+        if (gateOpen(edge_for(room)) && !(room == lightWell::room && shaft.powered) &&
             !(room == mirrorPool::room && floatCircuit.primed)) {
             const auto result = decks.use(room, key);
             if (room == lightWell::room && result == DeviceResult::solved)
@@ -208,7 +210,7 @@ void Station::use(int id) {
         }
         break;
     }
-    case rooms::pressureTrim: {
+    case rooms::pressure_trim: {
         const int trimmed = int(pressure.get(state)) + (id == terminal::pressureUp ? 3 : -2);
         if (trimmed < 0 || trimmed > int(kMaxPressure)) {
             errorTime = 1.7f;
@@ -216,18 +218,18 @@ void Station::use(int id) {
         }
         state = pressure.set(state, unsigned(trimmed));
         if (unsigned(trimmed) == kTargetPressure)
-            state |= gates[rooms::pressureTrim].unlock;
+            state |= gates[rooms::pressure_trim].unlock;
         break;
     }
     case rooms::optics:
-        turnOptic(id == terminal::crystal ? kCrystalAxis : id - terminal::mirror1);
+        turn_optic(id == terminal::crystal ? k_crystal_axis : id - terminal::mirror1);
         break;
-    case rooms::inductionGrid: {
+    case rooms::induction_grid: {
         // Each console also flips a neighbouring coil: L -> L+C, C -> all, R -> C+R.
         constexpr unsigned toggles[]{3, 7, 6};
         state ^= toggles[id - terminal::coilLeft] << coils.shift;
         if (coils.get(state) == 7)
-            state |= gates[rooms::inductionGrid].unlock;
+            state |= gates[rooms::induction_grid].unlock;
         break;
     }
     case rooms::observatory: {
@@ -276,7 +278,7 @@ void Station::use(int id) {
     }
 }
 
-void Station::updateMirrorPool(Scene &scene, Vec3 feet, float dt) {
+void Station::update_mirror_pool(Scene &scene, Vec3 feet, float dt) {
     using namespace mirrorPool;
     auto &f = floatCircuit;
     const auto previous = scene.mirrorCircuit;
@@ -307,13 +309,13 @@ void Station::updateMirrorPool(Scene &scene, Vec3 feet, float dt) {
     scene.mirrorCircuit = f;
     if ((f.level != previous.level || f.rise != previous.rise || f.started != previous.started ||
          f.held != previous.held || f.draining != previous.draining) &&
-        graphDistance(roomAt(feet), room) <= 1)
+        graphDistance(room_at(feet), room) <= 1)
         ++scene.geometryRevision;
 }
 
 void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     errorTime = std::max(0.f, errorTime - dt);
-    const int room = roomAt(p);
+    const int room = room_at(p);
     // The sweep speeds up with every latch that has been set.
     if (room == rooms::resonance && !localDone(rooms::resonance))
         phase = std::fmod(phase + dt * (.38f + .12f * latches.get(state)), 1.f);
@@ -326,9 +328,9 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     }
     if (shaft.powered && scene.shaftBeam.received && shaft.settled())
         decks.solved |= 1u << sideRoom::airManifold;
-    updateMirrorPool(scene, p, dt);
+    update_mirror_pool(scene, p, dt);
     wing.updatePump(scene, p, dt);
-    wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edgeFor(room)));
+    wing.tick(scene, room, p, drive, aim, dt, room < wingFirst || gateOpen(edge_for(room)));
     if (room == mainRooms + sideRoom::trackScale && dt > 0) {
         auto &scale = decks.meters[sideRoom::trackScale];
         scale.a = std::min(wing.scaleLoad[0], 32);
@@ -337,7 +339,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     scene.calibrated = wing.calibrated;
     const int lastSurge = int(decks.clock * 1.25f);
     decks.clock = std::fmod(decks.clock + dt, 7200.f);
-    if (room == transferPump::dockRoom && wing.pumpOnline && !scene.freezeFx && int(decks.clock * 1.25f) != lastSurge)
+    if (room == transferPump::dock_room && wing.pumpOnline && !scene.freezeFx && int(decks.clock * 1.25f) != lastSurge)
         scene.disturb(transferPump::spout(), .17f);
     if (room == mirrorPool::room && floatCircuit.started && !floatCircuit.held && !scene.freezeFx &&
         int(decks.clock * 1.25f) != lastSurge)
@@ -350,7 +352,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     if (room >= mainRooms && room != mainRooms + sideRoom::trackScale)
         for (int key = 0; key < deviceKeys; ++key)
             if (floorInput(room, key)) {
-                const Vec3 d = p - devicePosition(room, key);
+                const Vec3 d = p - device_position(room, key);
                 if (std::abs(d.x) < .78f && std::abs(d.z) < .78f && std::abs(d.y) < .23f)
                     contact = (room - mainRooms) * devicesPerRoom + key;
             }
@@ -359,7 +361,7 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     decks.plate = contact;
     // Star chart: the plates of the route have to be stepped on in order.
     int plate = -1;
-    if (room == rooms::launchDock && gateOpen(rooms::resonance) && !(state & flightPathAccepted) &&
+    if (room == rooms::launch_dock && gateOpen(rooms::resonance) && !(state & flightPathAccepted) &&
         std::abs(p.y - floorY) < .075f) {
         for (int i = 0; i < 9; ++i) {
             const Vec3 delta = p - starPlate(i);
@@ -388,8 +390,8 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     for (int r = 0; r < totalRooms; ++r) {
         if (localDone(r))
             scene.solved |= 1ull << r;
-        if (r && gateOpen(edgeFor(r)))
-            scene.unlocked |= 1ull << edgeFor(r);
+        if (r && gateOpen(edge_for(r)))
+            scene.unlocked |= 1ull << edge_for(r);
     }
     // A rising shutter stays clear while a parcel straddles its sill after the player leaves.
     const auto cargoInDoor = [&](std::size_t collider, float sill) {
@@ -406,32 +408,32 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     };
     for (int i = 0; i < annexCount; ++i) {
         const int annexRoom = mainRooms + i;
-        const DeckRoom d = deckRoom(annexRoom);
+        const DeckRoom d = deck_room(annexRoom);
         const Vec3 delta = p - d.entrance;
         const bool approached = std::hypot(delta.x, delta.z) < 4.5f && std::abs(delta.y) < 3.f;
         const bool occupied = decks.doors[i] > 0 && cargoInDoor(scene.extraDoors[i], d.entrance.y);
         const bool remoteRelease =
             (room == lightWell::room && annexRoom == lightWell::room + 1 && scene.shaftBeam.received) ||
             (room == mirrorPool::room && annexRoom == mirrorPool::room + 1 && scene.poolBeam.received);
-        const float target = gateOpen(edgeFor(annexRoom)) && (approached || occupied || remoteRelease) ? 3.9f : 0.f;
+        const float target = gateOpen(edge_for(annexRoom)) && (approached || occupied || remoteRelease) ? 3.9f : 0.f;
         decks.doors[i] += std::clamp(target - decks.doors[i], -dt * 4.2f, dt * 5.4f);
         Box &door = scene.collision[scene.extraDoors[i]];
         door.lo.y = d.entrance.y + decks.doors[i];
         door.hi.y = door.lo.y + 3.8f;
-        if (hasLift(annexRoom)) {
+        if (has_lift(annexRoom)) {
             float desired =
-                decks.ascending[i] ? (annexRoom == transferPump::liftRoom ? transferPump::travel : 3.15f) : 0.f;
+                decks.ascending[i] ? (annexRoom == transferPump::lift_room ? transferPump::travel : 3.15f) : 0.f;
             float &height = decks.drive[i];
-            if (annexRoom == transferPump::liftRoom && desired < height) {
+            if (annexRoom == transferPump::lift_room && desired < height) {
                 const Box &platform = scene.collision[scene.elevators[i]];
                 if (p.x > platform.lo.x - .26f && p.x < platform.hi.x + .26f && p.z > platform.lo.z - .26f &&
                     p.z < platform.hi.z + .26f && p.y < platform.lo.y - .05f)
-                    desired = std::min(height, std::max(0.f, p.y + 1.76f - elevatorPosition(annexRoom).y));
+                    desired = std::min(height, std::max(0.f, p.y + 1.76f - elevator_position(annexRoom).y));
             }
             height += std::clamp(desired - height, -dt * 1.5f, dt * 1.5f);
             Box &platform = scene.collision[scene.elevators[i]];
             const float oldTop = platform.hi.y;
-            platform.hi.y = elevatorPosition(annexRoom).y + .10f + height;
+            platform.hi.y = elevator_position(annexRoom).y + .10f + height;
             platform.lo.y = platform.hi.y - .17f;
             if (dt > 0)
                 wing.moveLiftCargo(scene, annexRoom, platform, oldTop, platform.hi.y);
@@ -453,10 +455,10 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
         const Gate &g = gates[i];
         const float dx = std::abs(p.x - g.x), dz = std::max(0.f, std::abs(p.z - g.z) - gateHalfWidth);
         const float distance = std::hypot(dx, dz);
-        const bool occupied = motorPhase[i] > 0 && cargoInDoor(scene.doorColliders[i], floorY);
-        approaching[i] = gateOpen(int(i)) && (distance < (approaching[i] ? 4.6f : 3.4f) || occupied);
-        const float speed = approaching[i] ? 1.36f : -1.04f;
-        const float doorPhase = motorPhase[i] = std::clamp(motorPhase[i] + speed * dt, 0.f, 1.f);
+        const bool occupied = motor_phase_[i] > 0 && cargoInDoor(scene.doorColliders[i], floorY);
+        approaching_[i] = gateOpen(int(i)) && (distance < (approaching_[i] ? 4.6f : 3.4f) || occupied);
+        const float speed = approaching_[i] ? 1.36f : -1.04f;
+        const float doorPhase = motor_phase_[i] = std::clamp(motor_phase_[i] + speed * dt, 0.f, 1.f);
         lift[i] = gateTravel * doorPhase * doorPhase * (3.f - 2.f * doorPhase);
         Box &box = scene.collision[scene.doorColliders[i]];
         box.lo.y = floorY + lift[i];
@@ -464,9 +466,9 @@ void Station::tick(Scene &scene, Vec3 p, float dt, Vec3 drive, Vec3 aim) {
     }
 }
 
-void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, Vec3 aim) {
+void Station::step_player(Scene &scene, Player &player, Movement move, float dt, Vec3 aim) {
     const Vec3 feet = player.position();
-    const int room = roomAt(feet);
+    const int room = room_at(feet);
     const CameraView camera = player.view(1);
     const Vec3 forward = normalize(Vec3{camera.forward.x, 0, camera.forward.z});
     const Vec3 drive = normalize(forward * move.advance + normalize(camera.right) * move.strafe) *
@@ -491,10 +493,10 @@ void Station::stepPlayer(Scene &scene, Player &player, Movement move, float dt, 
     // A lift carries the player the same way.
     bool riding = false;
     float oldTop = 0;
-    const auto platform = hasLift(room)              ? scene.elevators[room - mainRooms]
+    const auto platform = has_lift(room)              ? scene.elevators[room - mainRooms]
                           : room == mirrorPool::room ? scene.mirrorFloatBox
                                                      : scene.pontoonBox;
-    if ((hasLift(room) || room == transferPump::dockRoom || room == mirrorPool::room) && !move.jump) {
+    if ((has_lift(room) || room == transferPump::dock_room || room == mirrorPool::room) && !move.jump) {
         const Box &b = scene.collision[platform];
         oldTop = b.hi.y;
         riding = std::abs(feet.y - oldTop) < .045f && feet.x > b.lo.x - .12f && feet.x < b.hi.x + .12f &&

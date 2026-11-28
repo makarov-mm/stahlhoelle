@@ -2,5 +2,5 @@
   <Configurations>
     <Platform Name="x64" />
   </Configurations>
-  <Project Path="Undertow.vcxproj" />
+  <Project Path="Undertow.vcxproj" Id="173b9e61-d19f-456f-8a76-2d6042582b63" />
 </Solution>

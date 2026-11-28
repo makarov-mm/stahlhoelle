@@ -127,7 +127,7 @@ class UploadBatch {
     Buffer add(std::span<const std::byte> data, VkBufferUsageFlags usage, VkDeviceSize alignment = 1) {
         Buffer buffer = context_.createBuffer(data.size() + alignment - 1, usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        const VkDeviceSize staged = alignUp<VkDeviceSize>(bytes_.size(), 16);
+        const VkDeviceSize staged = align_up<VkDeviceSize>(bytes_.size(), 16);
         bytes_.resize(staged + data.size());
         std::ranges::copy(data, bytes_.begin() + static_cast<std::ptrdiff_t>(staged));
         const VkDeviceSize offset = dataAddress(buffer, alignment) - buffer.address;
@@ -136,7 +136,7 @@ class UploadBatch {
     }
 
     static VkDeviceAddress dataAddress(const Buffer &buffer, VkDeviceSize alignment) {
-        return alignUp<VkDeviceAddress>(buffer.address, alignment);
+        return align_up<VkDeviceAddress>(buffer.address, alignment);
     }
 
     // Records the copies; the batch must stay alive until they have executed.
@@ -374,7 +374,7 @@ void Renderer::createSceneResources(const Scene &scene) {
     VkDeviceSize scratchSize = 0;
     const auto reserveScratch = [&](VkDeviceSize size) {
         scratchOffsets.push_back(scratchSize);
-        scratchSize = alignUp(scratchSize + size, scratchAlignment);
+        scratchSize = align_up(scratchSize + size, scratchAlignment);
     };
 
     // One bottom-level structure per mesh.
@@ -468,7 +468,7 @@ void Renderer::createSceneResources(const Scene &scene) {
 
     const Buffer scratch = context_.createBuffer(scratchSize + scratchAlignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    const VkDeviceAddress scratchBase = alignUp(scratch.address, scratchAlignment);
+    const VkDeviceAddress scratchBase = align_up(scratch.address, scratchAlignment);
     for (std::size_t i = 0; i < blasBuilds.size(); ++i) {
         blasBuilds[i].scratchData.deviceAddress = scratchBase + scratchOffsets[i];
     }
@@ -477,15 +477,15 @@ void Renderer::createSceneResources(const Scene &scene) {
     // ---- Shader binding table: raygen | miss, shadow miss | hit group --------
     const auto &properties = context_.rayTracingProperties();
     const std::uint32_t handleSize = properties.shaderGroupHandleSize;
-    const std::uint32_t handleStride = alignUp(handleSize, properties.shaderGroupHandleAlignment);
+    const std::uint32_t handleStride = align_up(handleSize, properties.shaderGroupHandleAlignment);
     const std::uint32_t baseAlignment = properties.shaderGroupBaseAlignment;
     std::vector<std::byte> handles(std::size_t{kGroupCount} * handleSize);
     check(vkrt.getRayTracingShaderGroupHandles(device, pipeline_, 0, kGroupCount, handles.size(), handles.data()));
 
     // Every region starts on the base alignment; ray generation's size must equal its stride.
-    raygenRegion_ = {.stride = alignUp(handleStride, baseAlignment), .size = alignUp(handleStride, baseAlignment)};
-    missRegion_ = {.stride = handleStride, .size = alignUp(2 * handleStride, baseAlignment)};
-    hitRegion_ = {.stride = handleStride, .size = alignUp(handleStride, baseAlignment)};
+    raygenRegion_ = {.stride = align_up(handleStride, baseAlignment), .size = align_up(handleStride, baseAlignment)};
+    missRegion_ = {.stride = handleStride, .size = align_up(2 * handleStride, baseAlignment)};
+    hitRegion_ = {.stride = handleStride, .size = align_up(handleStride, baseAlignment)};
     std::vector<std::byte> table(raygenRegion_.size + missRegion_.size + hitRegion_.size);
     const auto place = [&](ShaderGroup group, VkDeviceSize offset) {
         std::ranges::copy_n(handles.begin() + std::ptrdiff_t{group} * handleSize, handleSize,
@@ -645,7 +645,7 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             e.transform.matrix[2][3] = p.z;
             e.transform.matrix[1][1] =
                 p.y - (pool ? mirrorPool::world({0, mirrorPool::waterBase + level_.mirrorCircuit.level, 0}).y
-                            : deckRoom(transferPump::dockRoom).base + .15f + level_.dockFill);
+                            : deck_room(transferPump::dock_room).base + .15f + level_.dockFill);
             break;
         }
         case MirrorWater:
@@ -856,7 +856,7 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
         .dstAccelerationStructure = tlas_,
         .geometryCount = 1,
         .pGeometries = &geo,
-        .scratchData = {.deviceAddress = alignUp<VkDeviceAddress>(refitScratch_.address, alignment)}};
+        .scratchData = {.deviceAddress = align_up<VkDeviceAddress>(refitScratch_.address, alignment)}};
     VkAccelerationStructureBuildRangeInfoKHR range{.primitiveCount = static_cast<std::uint32_t>(entries.size())};
     const auto *rangePtr = &range;
     vkrt.cmdBuildAccelerationStructures(cmd, 1, &update, &rangePtr);
@@ -983,7 +983,7 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     const VkSemaphoreSubmitInfo wait{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                                      .semaphore = frame.imageAcquired,
                                      .stageMask = VK_PIPELINE_STAGE_2_BLIT_BIT};
-    const VkSemaphore renderFinished = swapchain_.renderFinished(imageIndex);
+    const VkSemaphore renderFinished = swapchain_.render_finished(imageIndex);
     const VkSemaphoreSubmitInfo signal{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                                        .semaphore = renderFinished,
                                        .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
@@ -1025,7 +1025,7 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
 
     // ---- Map: the rooms within two doors, in an oblique projection centred on the current room ----
     constexpr float mapScale = 1.30f;
-    const Vec3 anchor = roomCenter(state.room);
+    const Vec3 anchor = room_center(state.room);
     const auto project = [&](Vec3 p) {
         p = p - anchor;
         return gpu::vec4{(p.x * .84f - p.z * .68f) * mapScale, (p.x * .27f + p.z * .32f - p.y * 1.05f) * mapScale, 0,
@@ -1041,10 +1041,10 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             j >= mainRooms ? 7.f : ((j < mainRooms - 1 ? gates[j].x : wingEnd) - (j ? gates[j - 1].x : -11.f)) * .5f;
         const float halfZ = j >= mainRooms ? 9.f : j ? 13.f : 19.f;
         // The eight stair galleries rise by 5.4 m as their Z coordinate increases.
-        const float rise = j >= mainRooms && deckRoom(j).slot == 0 ? 2.7f : 0.f;
+        const float rise = j >= mainRooms && deck_room(j).slot == 0 ? 2.7f : 0.f;
         packet.roomAxes[count] = {halfX * .84f * mapScale, halfX * .27f * mapScale, -halfZ * .68f * mapScale,
                                   (halfZ * .32f - rise * 1.05f) * mapScale};
-        gpu::vec4 node = project(roomCenter(j));
+        gpu::vec4 node = project(room_center(j));
         node.z = float(j);
         node.w = j == state.room ? 3.f : bit(level_.solved, j) ? 2.f : bit(level_.visited, j) ? 1.f : 0.f;
         packet.nodes[count++] = node;
@@ -1068,16 +1068,16 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
     }
     constexpr int mainGates = int(gates.size());
     for (int j = 1; j < totalRooms; j++) {
-        if (!onMap(j) || !onMap(parentRoom(j)))
+        if (!onMap(j) || !onMap(parent_room(j)))
             continue;
-        const int id = edgeFor(j);
+        const int id = edge_for(j);
         const float lift = id < mainGates ? state.lift[id] : level_.extraLift[id - mainGates];
-        const Vec3 door = id < mainGates ? Vec3{gates[id].x, floorY, gates[id].z} : deckRoom(j).entrance;
+        const Vec3 door = id < mainGates ? Vec3{gates[id].x, floorY, gates[id].z} : deck_room(j).entrance;
         const gpu::vec4 marker = project(door);
         const float status = !bit(level_.unlocked, id) ? 0.f : lift > 1.65f ? 2.f : 1.f;
         packet.links[edges++] = {marker.x * mapX, marker.y * mapY, status, 0};
     }
-    const gpu::vec4 marker = project(view.eye - Vec3{0, kEyeHeight, 0});
+    const gpu::vec4 marker = project(view.eye - Vec3{0, k_eye_height, 0});
     packet.navigation = {marker.x * mapX, marker.y * mapY, (view.forward.x * .84f - view.forward.z * .68f) * mapX,
                          (view.forward.x * .27f + view.forward.z * .32f) * mapY};
     packet.route = {static_cast<std::uint32_t>(level_.unlocked), static_cast<std::uint32_t>(level_.unlocked >> 32),
@@ -1115,7 +1115,7 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
     if (state.room >= mainRooms) {
         const Instrument &device = instrument(state.room);
         const Reading m = level_.meters[state.room - mainRooms];
-        const DeckRoom d = deckRoom(state.room);
+        const DeckRoom d = deck_room(state.room);
         line(0, device.name);
         // Once the room is solved the clue gives way to where to go next.
         std::string_view hint = (state.flags & kHelpShown) ? device.clue : instrumentGoal(state.room);
@@ -1144,13 +1144,13 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             if (index == sideRoom::footfallCipher && !done(mainRooms + sideRoom::gasChromatograph))
                 hint = "BRING THE VIOLET SAMPLE TO THE GAS CHROMATOGRAPH.";
         }
-        if (state.room == transferPump::storeRoom && done(state.room) && !level_.pumpOnline)
+        if (state.room == transferPump::store_room && done(state.room) && !level_.pumpOnline)
             hint = "TAKE THE BRASS IMPELLER TO THE SALT SEPARATOR FREIGHT LIFT.";
-        if (state.room == transferPump::liftRoom && done(state.room) && !level_.pumpOnline)
+        if (state.room == transferPump::lift_room && done(state.room) && !level_.pumpOnline)
             hint = "B1 ECHO VAULT / TAKE ITS IMPELLER UP TO THE DECK 00 PUMP.";
-        if (state.room == transferPump::liftRoom && level_.pumpOnline && !done(transferPump::dockRoom))
+        if (state.room == transferPump::lift_room && level_.pumpOnline && !done(transferPump::dock_room))
             hint = "PUMP ONLINE / RETURN BELOW TO THE RELAY LOOM.";
-        if (state.room == transferPump::dockRoom && !done(state.room)) {
+        if (state.room == transferPump::dock_room && !done(state.room)) {
             if (!level_.pumpOnline)
                 hint = "DRY DOCK / FIT THE ECHO VAULT IMPELLER IN THE DECK 00 PUMP.";
             else if (level_.dockFill < 2.45f)
@@ -1187,7 +1187,7 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
                                              : "FILL",
                                 level_.poolBeam.received ? "LIT" : "DARK"));
         } else if (state.room == lightWell::room && level_.emitterOpen) {
-            const float lowerFace = deckRoom(lightWell::room).base - lightWell::slab;
+            const float lowerFace = deck_room(lightWell::room).base - lightWell::slab;
             const bool down =
                 std::ranges::any_of(rays, [&](const BeamSegment &leg) { return leg.b.y < lowerFace - .01f; });
             line(2, std::format("SHAFT {}   PRISM {}   RX {}", down ? "LIT" : "DARK", prismLit ? "LIT" : "DARK",
@@ -1223,8 +1223,8 @@ gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &s
             const int key = device0 % devicesPerRoom;
             line(3, key == liftKey ? "E   CALL / RIDE LIFT" : std::format("E   {}", device.labels[key]));
         }
-    } else if (branchIndex(state.room) >= 0 && done(state.room) && !bit(level_.unlocked, state.room)) {
-        int start = mainRooms + branchIndex(state.room) * roomsPerJunction;
+    } else if (branch_index(state.room) >= 0 && done(state.room) && !bit(level_.unlocked, state.room)) {
+        int start = mainRooms + branch_index(state.room) * rooms_per_junction;
         unsigned mask = unsigned(level_.solved >> start);
         line(3, std::format("JUNCTION   UPPER {}/4    LOWER {}/4", std::popcount(mask & 15u),
                             std::popcount((mask >> 4) & 15u)));
@@ -1242,7 +1242,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     const auto beside = [&](int room) { return visibleRooms_[state.room][room]; };
     constexpr unsigned tankBits = stationBits::tankA.mask() | stationBits::tankB.mask();
     const bool changedRoom = state.room != previous_.room || state.actorRoomRevision != previous_.actorRoomRevision;
-    const bool fansTurned = state.room >= rooms::pressureTrim && state.exhibitTime != previous_.exhibitTime;
+    const bool fansTurned = state.room >= rooms::pressure_trim && state.exhibitTime != previous_.exhibitTime;
     const bool rotorTurned = beside(rooms::intake) && state.rotorAngle != previous_.rotorAngle;
     const bool opticsTurned = beside(rooms::optics) && state.pose != previous_.pose;
     const bool tanksChanged = beside(rooms::cryogenics) && ((state.stations ^ previous_.stations) & tankBits);

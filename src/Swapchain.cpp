@@ -96,12 +96,12 @@ bool Swapchain::recreate(VkExtent2D windowSize) {
     images_.resize(count);
     check(vkGetSwapchainImagesKHR(device, swapchain, &count, images_.data()));
 
-    renderFinished_.clear();
+    render_finished_.clear();
     const VkSemaphoreCreateInfo semaphoreInfo{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     for (std::uint32_t i = 0; i < count; ++i) {
         VkSemaphore semaphore = VK_NULL_HANDLE;
         check(vkCreateSemaphore(device, &semaphoreInfo, nullptr, &semaphore));
-        renderFinished_.emplace_back(device, semaphore);
+        render_finished_.emplace_back(device, semaphore);
     }
     return true;
 }

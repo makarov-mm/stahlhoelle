@@ -308,7 +308,7 @@ class Builder {
         // Per-room lists of the boxes a player in that room can touch: its own actors and
         // every static box within a metre of its floor plan.
         for (int r = 0; r < totalRooms; r++) {
-            const Vec3 c = roomCenter(r);
+            const Vec3 c = room_center(r);
             float x0, x1, z0, z1;
             if (r < mainRooms) {
                 x0 = r ? gates[r - 1].x : -12;
@@ -318,7 +318,7 @@ class Builder {
             } else {
                 x0 = c.x - 7;
                 x1 = c.x + (r == lightWell::room ? lightWell::east : r == mirrorPool::room ? mirrorPool::east : 7.f);
-                z0 = c.z - (r == transferPump::dockRoom ? transferPump::galleryEnd : 9.f);
+                z0 = c.z - (r == transferPump::dock_room ? transferPump::gallery_end : 9.f);
                 z1 = c.z + 9;
             }
             constexpr float margin = 1;
@@ -589,14 +589,14 @@ void bulkhead(Builder &b, int id, float zMin, float zMax, float roof) {
         b.sign(Mark, id < 7 ? labels[id] : wingNames[id - 7], {face + side * .22f, 5.52f, z + side * 1.42f}, .045f,
                right);
     }
-    if (int branch = branchIndex(id); branch >= 0) {
+    if (int branch = branch_index(id); branch >= 0) {
         Vec3 panel{x - .55f, 3.20f, z + 3.62f};
         b.box(Black, panel, {.13f, 1.48f, 2.68f});
         for (int row = 0; row < 2; ++row) {
             const float y = panel.y + .32f - row * .64f;
             b.sign(Mark, row ? "LOWER" : "UPPER", {panel.x - .080f, y + .11f, panel.z - 1.14f}, .03f, {0, 0, 1});
-            for (int j = 0; j < roomsPerBranch; ++j) {
-                b.group(id, Motion::Fixed, id + 1, branch * roomsPerJunction + row * roomsPerBranch + j);
+            for (int j = 0; j < rooms_per_branch; ++j) {
+                b.group(id, Motion::Fixed, id + 1, branch * rooms_per_junction + row * rooms_per_branch + j);
                 b.box(CircuitLamp, {panel.x - .099f, y, panel.z + .07f + j * .34f}, {.05f, .23f, .23f});
             }
             b.group(id, Motion::Fixed, id + 1);
@@ -622,7 +622,7 @@ void shell(Builder &b, float x0, float x1, float roof, Finish floor) {
     b.box(floor, {mid, .86f, -3}, {width, .68f, 26.0f}, true);
     b.box(Gunmetal, {mid, roof + .22f, -3}, {width, .44f, 26.6f}, true);
     for (float z : {-16.f, 10.f}) {
-        if (branchIndex(b.room) < 0) {
+        if (branch_index(b.room) < 0) {
             b.box(Wall, {mid, (roof + floorY) * .5f, z}, {width, roof - floorY, .46f}, true);
             continue;
         }
@@ -634,7 +634,7 @@ void shell(Builder &b, float x0, float x1, float roof, Finish floor) {
     for (float x = x0 + 1.4f; x < x1; x += 3.5f) {
         b.box(Iron, {x, roof - .16f, -3}, {.32f, .32f, 25.6f});
         for (float z : {-15.65f, 9.65f})
-            if (branchIndex(b.room) < 0 || std::abs(x - x0 - 2.14f) > 1.63f)
+            if (branch_index(b.room) < 0 || std::abs(x - x0 - 2.14f) > 1.63f)
                 b.box(Iron, {x, (roof + floorY) * .5f, z}, {.34f, roof - floorY, .32f});
     }
 }
@@ -901,9 +901,9 @@ Scene buildPumpingStation() {
 
     using Hall = void (*)(Builder &);
     constexpr Hall halls[]{annex, optics, induction, observatory, cryogenics, resonance, launchDock};
-    for (int r = rooms::pressureTrim; r < wingFirst; ++r) {
+    for (int r = rooms::pressure_trim; r < wingFirst; ++r) {
         station.group(r);
-        halls[r - rooms::pressureTrim](station);
+        halls[r - rooms::pressure_trim](station);
         consoles(station, r);
         serviceGallery(station, r);
     }

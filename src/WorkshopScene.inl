@@ -46,7 +46,7 @@ void serviceGallery(Builder &b, int r) {
     if (r != 1 && (r % 2 == 0 || r == 5))
         blower(b, r, {x + 3.05f, 4.9f, 9.51f}, .72f);
     for (float y : {2.15f, 2.67f})
-        b.tube(y > 2.5f ? Copper : Iron, {x0 + (branchIndex(r) >= 0 ? 3.8f : .7f), y, 9.44f}, {x1 - .65f, y, 9.44f},
+        b.tube(y > 2.5f ? Copper : Iron, {x0 + (branch_index(r) >= 0 ? 3.8f : .7f), y, 9.44f}, {x1 - .65f, y, 9.44f},
                .103f);
     if (r == 3 || r == 4 || r == 6 || r == 10 || r == 14 || r == 17)
         basin(b, x, 6.24f, std::min(5.25f, (x1 - x0) * .28f), 1.55f, 1.81f);

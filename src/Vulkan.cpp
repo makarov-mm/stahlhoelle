@@ -7,12 +7,12 @@
 void check(VkResult result, std::source_location location) {
     if (result == VK_SUCCESS)
         return;
-    throw std::runtime_error(std::format("{} in {} ({}:{})", toString(result), location.function_name(),
+    throw std::runtime_error(std::format("{} in {} ({}:{})", to_string(result), location.function_name(),
                                          std::filesystem::path(location.file_name()).filename().string(),
                                          location.line()));
 }
 
-std::string_view toString(VkResult result) {
+std::string_view to_string(VkResult result) {
     switch (result) {
     case VK_SUCCESS:
         return "VK_SUCCESS";

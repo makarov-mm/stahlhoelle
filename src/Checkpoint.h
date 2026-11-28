@@ -15,13 +15,13 @@ class Checkpoint {
         damaged // neither could be read; both are kept until confirmNewGame()
     };
     // An empty directory gives a slot that never loads or saves.
-    explicit Checkpoint(std::filesystem::path directory);
+    explicit Checkpoint(const std::filesystem::path &directory);
     ~Checkpoint();
     Checkpoint(const Checkpoint &) = delete;
     Checkpoint &operator=(const Checkpoint &) = delete;
 
     // %LOCALAPPDATA%\Undertow, or UNDERTOW_SAVE_DIR if that is set.
-    [[nodiscard]] static std::filesystem::path userDirectory();
+    [[nodiscard]] static std::filesystem::path user_directory();
     [[nodiscard]] Resume load(Player &, Station &, Scene &, bool &endingSeen);
     // False if the slot is not writable, the state is not finite or the file could not be replaced.
     bool save(Player &, Station &, Scene &, bool endingSeen);

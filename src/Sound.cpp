@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cmath>
 #include <cstdint>
 #include <numbers>
 
@@ -69,8 +68,11 @@ Timbre timbre(Cue cue, double age) {
 } // namespace
 
 Sound::Sound(bool live) {
-    if (live)
-        thread = std::jthread([this](std::stop_token stop) { mix(stop); });
+    if (live) {
+        thread = std::jthread([this](const std::stop_token &stop) {
+            mix(stop);
+        });
+    }
 }
 
 Sound::~Sound() = default;
@@ -78,31 +80,46 @@ Sound::~Sound() = default;
 void Sound::play(Cue cue, float pan) {
     if (!thread.joinable())
         return;
-    const std::lock_guard lock(mutex);
-    if (pending.size() < kMaxPending)
-        pending.push_back({cue, 0, std::clamp(pan, -1.f, 1.f)});
+
+    const std::scoped_lock lock(mutex);
+
+    if (pending.size() < kMaxPending) {
+        pending.push_back({
+            .cue = cue, 
+            .time = 0, 
+            .pan = std::clamp(pan, -1.f, 1.f)
+        });
+    }
 }
 
 void Sound::mix(std::stop_token stop) {
-    constexpr int channels = 2, bytesPerFrame = channels * sizeof(short);
-    WAVEFORMATEX format{.wFormatTag = WAVE_FORMAT_PCM,
-                        .nChannels = channels,
-                        .nSamplesPerSec = kRate,
-                        .nAvgBytesPerSec = kRate * bytesPerFrame,
-                        .nBlockAlign = bytesPerFrame,
-                        .wBitsPerSample = 16,
-                        .cbSize = 0};
+    constexpr int channels = 2;
+    constexpr int bytes_per_frame = channels * sizeof(short);
+
+    WAVEFORMATEX format{
+        .wFormatTag = WAVE_FORMAT_PCM,
+        .nChannels = channels,
+        .nSamplesPerSec = kRate,
+        .nAvgBytesPerSec = kRate * bytes_per_frame,
+        .nBlockAlign = bytes_per_frame,
+        .wBitsPerSample = 16,
+        .cbSize = 0
+    };
+
     HWAVEOUT out{};
+
     if (waveOutOpen(&out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
         return; // no audio device: the game stays silent
 
     std::array<std::array<short, kBlockFrames * channels>, kBlocks> samples{};
     std::array<WAVEHDR, kBlocks> headers{};
     int ready = 0;
+
     for (; ready < kBlocks; ++ready) {
         WAVEHDR &h = headers[ready];
         h.lpData = reinterpret_cast<char *>(samples[ready].data());
-        h.dwBufferLength = kBlockFrames * bytesPerFrame;
+        h.dwBufferLength = kBlockFrames * bytes_per_frame;
+
         if (waveOutPrepareHeader(out, &h, sizeof h) != MMSYSERR_NOERROR)
             break;
     }
@@ -112,6 +129,7 @@ void Sound::mix(std::stop_token stop) {
     std::uint64_t frame = 0;
     double lowpass = 0, air = 0, phases[3]{};
     float gain = 0;
+
     while (ready && !stop.stop_requested()) {
         // Refill every block the device has finished with.
         for (int j = 0; j < ready; j++) {
@@ -172,7 +190,10 @@ void Sound::mix(std::stop_token stop) {
         std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
     waveOutReset(out);
-    for (int i = 0; i < ready; i++)
+
+    for (int i = 0; i < ready; i++) {
         waveOutUnprepareHeader(out, &headers[i], sizeof(WAVEHDR));
+    }
+
     waveOutClose(out);
 }

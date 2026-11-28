@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <fstream>
@@ -28,46 +27,50 @@
 namespace fs = std::filesystem;
 
 namespace {
+    constexpr int kVersion = 5; // of the field list in Checkpoint::fields
+    constexpr std::size_t max_save_bytes = 128 * 1024;
 
-constexpr int kVersion = 5; // of the field list in Checkpoint::fields
-constexpr std::size_t maxSaveBytes = 128 * 1024;
+    // FNV-1a.
+    std::uint32_t checksum(std::string_view bytes) {
+        std::uint32_t h = 2166136261u;
 
-// FNV-1a.
-std::uint32_t checksum(std::string_view bytes) {
-    std::uint32_t h = 2166136261u;
-    for (const unsigned char c : bytes) {
-        h ^= c;
-        h *= 16777619u;
+        for (const unsigned char c : bytes) {
+            h ^= c;
+            h *= 16777619u;
+        }
+
+        return h;
     }
-    return h;
+
+    fs::path suffix(fs::path file, const wchar_t *ending) {
+        file += ending;
+        return file;
+    }
 }
 
-fs::path suffix(fs::path file, const wchar_t *ending) {
-    file += ending;
-    return file;
-}
-
-} // namespace
-
-fs::path Checkpoint::userDirectory() {
+fs::path Checkpoint::user_directory() {
     // An isolated slot also lets walkthrough and packaging checks exercise the normal Windows entry point.
-    DWORD size = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", nullptr, 0);
-    if (size) {
+    if (const DWORD size = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", nullptr, 0)) {
         std::wstring path(size, L'\0');
         DWORD n = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", path.data(), size);
+
         if (n && n < size) {
             path.resize(n);
-            return fs::path(path);
+            return {path};
         }
     }
+
     PWSTR dir = nullptr;
+
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir)))
         return {};
+
     fs::path result = fs::path(dir) / L"Undertow";
     CoTaskMemFree(dir);
     return result;
 }
-Checkpoint::Checkpoint(fs::path dir) {
+
+Checkpoint::Checkpoint(const fs::path &dir) {
     if (dir.empty())
         return;
     file_ = dir / L"station.sav";
@@ -81,63 +84,75 @@ Checkpoint::Checkpoint(fs::path dir) {
     if (handle != INVALID_HANDLE_VALUE)
         lock_ = handle;
 }
+
 Checkpoint::~Checkpoint() {
     if (lock_)
         CloseHandle(lock_);
 }
-bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
+
+bool Checkpoint::writable() const {
+    return lock_ && !preserveDamaged_;
+}
 
 // The format stores gameplay quantities explicitly. Geometry, contact caches, GPU objects and pointers are rebuilt.
 // Saving and loading walk the same list, so the two cannot drift apart; new fields go behind a version check.
-template <class Visit>
-void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending,
-                        int version) {
+template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, float &flood, float &wind, float &vane, bool &ending, int version) {
     auto array = [&](auto &seq) {
         for (auto &x : seq)
             visit(x);
     };
-    visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-          p.ladderDirection_, ending);
+
+    visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_, p.ladderDirection_, ending);
     visit(s.state, s.stars, s.lastPlate, s.phase);
     array(s.pose);
     array(s.startPose);
     array(s.targetPose);
     array(s.turnTime);
-    array(s.motorPhase);
-    array(s.approaching);
-    Decks &d = s.decks;
-    visit(d.solved, d.visited, d.clock, d.plate);
-    array(d.doors);
-    array(d.drive);
-    array(d.ascending);
-    for (auto &m : d.meters)
-        visit(m.a, m.b, m.c);
+    array(s.motor_phase_);
+    array(s.approaching_);
+    auto &[solved, visited, meters, doors, drive, ascending, clock, plate] = s.decks;
+    visit(solved, visited, clock, plate);
+    array(doors);
+    array(drive);
+    array(ascending);
+
+    for (auto &[a, b, c] : meters) {
+        visit(a, b, c);
+    }
+
     Workshop &w = s.wing;
-    visit(w.cleared, w.held, w.track, w.lastStep, w.relayHit, flood, wind, vane);
+    visit(w.cleared, w.held, w.track, w.last_step_, w.relay_hit_, flood, wind, vane);
     array(w.switches);
     array(w.score);
     array(w.machine);
-    array(w.dwell);
+    array(w.dwell_);
+
     if (version >= 2)
         visit(w.calibrated, w.filterExposure);
+
     if (version >= 3)
         visit(w.pumpOnline, w.dockFill, w.pontoonRise, w.pontoonSpeed);
+
     if (version >= 4) {
         visit(s.shaft.powered);
         array(s.shaft.stops);
         array(s.shaft.pose);
     }
+
     if (version >= 5) {
-        auto &f = s.floatCircuit;
-        visit(f.primed, f.started, f.held, f.draining, f.level, f.rise, f.speed, f.exposure);
+        auto &[primed, started, held, draining, level, rise, speed, exposure] = s.floatCircuit;
+        visit(primed, started, held, draining, level, rise, speed, exposure);
     }
-    for (size_t i = 0; i < w.bodies.size(); ++i) {
+
+    for (size_t i = 0; i < w.bodies_.size(); ++i) {
         if (version < 3 && actorSpecs()[i].role == Role::Impeller)
             break;
+
         if (version == 1 && actorSpecs()[i].room >= mainRooms)
             break; // Side-room bodies were appended in version 2.
-        auto &b = w.bodies[i];
-        visit(b.p.x, b.p.z, b.height, b.angle, b.v.x, b.v.z, b.verticalSpeed, b.w, b.sleeping, b.sleepTimer, w.spin[i]);
+
+        Promzona::Body &b = w.bodies_[i];
+        visit(b.p.x, b.p.z, b.height, b.angle, b.v.x, b.v.z, b.verticalSpeed, b.w, b.sleeping, b.sleepTimer, w.spin_[i]);
     }
 }
 
@@ -187,7 +202,7 @@ bool Checkpoint::save(Player &p, Station &s, Scene &sc, bool ending) {
 bool Checkpoint::restore(const fs::path &file, Player &player, Station &station, Scene &scene, bool &ending) {
     std::error_code ec;
     auto size = fs::file_size(file, ec);
-    if (ec || !size || size > maxSaveBytes)
+    if (ec || !size || size > max_save_bytes)
         return false;
     std::ifstream in(file, std::ios::binary);
     std::string bytes(size, '\0');
@@ -244,7 +259,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     for (int i = 0; i < 3; ++i)
         if (s.shaft.stops[i] >= lightWell::stopCounts[i] || std::abs(s.shaft.pose[i]) > 7.f)
             return false;
-    if (version < 3 && s.decks.complete(transferPump::dockRoom)) {
+    if (version < 3 && s.decks.complete(transferPump::dock_room)) {
         s.wing.pumpOnline = true;
         s.wing.dockFill = s.wing.pontoonRise = transferPump::head;
     }
@@ -256,7 +271,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (s.stars > starRoute.size() || (s.stars == starRoute.size() && !(s.state & stationBits::flightPathAccepted)) ||
         stationBits::pressure.get(s.state) > 9 || stationBits::tankA.get(s.state) > 5 ||
         (stationBits::latches.get(s.state) == 3 && !s.localDone(rooms::resonance)) || d.clock < 0 ||
-        d.clock >= 7200.f || w.held < -1 || w.held >= int(w.bodies.size()) || d.meters[sideRoom::lensMemory].a < 0 ||
+        d.clock >= 7200.f || w.held < -1 || w.held >= int(w.bodies_.size()) || d.meters[sideRoom::lensMemory].a < 0 ||
         d.meters[sideRoom::lensMemory].a > 2 || d.meters[sideRoom::footfallCipher].a < 0 ||
         d.meters[sideRoom::footfallCipher].a > 3 || p.ladderDirection_ < -1 || p.ladderDirection_ > 1 ||
         (d.visited >> totalRooms) != 0 || (w.cleared >> wingRooms) != 0)
@@ -272,13 +287,13 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     scene.floodLevel = flood;
     scene.windAngle = wind;
     scene.vaneAngle = vane;
-    for (size_t i = 0; i < station.wing.bodies.size(); ++i)
+    for (size_t i = 0; i < station.wing.bodies_.size(); ++i)
         station.wing.sync(scene, i);
     ++station.wing.revision;
     station.tick(scene, player.position(), 0);
     // Legacy saves can place the player inside the new stair structure or pump landing.
-    const int room = roomAt(player.position());
-    if (version < 3 && (room == transferPump::liftRoom || room == transferPump::dockRoom)) {
+    const int room = room_at(player.position());
+    if (version < 3 && (room == transferPump::lift_room || room == transferPump::dock_room)) {
         const Vec3 feet = player.position();
         const auto embedded = [&](std::size_t id) {
             if (id >= scene.firstActorBox)
@@ -288,9 +303,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
                    feet.z - .24f < b.hi.z && feet.y + 1.6f > b.lo.y + .02f && feet.y < b.hi.y - .025f;
         };
         if (std::ranges::any_of(scene.solids[room], embedded)) {
-            const DeckRoom bay = deckRoom(room);
-            player.feet_ = room == transferPump::dockRoom ? bay.center
-                           : feet.y < floorY - 2.7f       ? elevatorPosition(room) + Vec3{-2.7f, 0, 0}
+            const DeckRoom bay = deck_room(room);
+            player.feet_ = room == transferPump::dock_room ? bay.center
+                           : feet.y < floorY - 2.7f       ? elevator_position(room) + Vec3{-2.7f, 0, 0}
                                                           : bay.entrance + Vec3{1.12f, 0, -2.7f};
             player.vertical_ = player.stairOffset_ = 0;
             player.ladderDirection_ = 0;

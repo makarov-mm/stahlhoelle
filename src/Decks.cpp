@@ -15,15 +15,15 @@ constexpr float kBalconyHeight = 3.15f, kReach = 2.5f;
 
 } // namespace
 
-int branchIndex(int room) {
+int branch_index(int room) {
     const auto it = std::ranges::find(junctions, room);
     return it == junctions.end() ? -1 : int(it - junctions.begin());
 }
 
-DeckRoom deckRoom(int room) {
-    const int n = room - mainRooms, slot = n % roomsPerBranch;
-    const int side = n % roomsPerJunction < roomsPerBranch ? 1 : -1;
-    const int hub = junctions[n / roomsPerJunction], gallery = room - slot;
+DeckRoom deck_room(int room) {
+    const int n = room - mainRooms, slot = n % rooms_per_branch;
+    const int side = n % rooms_per_junction < rooms_per_branch ? 1 : -1;
+    const int hub = junctions[n / rooms_per_junction], gallery = room - slot;
     // The side doors stand just east of the gate through which the junction is entered.
     const float x = gates[hub - 1].x + 2.14f, z = side > 0 ? kNorthWall : kSouthWall;
     const float deck = floorY + side * kDeckHeight;
@@ -38,39 +38,39 @@ DeckRoom deckRoom(int room) {
     return {room, parent, side, slot, center, door, center.y};
 }
 
-int parentRoom(int room) { return room < mainRooms ? room - 1 : deckRoom(room).parent; }
+int parent_room(int room) { return room < mainRooms ? room - 1 : deck_room(room).parent; }
 
 int graphDistance(int a, int b) {
     // Walk up from `a`; for every ancestor walk up from `b` until the two paths meet.
-    for (int da = 0; a >= 0; a = parentRoom(a), ++da)
-        for (int db = 0, other = b; other >= 0; other = parentRoom(other), ++db)
+    for (int da = 0; a >= 0; a = parent_room(a), ++da)
+        for (int db = 0, other = b; other >= 0; other = parent_room(other), ++db)
             if (a == other)
                 return da + db;
     return totalRooms;
 }
 
-int roomAt(Vec3 p) {
-    const Vec3 bay = p - deckRoom(lightWell::room).center;
+int room_at(Vec3 p) {
+    const Vec3 bay = p - deck_room(lightWell::room).center;
     if (bay.x >= lightWell::west && bay.x <= lightWell::east && std::abs(bay.z) <= lightWell::endZ)
         return lightWell::room;
-    const Vec3 cistern = p - deckRoom(mirrorPool::room).center;
+    const Vec3 cistern = p - deck_room(mirrorPool::room).center;
     if (cistern.x >= mirrorPool::west && cistern.x <= mirrorPool::east && std::abs(cistern.z) <= 8.88f)
         return mirrorPool::room;
-    const Vec3 dock = deckRoom(transferPump::dockRoom).center;
-    if (p.z < dock.z - 9 && p.z >= dock.z - transferPump::galleryEnd && std::abs(p.x - dock.x) < 1.85f)
-        return transferPump::dockRoom;
+    const Vec3 dock = deck_room(transferPump::dock_room).center;
+    if (p.z < dock.z - 9 && p.z >= dock.z - transferPump::gallery_end && std::abs(p.x - dock.x) < 1.85f)
+        return transferPump::dock_room;
     if (p.z > kNorthWall || p.z < kSouthWall)
         for (int room = mainRooms; room < totalRooms; room++) {
-            const Vec3 c = deckRoom(room).center;
+            const Vec3 c = deck_room(room).center;
             if (std::abs(p.x - c.x) <= kRoomHalfX + .001f && std::abs(p.z - c.z) <= kRoomHalfZ + .001f)
                 return room;
         }
-    return roomAt(p.x);
+    return room_at(p.x);
 }
 
-Vec3 roomCenter(int room) {
+Vec3 room_center(int room) {
     if (room >= mainRooms) {
-        const DeckRoom d = deckRoom(room);
+        const DeckRoom d = deck_room(room);
         Vec3 center = d.center;
         if (d.slot == 0)
             center.y += float(d.side) * kDeckHeight * .5f; // halfway up the stairs
@@ -81,18 +81,18 @@ Vec3 roomCenter(int room) {
 }
 
 bool Decks::wingsDone(int room) const {
-    const int branch = branchIndex(room);
-    return branch < 0 || ((solved >> (branch * roomsPerJunction)) & 255u) == 255u;
+    const int branch = branch_index(room);
+    return branch < 0 || ((solved >> (branch * rooms_per_junction)) & 255u) == 255u;
 }
 
-Vec3 elevatorPosition(int room) {
-    const Vec3 offset = room == transferPump::liftRoom ? Vec3{3.55f, -transferPump::travel, -7.47f} : Vec3{3, 0, -1};
-    return deckRoom(room).center + offset;
+Vec3 elevator_position(int room) {
+    const Vec3 offset = room == transferPump::lift_room ? Vec3{3.55f, -transferPump::travel, -7.47f} : Vec3{3, 0, -1};
+    return deck_room(room).center + offset;
 }
 
-Vec3 devicePosition(int room, int key) {
-    const DeckRoom d = deckRoom(room);
-    if (hasElevator(room) && key == 2)
+Vec3 device_position(int room, int key) {
+    const DeckRoom d = deck_room(room);
+    if (has_elevator(room) && key == 2)
         return d.center + Vec3{3, kBalconyHeight, -3.45f}; // on the balcony
     const float z = d.slot == 0 ? -6.7f * d.side : d.slot == 1 ? 3.8f * d.side : -4.2f * d.side;
     return d.center + Vec3{(key - 1) * 3.8f, 0, z};
@@ -101,19 +101,19 @@ Vec3 devicePosition(int room, int key) {
 int nearDevice(int room, Vec3 feet) {
     if (room < mainRooms)
         return -1;
-    if (hasLift(room)) {
+    if (has_lift(room)) {
         // On the lift its call button wins, except at the top beside the balcony console.
-        const Vec3 lift = elevatorPosition(room);
+        const Vec3 lift = elevator_position(room);
         const bool onLift = std::hypot(feet.x - lift.x, feet.z - lift.z) < 1.38f;
-        const bool atBalconyConsole = hasElevator(room) && feet.y >= deckRoom(room).base + 2.7f &&
-                                      length(feet - devicePosition(room, 2)) <= kReach;
+        const bool atBalconyConsole = has_elevator(room) && feet.y >= deck_room(room).base + 2.7f &&
+                                      length(feet - device_position(room, 2)) <= kReach;
         if (onLift && !atBalconyConsole)
             return liftKey;
     }
     int best = -1;
     float nearest = kReach;
     for (int key = 0; key < deviceKeys; ++key) {
-        const float distance = length(devicePosition(room, key) - feet);
+        const float distance = length(device_position(room, key) - feet);
         if (!floorInput(room, key) && distance < nearest) {
             best = key;
             nearest = distance;
@@ -140,7 +140,7 @@ DeviceResult Decks::use(int room, int key) {
     if (complete(room))
         return DeviceResult::idle;
     const auto result = operate(i, meters[i], key, pulsePhase(clock));
-    if (result == DeviceResult::solved && room != transferPump::dockRoom && room != lightWell::room &&
+    if (result == DeviceResult::solved && room != transferPump::dock_room && room != lightWell::room &&
         room != mirrorPool::room)
         solved |= 1u << i;
     return result;

@@ -5,7 +5,6 @@
 #include "Workshop.h"
 
 #include <array>
-#include <cstdint>
 #include <string_view>
 
 struct Scene;
@@ -100,13 +99,13 @@ inline constexpr std::array<Terminal, terminal::count> terminals{{
     {{-8.65f, 1.2f, 4.6f}, rooms::intake, "A"},
     {{8.55f, 1.2f, -13.8f}, rooms::intake, "B"},
     {{8.3f, 1.2f, -6.6f}, rooms::intake, "PUMP"},
-    {{14.8f, 1.2f, -10.4f}, rooms::pressureTrim, "+3"},
-    {{14.8f, 1.2f, -.2f}, rooms::pressureTrim, "-2"},
+    {{14.8f, 1.2f, -10.4f}, rooms::pressure_trim, "+3"},
+    {{14.8f, 1.2f, -.2f}, rooms::pressure_trim, "-2"},
     {{23.2f, 1.2f, -6.1f}, rooms::optics, "M1"},
     {{26.4f, 1.2f, -10.75f}, rooms::optics, "M2"},
-    {{39.05f, 1.2f, -8.7f}, rooms::inductionGrid, "L"},
-    {{44.2f, 1.2f, -8.7f}, rooms::inductionGrid, "C"},
-    {{49.35f, 1.2f, -8.7f}, rooms::inductionGrid, "R"},
+    {{39.05f, 1.2f, -8.7f}, rooms::induction_grid, "L"},
+    {{44.2f, 1.2f, -8.7f}, rooms::induction_grid, "C"},
+    {{49.35f, 1.2f, -8.7f}, rooms::induction_grid, "R"},
     {{57.7f, 1.2f, -6.5f}, rooms::observatory, "TUNE"},
     {{64.3f, 1.2f, -6.5f}, rooms::observatory, "SEND"},
     {{30.2f, 1.2f, -7.1f}, rooms::optics, "CRYSTAL"},
@@ -114,13 +113,13 @@ inline constexpr std::array<Terminal, terminal::count> terminals{{
     {{77.2f, 1.2f, -7.2f}, rooms::cryogenics, "A TO B"},
     {{82.37f, 1.2f, -7.2f}, rooms::cryogenics, "DRAIN B"},
     {{94.f, 1.2f, -7.3f}, rooms::resonance, "LATCH"},
-    {{cellX(rooms::shotSilo) - 6.f, 1.2f, 0.f}, rooms::shotSilo, "OUTLET"},
-    {{cellX(rooms::windTunnel) - 5.f, 1.2f, 0.f}, rooms::windTunnel, "BLOWER"},
-    {{cellX(rooms::windTunnel) + 3.f, 1.2f, 0.f}, rooms::windTunnel, "VANE"},
-    {{cellX(rooms::tidalWell) - 5.f, 1.2f, 0.f}, rooms::tidalWell, "FLOOD"},
-    {{cellX(rooms::bellFoundry) - 5.f, 1.2f, 0.f}, rooms::bellFoundry, "SWING"},
-    {{cellX(rooms::polarCrane) - 5.f, 1.2f, 0.f}, rooms::polarCrane, "LIFT"},
-    {{cellX(rooms::polarCrane) + 3.f, 1.2f, 0.f}, rooms::polarCrane, "TRAVEL"},
+    {{cellX(rooms::shot_silo) - 6.f, 1.2f, 0.f}, rooms::shot_silo, "OUTLET"},
+    {{cellX(rooms::wind_tunnel) - 5.f, 1.2f, 0.f}, rooms::wind_tunnel, "BLOWER"},
+    {{cellX(rooms::wind_tunnel) + 3.f, 1.2f, 0.f}, rooms::wind_tunnel, "VANE"},
+    {{cellX(rooms::tidal_well) - 5.f, 1.2f, 0.f}, rooms::tidal_well, "FLOOD"},
+    {{cellX(rooms::bell_foundry) - 5.f, 1.2f, 0.f}, rooms::bell_foundry, "SWING"},
+    {{cellX(rooms::polar_crane) - 5.f, 1.2f, 0.f}, rooms::polar_crane, "LIFT"},
+    {{cellX(rooms::polar_crane) + 3.f, 1.2f, 0.f}, rooms::polar_crane, "TRAVEL"},
 }};
 inline constexpr int crystalControl = terminal::crystal;
 // Ids continue past the consoles: four devices for every annex room, then the crane's track console.
@@ -173,7 +172,7 @@ inline constexpr float holeX = 1.16f, holeZ = 1.27f, mirrorWidth = .73f, mirrorH
 inline constexpr std::array<Vec3, 3> consoles{{{8.65f, 0, 4.04f}, {10.03f, 0, .15f}, {10.12f, lower, 1.92f}}};
 inline constexpr std::array<unsigned, 3> stopCounts{3, 3, 8};
 inline constexpr OpticsPose home{eighthTurn - .24f, eighthTurn - .46f, 0};
-[[nodiscard]] inline Vec3 world(Vec3 p) { return deckRoom(room).center + p; }
+[[nodiscard]] inline Vec3 world(Vec3 p) { return deck_room(room).center + p; }
 [[nodiscard]] Vec3 normal(const OpticsPose &, int i);
 [[nodiscard]] const std::array<CrystalFacet, 8> &facets();
 [[nodiscard]] BeamPath trace(const OpticsPose &);
@@ -195,7 +194,7 @@ inline constexpr Vec3 mirror{11.85f, -4.03f, .15f}, source{mirror.x, 3.39f, mirr
 inline constexpr Vec3 receiver{mirror.x, -1.88f, 4.68f}, normal{0, .70710678f, .70710678f};
 inline constexpr float radius = .34f, floatTop = waterBase + .18f;
 inline constexpr Vec3 pump{8.42f, lower, -6.28f}, valve{8.70f, 0, 1.48f};
-[[nodiscard]] inline Vec3 world(Vec3 p) { return deckRoom(room).center + p; }
+[[nodiscard]] inline Vec3 world(Vec3 p) { return deck_room(room).center + p; }
 [[nodiscard]] BeamPath trace(float rise);
 struct Circuit {
     bool primed{}, started{}, held{}, draining{};
@@ -216,7 +215,7 @@ constexpr Vec3 starPlate(int i) { return {107.4f + 3.25f * (i % 3), floorY, -3.0
 [[nodiscard]] unsigned coilLights(unsigned state);
 
 class Station {
-  public:
+public:
     unsigned state = stationBits::coils.set(0, 2); // centre induction coil starts energised
     std::array<float, gates.size()> lift{};        // how far each gate has risen
     OpticsPose pose = homePose;
@@ -229,33 +228,39 @@ class Station {
     Workshop wing;
     Decks decks;
 
-    [[nodiscard]] bool finished() const { return (wing.cleared & (1u << (wingRooms - 1))) != 0; }
+    [[nodiscard]] bool finished() const {
+        return (wing.cleared & (1u << (wingRooms - 1))) != 0;
+    }
+
     // True once the puzzle of room `i` itself is solved.
     [[nodiscard]] bool localDone(int i) const {
         if (i >= mainRooms)
             return decks.complete(i);
         return i < wingFirst ? (state & gates[i].unlock) != 0 : (wing.cleared & (1u << (i - wingFirst))) != 0;
     }
+
     // Door `i` (see edgeFor) is unlocked. A gate of the main deck needs its room solved and, at a
     // junction, both side circuits restored; a side door needs the room in front of it solved.
     [[nodiscard]] bool gateOpen(int i) const {
-        return i < int(gates.size()) ? localDone(i) && decks.wingsDone(i) : localDone(parentRoom(i + 1));
+        return i < static_cast<int>(gates.size()) 
+            ? localDone(i) && decks.wingsDone(i)
+            : localDone(parent_room(i + 1));
     }
     // Operates console `id`; ignored unless its room is reachable and still unsolved.
     void use(int id);
-    void advanceOptics(float dt);
+    void advance_optics(float dt);
     void tick(Scene &scene, Vec3 player, float dt, Vec3 drive = {}, Vec3 aim = {0, 0, -1});
     // One fixed step of the station followed by the player, who rides whatever stands under the feet.
-    void stepPlayer(Scene &, Player &, Movement, float dt, Vec3 aim);
+    void step_player(Scene &, Player &, Movement, float dt, Vec3 aim);
     void reset(Scene &scene);
 
-  private:
+private:
     friend class Checkpoint;
-    void turnOptic(int axis);
-    void updateMirrorPool(Scene &, Vec3 feet, float dt);
+    void turn_optic(int axis);
+    void update_mirror_pool(Scene &, Vec3 feet, float dt);
 
     OpticsPose startPose = homePose, targetPose = homePose, turnTime{1, 1, 1};
     int lastPlate = -1;
-    std::array<bool, gates.size()> approaching{};
-    std::array<float, gates.size()> motorPhase{};
+    std::array<bool, gates.size()> approaching_{};
+    std::array<float, gates.size()> motor_phase_{};
 };

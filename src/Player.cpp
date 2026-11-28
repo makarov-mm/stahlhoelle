@@ -53,7 +53,7 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     const Vec3 travel = wish * ((wading() ? kWadeSpeed : input.run ? kRunSpeed : kWalkSpeed) * dt);
 
     // Only the boxes around the current room are tested.
-    const auto &nearby = scene.solids[roomAt(feet_)];
+    const auto &nearby = scene.solids[room_at(feet_)];
     // Attach by walking into the foot or walking over the lip. Once attached, looking around
     // and releasing the keys leave the player on the rung; reversing the key retraces the climb.
     for (const Vec3 bottom : scene.ladderFeet) {
@@ -86,23 +86,31 @@ void Player::move(const Scene &scene, Movement input, float dt) {
         return;
     }
     ladderDirection_ = 0;
+
     // Moves along one axis unless something is in the way; low obstacles are stepped onto.
-    const auto slide = [&](Vec3 delta) {
+    const auto slide = [&](const Vec3 delta) {
         Vec3 next = feet_ + delta;
         float top = next.y;
-        for (auto i : nearby) {
-            const auto &b = scene.collision[i];
-            if (inside(scene, next, b))
+
+        for (const unsigned long long i : nearby) {
+            if (const auto &b = scene.collision[i]; inside(scene, next, b)) {
                 top = std::max(top, b.hi.y);
+            }
         }
+
         if (top > next.y && (!grounded_ || top - next.y > stepHeight))
             return;
         next.y = top;
-        for (auto i : nearby)
-            if (inside(scene, next, scene.collision[i]))
+
+        for (const unsigned long long i : nearby) {
+            if (inside(scene, next, scene.collision[i])) {
                 return;
+            }
+        }
+
         feet_ = next;
     };
+
     slide({travel.x, 0, 0});
     slide({0, 0, travel.z});
     float stepped = feet_.y - startY;
@@ -111,21 +119,29 @@ void Player::move(const Scene &scene, Movement input, float dt) {
         vertical_ = wading() ? kWetJumpSpeed : kJumpSpeed;
         grounded_ = false;
     }
+
     vertical_ = std::max(vertical_ - kGravity * dt, -kTerminalSpeed);
     float y = feet_.y + vertical_ * dt;
     grounded_ = false;
-    for (auto i : nearby) {
-        const auto &b = scene.collision[i];
+
+    for (const unsigned long long i : nearby) {
+        const Box &b = scene.collision[i];
+
         if (!footprint(scene, feet_, b))
             continue;
-        if (vertical_ <= 0 && feet_.y >= b.hi.y - tolerance && y <= b.hi.y + tolerance) {
+
+        if (vertical_ <= 0 && feet_.y >= b.hi.y - tolerance && y <= b.hi.y + tolerance) 
+        {
             y = b.hi.y; // landed
             grounded_ = true;
-        } else if (vertical_ > 0 && feet_.y + height <= b.lo.y + tolerance && y + height >= b.lo.y) {
+        } 
+        else if (vertical_ > 0 && feet_.y + height <= b.lo.y + tolerance && y + height >= b.lo.y)
+        {
             y = b.lo.y - height; // bumped the head
             vertical_ = 0;
         }
     }
+
     // Walking off a low edge keeps the feet on the ground instead of starting a fall.
     if (startedGrounded && !input.jump && !grounded_ && vertical_ <= 0) {
         float support = feet_.y - stepHeight - tolerance;
@@ -141,19 +157,46 @@ void Player::move(const Scene &scene, Movement input, float dt) {
             y = support;
         }
     }
+
     // Only step corrections are eased; gravity and the collision hull stay authoritative.
     stairOffset_ = std::clamp((stairOffset_ - stepped) * std::exp(-dt * 13.f), -.55f, .55f);
+
     if (std::abs(stairOffset_) < .0001f)
         stairOffset_ = 0;
+
     feet_.y = y;
+
     if (grounded_)
         vertical_ = 0;
 }
 
 CameraView Player::view(float aspect, float alpha) const {
-    const Vec3 f{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
-    const Vec3 r = normalize(cross(f, {0, 1, 0}));
-    const Vec3 eyeBase =
-        previousEyeBase_ + (feet_ + Vec3{0, stairOffset_, 0} - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);
-    return {eyeBase + Vec3{0, kEyeHeight, 0}, f, r * (kTanHalfFov * aspect), cross(r, f) * kTanHalfFov};
+    const Vec3 f {
+        .x = std::sin(yaw_) * std::cos(pitch_), 
+        .y = std::sin(pitch_), 
+        .z = -std::cos(yaw_) * std::cos(pitch_)
+    };
+
+    const Vec3 r = normalize(cross(f, {
+        .x = 0, 
+        .y = 1, 
+        .z = 0
+    }));
+
+    const Vec3 eye_base = previousEyeBase_ + (feet_ + Vec3{
+        .x = 0, 
+        .y = stairOffset_, 
+        .z = 0
+    } - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);
+
+    return {
+        .eye = eye_base + Vec3{
+            .x = 0, 
+            .y = k_eye_height,
+            .z = 0
+        }, 
+        .forward = f, 
+        .right = r * (k_tan_half_fov * aspect), 
+        .up = cross(r, f) * k_tan_half_fov
+    };
 }

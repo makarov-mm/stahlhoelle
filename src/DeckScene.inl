@@ -15,7 +15,7 @@ void addBenchBeam(Builder &b, int room) {
 // Both galleries and the open throat use the tracer's coordinate frame.
 void buildLightWell(Builder &b) {
     using namespace lightWell;
-    const Vec3 c = deckRoom(room).center;
+    const Vec3 c = deck_room(room).center;
     auto box = [&](Finish f, Vec3 at, Vec3 size, bool solid = false) { b.box(f, c + at, size, solid); };
     auto pipe = [&](Finish f, Vec3 a, Vec3 z, float radius) { b.tube(f, c + a, c + z, radius, 20); };
     const float width = east - west, mid = (east + west) * .5f, height = ceiling - lower;
@@ -124,7 +124,7 @@ void buildLightWell(Builder &b) {
 // A flooded optical bench in the space between two landings of the press gallery.
 void buildMirrorPool(Builder &b) {
     using namespace mirrorPool;
-    const Vec3 c = deckRoom(room).center;
+    const Vec3 c = deck_room(room).center;
     auto box = [&](Finish f, Vec3 at, Vec3 size, bool solid = false) { b.box(f, c + at, size, solid); };
     auto tube = [&](Finish f, Vec3 a, Vec3 z, float r) { b.tube(f, c + a, c + z, r, 24); };
     constexpr float end = 8.88f, roof = 4.15f, mid = (west + east) * .5f, w = east - west;
@@ -232,15 +232,15 @@ void buildMirrorPool(Builder &b) {
 // Freight shaft, pump landing and the flooded return through the relay gallery.
 void buildPumpBay(Builder &b, int r) {
     using namespace transferPump;
-    const Vec3 c = deckRoom(r).center;
-    if (r == storeRoom) {
+    const Vec3 c = deck_room(r).center;
+    if (r == store_room) {
         b.box(Black, c + Vec3{3.f, .86f, 2.68f}, {1.87f, .46f, .10f});
         b.box(Iron, c + Vec3{3.f, .36f, 2.71f}, {.14f, .72f, .14f});
         b.sign(Mark, "PUMP SPARES", c + Vec3{3.79f, 1.035f, 2.62f}, .023f, {-1, 0, 0});
         return;
     }
-    if (r == liftRoom) {
-        const Vec3 p = elevatorPosition(r);
+    if (r == lift_room) {
+        const Vec3 p = elevator_position(r);
         for (float x : {-1.44f, 1.44f}) {
             b.box(Iron, p + Vec3{x, 3.22f, -1.18f}, {.15f, 6.44f, .17f}, true);
             b.box(Amber, p + Vec3{x, 2.76f, -1.07f}, {.055f, 5.39f, .035f});
@@ -275,7 +275,7 @@ void buildPumpBay(Builder &b, int r) {
         b.light(socket + Vec3{-.72f, 1.65f, -.36f}, {14, 7, 2.6f}, .28f);
         return;
     }
-    if (r != dockRoom)
+    if (r != dock_room)
         return;
     const Vec3 raft = floatBase();
     const auto at = [&](float x, float y, float z) { return c + Vec3{x, y, z}; };
@@ -340,7 +340,7 @@ void buildPumpBay(Builder &b, int r) {
 // One room of a side circuit: shell, stairs or floor, consoles, lift, the instrument on show and its door.
 void buildDeck(Builder &b, int r) {
     using namespace sideRoom;
-    const auto d = deckRoom(r);
+    const auto d = deck_room(r);
     const int i = r - mainRooms;
     const auto c = d.center;
     const int side = d.side;
@@ -389,8 +389,8 @@ void buildDeck(Builder &b, int r) {
     };
     for (int s : {-1, 1}) {
         wallPanel(true, s, d.slot == 1 || (d.slot == 2 && s == 1) || (d.slot == 3 && s == -1), d.base);
-        wallPanel(false, s, d.slot == 0 || (d.slot == 1 && s == -side) || (r == transferPump::dockRoom && s == -1),
-                  r == transferPump::dockRoom && s == -1 ? d.base + transferPump::sill
+        wallPanel(false, s, d.slot == 0 || (d.slot == 1 && s == -side) || (r == transferPump::dock_room && s == -1),
+                  r == transferPump::dock_room && s == -1 ? d.base + transferPump::sill
                   : d.slot == 0 && s == side             ? floorY + side * 5.4f
                                                          : d.base);
     }
@@ -461,7 +461,7 @@ void buildDeck(Builder &b, int r) {
     }
     if (rhythmic(r)) {
         for (int key = 0; key < 3; ++key) {
-            Vec3 p = devicePosition(r, key);
+            Vec3 p = device_position(r, key);
             float y = floorInput(r, key) ? .27f : 1.55f;
             b.box(Black, p + Vec3{0, y, 0}, {1.28f, .15f, .32f});
             for (int beat = 0; beat < 4; ++beat) {
@@ -501,7 +501,7 @@ void buildDeck(Builder &b, int r) {
     b.box(Black, {c.x + 6.787f, high - 1.24f, c.z - 6.65f + labelWidth * .5f}, {.022f, .82f, labelWidth + .24f});
     b.sign(Mark, instrument(r).name, {c.x + 6.767f, high - .95f, c.z - 6.65f}, .085f, {0, 0, 1});
     for (int k = 0; k < 3; k++) {
-        auto p = devicePosition(r, k);
+        auto p = device_position(r, k);
         auto label = instrument(r).labels[k];
         if (floorInput(r, k)) {
             b.box(Stripe, p + Vec3{0, .045f, 0}, {1.58f, .09f, 1.58f}, i == trackScale);
@@ -527,8 +527,8 @@ void buildDeck(Builder &b, int r) {
                        {float(f), 0, 0});
     }
     // A passenger lift and an independent ladder serve the instrument balcony.
-    if (hasElevator(r)) {
-        Vec3 p = elevatorPosition(r);
+    if (has_elevator(r)) {
+        Vec3 p = elevator_position(r);
         b.box(Walkway, W(3, 3.f, -4.85f), {5.2f, .30f, 5.12f}, true);
         for (float dx : {1.55f, 4.45f})
             b.tube(Iron, W(dx, 0, -2.3f), W(dx, 4.85f, -2.3f), .09f);
