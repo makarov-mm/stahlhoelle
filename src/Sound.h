@@ -7,20 +7,17 @@
 #include <thread>
 #include <vector>
 
-enum class Cue { Switch, Reject, Gate, Throw, Impact, Splash, Step, Lift, Chime, Beat, Downbeat, Trickle };
+enum class Cue { Gate, Splash, Step, Trickle };
 
 class Sound {
   public:
-#ifdef UNDERTOW_WALKTHROUGH
-    std::atomic<unsigned> blocksPlayed{}; // audible blocks handed to the device
-#endif
     // A silent instance (`live` false) accepts every call and plays nothing.
     explicit Sound(bool live);
     ~Sound();
 
     // Queues an effect; `pan` runs from -1 (left) to 1 (right).
     void play(Cue cue, float pan = 0);
-    // The room of the listener colours the background.
+    // The sector of the listener colours the background.
     void ambience(int room) { sector = room; }
     void toggle() { muted = !muted.load(); }
 

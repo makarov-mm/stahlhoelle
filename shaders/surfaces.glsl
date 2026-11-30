@@ -49,7 +49,7 @@ vec2 simSlope(vec2 world) {
 }
 vec3 liquidNormal(vec2 p) {
     if(p.x>10.){float t=frame.effects.x;vec2 kick=vec2(0);
-        for(int j=0;j<8;j++){vec4 w=deck.ripples[j];if(w.w<=0.||w.z>2.8)continue;
+        for(int j=0;j<8;j++){vec4 w=hud.ripples[j];if(w.w<=0.||w.z>2.8)continue;
             vec2 delta=p-w.xy;float r=max(.02,length(delta)),q=r-2.6*w.z;
             kick+=delta/r*w.w*cos(10.*q)*exp(-2.6*q*q-1.3*w.z);}
         vec2 slope=kick+.055*cos(p*.97+vec2(t,-t*.83))+.033*cos(p.yx*2.7+t*1.2);return normalize(vec3(-slope.x,1.,-slope.y));}
@@ -60,8 +60,15 @@ vec3 liquidNormal(vec2 p) {
     grad+=vec2(.041,.029)*cos(dot(p,vec2(9.7,6.9))+t*2.9+sin(p.y*2.6));
     return normalize(vec3(-grad.x,1.,-grad.y));
 }
-vec3 portView(vec3 p,vec3 d) {
-    vec2 uv=p.xy-vec2(61.,5.)+2.4*d.xy/max(abs(d.z),.2);
+// Coordinates on a window pane: x to the right of the viewer and y up from `centre`, shifted by
+// `parallax` along the view direction so that the scene behind the glass appears to lie at a distance.
+vec2 paneView(vec3 p,vec3 d,vec3 n,vec3 centre,float parallax) {
+    vec3 right=vec3(n.z,0.,-n.x);
+    vec3 q=p-centre;
+    return vec2(dot(q,right),q.y)+parallax*vec2(dot(d,right),d.y)/max(abs(dot(d,n)),.2);
+}
+// A ringed planet, seen from the command deck.
+vec3 planetView(vec2 uv) {
     vec3 sky=vec3(.009,.017,.038);
     float clouds=noise3(vec3(uv*.65,2.9));
     sky+=vec3(.04,.033,.082)*clouds*clouds;
@@ -84,12 +91,9 @@ vec3 portView(vec3 p,vec3 d) {
     } else sky+=vec3(.06,.25,.53)*exp(-(r-1.)*102.);
     return sky;
 }
-// A view through the dock port. The distant curtains and nearer limb use different parallax.
-vec3 dawnPort(vec3 p,vec3 d) {
+// Dawn over the limb of the planet, seen from the hangar.
+vec3 dawnView(vec2 uv) {
     float time=frame.effects.x;
-    vec2 uv=(p.xy-vec2(p.x>120.?348.4:111.6,5.35))*.128+.16*d.xy/max(.3,abs(d.z));
-    float depart=(frame.state.x&8u)!=0u?smoothstep(0.,4.2,frame.effects.w):0.;
-    uv.y+=.09*depart;
     float horizon=uv.y+.26+.19*uv.x*uv.x;
     vec3 sky=mix(vec3(.008,.014,.048),vec3(.12,.19,.40),exp(-max(0.,horizon)*4.8));
     vec2 cell=uv*210.;
@@ -103,7 +107,7 @@ vec3 dawnPort(vec3 p,vec3 d) {
         float veil=smoothstep(-.025,.015,h)*exp(-max(h,0.)*(10.+layer))*folds;
         sky+=mix(vec3(.038,.82,.58),vec3(.56,.13,.75),clamp(h*4.+.14*layer,0.,1.))*veil*.65;
     }
-    vec2 solar=uv-vec2(-.49,-.22+.06*depart);
+    vec2 solar=uv-vec2(-.49,-.22);
     float rad=length(solar);
     sky+=vec3(5.5,2.2,.51)*(1.-smoothstep(.052,.060,rad))+vec3(1.,.37,.13)*exp(-rad*10.);
     float cloud=noise3(vec3(uv*vec2(7,29),2.1))+.45*noise3(vec3(uv*vec2(15,68),8.3));
@@ -111,107 +115,31 @@ vec3 dawnPort(vec3 p,vec3 d) {
     sky=mix(earth,sky,smoothstep(-.012,.008,horizon));
     return sky+vec3(.30,.76,1.20)*exp(-abs(horizon)*100.)+vec3(.32,.17,.13)*exp(-abs(horizon)*26.);
 }
-vec3 flightTile(vec3 p) {
-    vec2 grid=vec2((p.x-107.4)/3.25,(-p.z-3.)/3.25);
-    ivec2 tile=clamp(ivec2(round(grid)),ivec2(0),ivec2(2));
-    int id=tile.x+3*tile.y;
-    const int route[5]=int[](0,3,4,7,8);
-    bool lit=false;
-    for(int i=0;i<5;i++)if(i<int(frame.state.w&7u) && route[i]==id)lit=true;
-    vec2 q=(grid-vec2(tile))*3.25;
-    float r=length(q),edge=max(abs(q.x),abs(q.y));
-    float star=max(exp(-11.*r),exp(-19.*min(abs(q.x),abs(q.y)))*exp(-5.*r));
-    float ink=max(star,1.-smoothstep(.015,.036,abs(r-.46)));
-    ink=max(ink,(1.-smoothstep(.018,.037,abs(edge-.925)))*.60);
-    vec3 tint=lit?vec3(.16,3.1,1.65):id==0?vec3(2.7,1.24,.15):vec3(.23,.61,1.02);
-    return vec3(.045,.078,.105)+ink*tint;
+// Open space with a faint nebula.
+vec3 starfield(vec2 sky) {
+    float f=noise3(vec3(sky*3.6,1.9))+.42*noise3(vec3(sky*7.7,6.4));
+    vec2 cells=sky*154.;float stars=float(hash3(ivec3(floor(cells),41))>>8u)/16777216.;
+    float arc=length((sky-vec2(-.14,-.83))*vec2(.83,1.));
+    return vec3(.013,.028,.08)+vec3(.105,.28,.39)*pow(clamp(f,0.,1.),4.)
+         +vec3(.17,.85,1.6)*exp(-37.*abs(arc-.54))+vec3(.78,.92,1.4)*smoothstep(.97,1.,stars)*exp(-20.*dot(fract(cells)-.5,fract(cells)-.5));
 }
+// A lamp with a failing ballast drops out for a moment now and then.
 float flicker(float t,float seed){float p=fract(t*.39+sin(seed)*4.);return p>.77&&p<.89?.14+.65*pow(sin(t*32.),2.):1.;}
-vec3 spectrumColour(){
-    uint mask=deck.telemetry.z;
-    return vec3(float(mask&1u),float((mask>>1)&1u),float((mask>>2)&1u));
-}
-bool circuitRestored(uint index){return ((deck.telemetry.w>>index)&1u)!=0u;}
-vec3 lampPosition(Lamp lamp){return lamp.energy.w==kShaftSpot ? deck.shaftSpot.xyz : lamp.position.xyz;}
-vec3 lampEnergy(Lamp lamp){
-    if(lamp.energy.w==kShaftSpot)return lamp.energy.rgb*deck.shaftSpot.w;
-    if(lamp.energy.w<0.)return lamp.energy.rgb*spectrumColour();
-    return lamp.energy.rgb*(lamp.energy.w>0. && !circuitRestored(uint(max(0.,lamp.energy.w-1.)))?flicker(frame.effects.x,lamp.position.x):1.);
-}
+vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.energy.w):1.);}
+// The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
-    uint m=h.material,s=frame.state.y;
-    if(m==kInterlock){int id=int(h.albedo.x+.5);return ((deck.route[id/32]>>uint(id%32))&1u)!=0u?vec3(.08,3.8,.62):vec3(4.,.09,.02);}
-    if(m==kSpectrum)return vec3(.045)+3.2*spectrumColour();
-    if(m==kViewport){
-        vec2 sky=d.xy/max(.3,abs(d.z));sky+=p.xy*.013;
-        float f=noise3(vec3(sky*3.6,1.9))+.42*noise3(vec3(sky*7.7,6.4));
-        vec2 cells=sky*154.;float stars=float(hash3(ivec3(floor(cells),41))>>8u)/16777216.;
-        float arc=length((sky-vec2(-.14,-.83))*vec2(.83,1.));
-        return vec3(.013,.028,.08)+vec3(.105,.28,.39)*pow(clamp(f,0.,1.),4.)
-             +vec3(.17,.85,1.6)*exp(-37.*abs(arc-.54))+vec3(.78,.92,1.4)*smoothstep(.97,1.,stars)*exp(-20.*dot(fract(cells)-.5,fract(cells)-.5));
-    }
-    if(m==kPulseLamp){int code=int(h.albedo.x+.5);const uint seq[4]=uint[](2u,0u,1u,3u);
-        return seq[deck.telemetry.x]==uint(code)?vec3(.35,4.4,2.5):vec3(.075,.16,.15);}
-    if(m==kCargoLamp){
-        int sensor=clamp(int(h.albedo.x+.5),0,3);
-        uint value=deck.cargo[sensor];
-        uint target=sensor==2?4u:sensor==3?2u:1u;
-        return value==target?vec3(.15,3.2,1.1):value>0u?vec3(2.5,.23,.04):vec3(.58,.36,.12);
-    }
-    if(m==kDeckPlate)return deck.telemetry.y==uint(h.albedo.x+.5)+1u?vec3(.18,3.2,.54):vec3(.61,.46,.16);
-    if(m==kFilament)return vec3(3.6,1.55,.52)*(circuitRestored(uint(h.albedo.x+.5))?1.:flicker(frame.effects.x,p.x));
-    if(m==kCircuitLamp)return circuitRestored(uint(h.albedo.x+.5))?vec3(.15,3.1,1.25):vec3(.65,.14,.035);
-    if(m==kBeatLamp)return uint(h.albedo.x+.5)==deck.telemetry.x?vec3(1.2,2.4,2.9):vec3(.09,.14,.19);
-    if(m==kWingGate || m==kWingSensor || m==kWingTrim){
-        int k=clamp(int(floor((p.x-120.4)/24.)),0,9);
-        if(m==kWingTrim){
-            const vec3 palette[10]=vec3[](vec3(3.2,.91,.19),vec3(.12,2.5,3.),vec3(3.4,.35,1.8),vec3(.30,2.7,1.0),vec3(3.2,1.7,.19),vec3(.12,1.8,3.4),vec3(3.6,.69,.16),vec3(.43,1.32,3.1),vec3(2.5,.40,3.2),vec3(.16,3.2,2.4));
-            return palette[k];
-        }
-        int gate=clamp(int(round((p.x-120.4)/24.)),0,9);
-        bool open=m==kWingSensor?((frame.state.w>>(3+k))&1u)!=0u:gate==0?(s&(1u<<31))!=0u:((frame.state.w>>(2+gate))&1u)!=0u;
-        return open?vec3(.13,3.4,.65):m==kWingSensor?vec3(2.7,1.2,.18):vec3(3.4,.08,.03);
-    }
-    if(m==kEmitter)return h.albedo;
-    if(m==kSkyWindow)return portView(p,d);
-    if(m==kDawn)return dawnPort(p,d);
-    if(m==kDockPlate)return flightTile(p);
+    uint m=h.material;
+    if(m==kInterlock)return ((frame.state.y>>uint(h.albedo.x+.5))&1u)!=0u?vec3(.08,3.8,.62):vec3(3.4,1.5,.12);
+    if(m==kPlanet)return planetView(paneView(p,d,h.normal,h.albedo,2.4));
+    if(m==kDawn)return dawnView(paneView(p,d,h.normal,h.albedo,1.25)*.128);
+    if(m==kStarfield)return starfield(paneView(p,d,h.normal,h.albedo,77.)*.013);
     if(m==kCoolant){
         float wave=.5+.5*sin(p.y*15.+2.*sin(p.x*3.+frame.effects.x)+sin(p.z*5.));
         return vec3(.055,.80,1.08)*(.68+.40*wave)+vec3(.13,.62,.41)*pow(wave,5.);
     }
-    if(m==kResonator){
-        int ring=clamp(int(round((p.x-89.45)/4.55)),0,2);
-        vec2 q=p.xy-vec2(89.45+4.55*ring,4.76);
-        float a=fract(atan(q.y,q.x)/6.2831853+1.);
-        int locked=int((s>>28)&3u);
-        if(ring<locked)return vec3(.09,2.7,1.15);
-        if(ring>locked)return vec3(.10,.08,.18);
-        float tail=fract(frame.splash.w-a+1.);
-        float lead=abs(fract(a-frame.splash.w+.5)-.5);
-        bool aligned=abs(frame.splash.w-.25)<=.09;
-        return vec3(.16,.056,.27)+exp(-tail*15.)*vec3(.74,.18,1.8)
-               +exp(-lead*43.)*(aligned?vec3(1.,3.8,1.5):vec3(3.4,1.1,3.3));
-    }
-    if(m>=kOuterGate && m<kOuterGate+3u){
-        const uint bits[3]=uint[](17u,27u,30u);
-        return (s&(1u<<bits[m-kOuterGate]))!=0u?vec3(.12,3.9,.52):vec3(3.4,.072,.026);
-    }
-    if(m>=kGateLamp && m<kGateLamp+4u) {
-        const uint bits[4]=uint[](2u,7u,10u,14u);
-        return (s&(1u<<bits[m-kGateLamp]))!=0u?vec3(.12,3.9,.52):vec3(3.4,.072,.026);
-    }
-    if(m>=kCoilLamp && m<kCoilLamp+3u)
-        return (s&(1u<<(11u+m-kCoilLamp)))!=0u?vec3(.38,1.13,4.6):vec3(.10,.049,.032);
-    if(m==kReceiver)return (s&kReceiverLit)!=0u?vec3(.12,3.8,.45):vec3(1.8,.18,.045);
-    if(m>=kPressureLamp && m<kPressureLamp+4u)
-        return ((s>>3)&15u)>m-kPressureLamp?vec3(.10,3.,2.):vec3(.08,.12,.12);
-    if(m>=kRadioLamp && m<kRadioLamp+4u)
-        return ((s>>15)&3u)==m-kRadioLamp?vec3(.43,2.9,3.):vec3(.045,.10,.12);
-    uint bit=m==kRelayA?1u:m==kRelayB?2u:4u;
-    return (s&bit)!=0u?vec3(.15,3.7,2.):vec3(3.3,.62,.09);
+    return h.albedo;
 }
-bool emissive(uint m){return m==kCargoLamp || m==kCircuitLamp || m==kBeatLamp || m==kSpectrum || m==kDeckPlate || m==kPulseLamp || m==kViewport || m==kFilament || m==kInterlock || m==kEmitter || (m>=kRelayA && m<=kCore) || (m>=kGateLamp && m<=kWingSensor);}
+bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant;}
 vec3 finish(HitPayload h,vec3 p) {
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);
@@ -223,9 +151,7 @@ vec3 finish(HitPayload h,vec3 p) {
                     (float(gl_LaunchSizeEXT.y)*max(.12,abs(dot(toEye/distance,h.normal))));
     float grain=finishGrain(uv,footprint,h.material);
     vec3 base=h.albedo;
-    if(h.material==kWoven){
-        vec2 weave=sin(uv*195.);base*=.79+.18*(1.-smoothstep(.002,.019,footprint))*weave.x*weave.y;
-    }else if(h.material==kLabPanel){
+    if(h.material==kPanel){
         vec2 p=uv/vec2(2.4,1.45);base=mix(vec3(.73,.80,.79),vec3(.25,.32,.33),.49*max(seam(p.x,.003),seam(p.y,.003)));
     }else if(h.material==kConcrete) {
         vec2 panel=(uv+vec2(floor(uv.y/1.7)*1.43,0))/vec2(3.66,1.7);

@@ -4,7 +4,6 @@
 #include "VulkanContext.h"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
@@ -12,7 +11,6 @@
 #include <format>
 #include <fstream>
 #include <iterator>
-#include <numbers>
 #include <print>
 #include <span>
 #include <stdexcept>
@@ -32,21 +30,8 @@ constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba3
 enum ShaderGroup : std::uint32_t { kRaygen, kMiss, kShadowMiss, kHitGroup, kGroupCount };
 
 constexpr VkTransformMatrixKHR kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
-constexpr float tau = 2 * std::numbers::pi_v<float>;
-
-constexpr int registerOf(const Reading &reading, unsigned index) {
-    return index == 0 ? reading.a : index == 1 ? reading.b : reading.c;
-}
 
 gpu::vec4 toVec4(Vec3 v, float w = 0.0f) { return {v.x, v.y, v.z, w}; }
-
-// Maps local +X onto `axis` (keeping its length) at `p`; the other two axes are scaled by `width`.
-VkTransformMatrixKHR alongAxis(Vec3 p, Vec3 axis, float width = 1.f) {
-    const Vec3 d = normalize(axis);
-    const Vec3 side = normalize(cross(d, std::abs(d.y) > .95f ? Vec3{1, 0, 0} : Vec3{0, 1, 0}));
-    const Vec3 y = cross(side, d) * width, z = side * width;
-    return {{{axis.x, y.x, z.x, p.x}, {axis.y, y.y, z.y, p.y}, {axis.z, y.z, z.z, p.z}}};
-}
 
 template <typename T> std::span<const std::byte> bytesOf(const std::vector<T> &values) {
     return std::as_bytes(std::span{values});
@@ -174,7 +159,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
 
     using Binding = VkDescriptorSetLayoutBinding;
     const std::array bindings{
-        Binding{gpu::kBindingDeck, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
+        Binding{gpu::kBindingHud, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                 VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT},
         Binding{gpu::kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR},
         Binding{gpu::kBindingOutput, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT},
@@ -275,24 +260,23 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
 void Renderer::createSceneResources(const Scene &scene) {
     const VkDevice device = context_.device();
     UploadBatch upload{context_};
-    // From any room only its own lamps and those of its neighbours are lit. Rooms no longer lie
-    // in one row, so every room gets its own contiguous copy of the lamps it can see.
+    // From any sector only its own lamps and those of its neighbours are lit, so every sector
+    // gets its own contiguous copy of the lamps it can see.
     std::vector<gpu::Lamp> local;
-    for (int r = 0; r < totalRooms; r++) {
+    for (int r = 0; r < sector::count; r++) {
         std::size_t offset = 0;
-        for (int j = 0; j < totalRooms; j++) {
+        for (int j = 0; j < sector::count; j++) {
             const std::size_t n = scene.lightCounts[j];
-            visibleRooms_[r][j] = graphDistance(r, j) <= 1;
-            if (visibleRooms_[r][j])
+            if (adjoining(r, j))
                 local.append_range(std::span{scene.lamps}.subspan(offset, n));
             offset += n;
         }
         lampOffsets_[r + 1] = static_cast<unsigned>(local.size());
     }
     lamps_ = upload.add(bytesOf(local), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-    deckBuffer_ = context_.createBuffer(sizeof(gpu::DeckPacket),
-                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    hudBuffer_ = context_.createBuffer(sizeof(gpu::HudPacket),
+                                       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     std::vector<float> stillWater(gpu::kWaveX * gpu::kWaveZ * 4, 0.f);
     waves_ = upload.add(bytesOf(stillWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
@@ -315,31 +299,13 @@ void Renderer::createSceneResources(const Scene &scene) {
         const MeshRange &mesh = meshes.at(instance.mesh);
         instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
                                 .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex, 0}});
-        // Materials that show live state carry the index of what they show instead of a colour.
+        // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
         gpu::InstanceData &data = instanceData.back();
-        if (m == gpu::kPulseLamp || m == gpu::kDeckPlate || m == gpu::kCircuitLamp || m == gpu::kBeatLamp ||
-            m == gpu::kCargoLamp)
+        if (m == gpu::kInterlock)
             data.albedo.x = float(instance.motionIndex);
-        if (m == gpu::kFilament)
-            data.albedo.x = float(instance.firstRoom - mainRooms);
-        // Every door lamp is drawn as an interlock that looks up its door: a gate of the main deck
-        // is found by the room in front of it.
-        const bool gateLamp = (m >= gpu::kGateLamp && m < gpu::kGateLamp + 4) ||
-                              (m >= gpu::kOuterGate && m < gpu::kOuterGate + 3) || m == gpu::kWingGate;
-        if (m == gpu::kInterlock || gateLamp) {
-            data.geometry.x = gpu::kInterlock;
-            data.albedo.x = float(m == gpu::kInterlock ? instance.motionIndex : instance.firstRoom);
-        }
-    }
-
-    // Reuse the beam BLAS for the brighter light scattered along the path in glass.
-    if (const auto beam = std::ranges::find(scene.instances, Motion::Beam, &Instance::motion);
-        beam != scene.instances.end()) {
-        gpu::InstanceData core = instanceData[static_cast<std::size_t>(std::distance(scene.instances.begin(), beam))];
-        core.albedo = {1.8f, 6.4f, 3.1f, 0.f};
-        glassBeamData_ = static_cast<std::uint32_t>(instanceData.size());
-        instanceData.push_back(core);
+        if (m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
+            data.albedo = toVec4(instance.pivot);
     }
     constexpr VkBufferUsageFlags kGeometryUsage =
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
@@ -571,13 +537,13 @@ void Renderer::createDescriptorSet() {
                                     .descriptorType = type,
                                     .pBufferInfo = buffer};
     };
-    const VkDescriptorBufferInfo deckInfo{deckBuffer_.buffer, 0, VK_WHOLE_SIZE};
+    const VkDescriptorBufferInfo hudInfo{hudBuffer_.buffer, 0, VK_WHOLE_SIZE};
     std::array writes{
         write(gpu::kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr),
         write(gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &vertices),
         write(gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &indices),
         write(gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instances),
-        write(gpu::kBindingDeck, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &deckInfo),
+        write(gpu::kBindingHud, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hudInfo),
         write(gpu::kBindingWaves, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &waveInfo),
         write(gpu::kBindingLamps, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &lampInfo),
     };
@@ -617,204 +583,30 @@ void Renderer::createFrames() {
 }
 
 std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const FrameState &state) const {
-    using enum Motion;
     std::vector<VkAccelerationStructureInstanceKHR> visible;
     visible.reserve(templates_.size());
     for (std::size_t i = 0; i < templates_.size(); ++i) {
         const Instance &part = level_.instances[i];
-        const auto &visibleFromHere = visibleRooms_[state.room];
-        if (part.motion == Actor ? !visibleFromHere[level_.actorPoses[part.motionIndex].room]
-                                 : !visibleFromHere[part.firstRoom] && !visibleFromHere[part.lastRoom])
+        if (!adjoining(state.room, part.firstRoom) && !adjoining(state.room, part.lastRoom))
             continue;
         VkAccelerationStructureInstanceKHR e = templates_[i];
         const Vec3 p = part.pivot;
-        const BeamPath &beam = part.firstRoom == lightWell::room    ? level_.shaftBeam
-                               : part.firstRoom == mirrorPool::room ? level_.poolBeam
-                                                                    : state.beam;
         switch (part.motion) {
-        case BranchDoor:
-            e.transform.matrix[1][3] = level_.extraLift[part.motionIndex];
+        case Motion::Fixed:
             break;
-        case ReturnJet: {
-            const bool pool = part.firstRoom == mirrorPool::room;
-            if (pool ? !level_.mirrorCircuit.started || level_.mirrorCircuit.held || level_.mirrorCircuit.draining
-                     : !level_.pumpOnline)
-                e.mask = 0;
-            e.transform.matrix[0][3] = p.x;
-            e.transform.matrix[1][3] = p.y;
-            e.transform.matrix[2][3] = p.z;
-            e.transform.matrix[1][1] =
-                p.y - (pool ? mirrorPool::world({0, mirrorPool::waterBase + level_.mirrorCircuit.level, 0}).y
-                            : deck_room(transferPump::dock_room).base + .15f + level_.dockFill);
-            break;
-        }
-        case MirrorWater:
-            e.transform.matrix[1][3] = level_.mirrorCircuit.level;
-            break;
-        case MirrorFloat:
-            e.transform.matrix[1][3] = level_.mirrorCircuit.rise;
-            break;
-        case PoolSignal:
-            if (!(part.motionIndex ? level_.poolBeam.received : level_.mirrorCircuit.started))
-                e.mask = 0;
-            break;
-        case ReturnLevel:
-            e.transform.matrix[1][3] = level_.dockFill;
-            break;
-        case Pontoon:
-            e.transform.matrix[1][3] = level_.pontoonRise;
-            break;
-        case ServiceShutter:
-            e.transform.matrix[1][3] = level_.shutterRise;
-            break;
-        case Platform:
-            e.transform.matrix[1][3] = level_.platformHeight[part.motionIndex];
-            break;
-        case Orbit: { // the moons of the orrery: 3 and 5 positions to a revolution
-            const Reading &m = level_.meters[part.firstRoom - mainRooms];
-            const float angle = (part.motionIndex ? m.b / 5.f : m.a / 3.f) * tau;
-            const float sn = std::sin(angle), cs = std::cos(angle);
-            e.transform = {{{cs, -sn, 0, p.x}, {sn, cs, 0, p.y}, {0, 0, 1, p.z}}};
-            break;
-        }
-        case MeterColumn: { // a unit column of liquid, one step per unit in the register
-            const float h =
-                .09f + .42f * float(registerOf(level_.meters[part.firstRoom - mainRooms], part.motionIndex));
-            e.transform = {{{1, 0, 0, p.x}, {0, h, 0, p.y}, {0, 0, 1, p.z}}};
-            break;
-        }
-        case InstrumentDial: { // a pointer that turns a tenth of a revolution per unit
-            const float angle =
-                float(registerOf(level_.meters[part.firstRoom - mainRooms], part.motionIndex)) * (tau / 10);
-            const float sn = std::sin(angle), cs = std::cos(angle);
-            e.transform = {{{1, 0, 0, p.x}, {0, cs, -sn, p.y}, {0, sn, cs, p.z}}};
-            break;
-        }
-        case Cloth: {
-            // Two unit triangles per cell of the 6 x 4 node grid, each stretched over three nodes.
-            const unsigned n = part.motionIndex;
-            const int cell = int(n / 2), k = (cell / 5) * 6 + cell % 5;
-            const bool lower = n % 2 != 0;
-            const auto at = [&](int j) { // the rest pose until the cloth has been simulated
-                return level_.fabric[5].x != 0 ? level_.fabric[j] : Vec3{(j % 6) * .62f, -(j / 6) * .57f, 0};
-            };
-            const Vec3 a = at(k + (lower ? 7 : 0)), u = at(k + (lower ? 6 : 1)) - a, v = at(k + (lower ? 1 : 6)) - a;
-            const Vec3 w = normalize(cross(u, v)), o = part.pivot + a;
-            e.transform = {{{u.x, v.x, w.x, o.x}, {u.y, v.y, w.y, o.y}, {u.z, v.z, w.z, o.z}}};
-            break;
-        }
-        case Mote: {
-            // Analytic emitter: each lifetime gives a particle new launch velocity without storing dead particles.
-            const float n = float(part.motionIndex), seed = n * 17.71f + part.firstRoom * 2.33f;
-            const int kind = (part.firstRoom / 3) % 3;
-            const float lifetime = kind == 0 ? 1.25f : kind == 1 ? 3.5f : 5.1f;
-            const float clock = state.exhibitTime / lifetime + n * .618034f;
-            const float cycle = std::floor(clock), age = (clock - cycle) * lifetime;
-            const float angle = seed + cycle * 2.39996f, speed = .27f + .13f * std::sin(seed);
-            const Vec3 v{speed * std::sin(angle), kind == 0 ? 3.8f : kind == 1 ? .90f : .53f, speed * std::cos(angle)};
-            const Vec3 drift{.17f * std::sin(seed + age * 2.f) * age, kind == 0 ? -2.6f * age * age : .06f * age * age,
-                             0};
-            const Vec3 o = p + v * age + drift;
-            const float scale = .06f + .92f * std::sin(age / lifetime * std::numbers::pi_v<float>);
-            e.transform = {{{scale, 0, 0, o.x}, {0, scale, 0, o.y}, {0, 0, scale, o.z}}};
-            break;
-        }
-        case Fixed:
-            break;
-        case Rotor: { // about the turbine shaft, which runs along Z
+        case Motion::Rotor: { // about the turbine shaft, which runs along Z
             const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
             e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
             break;
         }
-        case Door:
-            e.transform.matrix[1][3] = state.lift[part.motionIndex];
-            break;
-        case Fan: { // every blower turns at its own speed and phase
-            const float a = state.exhibitTime * (2.5f + .24f * (part.firstRoom % 5)) + p.x;
+        case Motion::Fan: { // every blower turns at its own speed and phase
+            const float a = state.time * (2.5f + .24f * float(part.firstRoom % 5)) + p.x;
             const float c = std::cos(a), s = std::sin(a);
             e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
             break;
         }
-        case WindRotor: {
-            const float c = std::cos(level_.windAngle), s = std::sin(level_.windAngle);
-            e.transform = {{{1, 0, 0, p.x}, {0, c, -s, p.y}, {0, s, c, p.z}}};
-            break;
-        }
-        case Vane: {
-            const float c = std::cos(level_.vaneAngle), s = std::sin(level_.vaneAngle);
-            e.transform = {{{c, 0, -s, p.x}, {0, 1, 0, p.y}, {s, 0, c, p.z}}};
-            break;
-        }
-        case Spring: { // a unit coil stretched from the floor to the underside of its step
-            const Vec3 top = level_.actorPoses[part.motionIndex].p;
-            const float height = std::max(.07f, top.y - actorSpecs()[part.motionIndex].half.y - floorY);
-            e.transform = {{{1, 0, 0, top.x}, {0, height, 0, floorY}, {0, 0, 1, top.z}}};
-            break;
-        }
-        case Flood: { // a unit slab of water scaled up from the basin floor
-            constexpr float basinFloor = 1.24f;
-            e.transform.matrix[1][1] = level_.floodLevel - basinFloor;
-            e.transform.matrix[1][3] = basinFloor;
-            break;
-        }
-        case Cable:
-            e.transform = alongAxis(p, level_.actorPoses[part.motionIndex].p - p);
-            break;
-        case Actor: { // yaw about Y after the roll of a ball about its own Z
-            const ActorPose &pose = level_.actorPoses[part.motionIndex];
-            const float yaw = level_.pumpOnline && actorSpecs()[part.motionIndex].role == Role::Impeller
-                                  ? state.exhibitTime * 4.8f
-                                  : pose.yaw;
-            const float c = std::cos(yaw), s = std::sin(yaw), v = std::cos(pose.roll), u = std::sin(pose.roll);
-            e.transform = {{{c * v, c * u, -s, pose.p.x}, {-u, v, 0, pose.p.y}, {s * v, s * u, c, pose.p.z}}};
-            break;
-        }
-        case TankA:
-        case TankB: { // a unit column of coolant, one step per litre
-            const bool a = part.motion == TankA;
-            const unsigned level = (a ? stationBits::tankA : stationBits::tankB).get(state.stations);
-            if (!level)
-                e.mask = 0;
-            else
-                e.transform = {{{1, 0, 0, a ? 74.9f : 79.6f}, {0, level * .72f, 0, 1.75f}, {0, 0, 1, -12.0f}}};
-            break;
-        }
-        case ShaftMirror:
-            e.transform = alongAxis(p, lightWell::normal(level_.shaftPose, int(part.motionIndex)));
-            break;
-        case ShaftPrism:
-            e.transform = alongAxis(p, {std::cos(level_.shaftPose[2]), 0, std::sin(level_.shaftPose[2])});
-            break;
-        case ShaftSignal:
-            if (!(part.motionIndex ? level_.shaftBeam.received : level_.emitterOpen))
-                e.mask = 0;
-            break;
-        case Mirror0:
-        case Mirror1: {
-            const int mirror = part.motion == Mirror0 ? 0 : 1;
-            e.transform = alongAxis(mirrorCenters[mirror], mirrorNormal(state.pose, mirror));
-            break;
-        }
-        case Crystal: {
-            const float angle = state.pose[2];
-            e.transform = alongAxis(crystalPivot, {std::cos(angle), 0, std::sin(angle)});
-            break;
-        }
-        case Beam: // one instance per possible segment of the path; unused ones are hidden
-            if (part.motionIndex >= static_cast<unsigned>(beam.count))
-                e.mask = 0;
-            else {
-                const BeamSegment &segment = beam.segments[part.motionIndex];
-                e.transform = alongAxis(segment.a, segment.b - segment.a, segment.inGlass ? 1.48f : 1.f);
-                if (segment.inGlass)
-                    e.instanceCustomIndex = glassBeamData_;
-            }
-            break;
-        case Impact: // glow where the beam ends, slightly off the surface
-            if (!beam.count || beam.impactNormal == Vec3{})
-                e.mask = 0;
-            else
-                e.transform = alongAxis(beam.segments[beam.count - 1].b + beam.impactNormal * .017f, beam.impactNormal);
+        case Motion::Door:
+            e.transform.matrix[1][3] = state.lift[part.motionIndex];
             break;
         }
         visible.push_back(e);
@@ -830,8 +622,8 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
     memoryBarrier(cmd, build | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
                   VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
                   build | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, asRead | asWrite | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    // A room transition changes the primitive list and requires BUILD. With the same
-    // list, doors, mirrors, masked beam legs and the impeller may be refitted in place.
+    // A change of sector changes the primitive list and requires BUILD. With the same
+    // list, doors, fans and the turbine may be refitted in place.
     constexpr std::size_t entrySize = sizeof(VkAccelerationStructureInstanceKHR);
     constexpr std::size_t perChunk = 65536 / entrySize; // limit of vkCmdUpdateBuffer
     for (std::size_t i = 0; i < entries.size(); i += perChunk)
@@ -1019,216 +811,70 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     return true;
 }
 
-// Local map, ripples and the HUD text of the side rooms.
-gpu::DeckPacket Renderer::deckPacket(const CameraView &view, const FrameState &state) const {
-    gpu::DeckPacket packet{};
+// Plan of the base, ripples and the HUD text.
+gpu::HudPacket Renderer::hudPacket(const CameraView &view, const FrameState &state) const {
+    gpu::HudPacket packet{};
 
-    // ---- Map: the rooms within two doors, in an oblique projection centred on the current room ----
-    constexpr float mapScale = 1.30f;
-    const Vec3 anchor = room_center(state.room);
-    const auto project = [&](Vec3 p) {
-        p = p - anchor;
-        return gpu::vec4{(p.x * .84f - p.z * .68f) * mapScale, (p.x * .27f + p.z * .32f - p.y * 1.05f) * mapScale, 0,
-                         0};
+    // ---- Map: north up, fitted into a panel of 186 x 108 HUD pixels ----
+    float x0 = sectors[0].x0, x1 = sectors[0].x1, z0 = sectors[0].z0, z1 = sectors[0].z1;
+    for (const Sector &s : sectors) {
+        x0 = std::min(x0, s.x0);
+        x1 = std::max(x1, s.x1);
+        z0 = std::min(z0, s.z0);
+        z1 = std::max(z1, s.z1);
+    }
+    const float scale = std::min(186.f / (x1 - x0), 108.f / (z1 - z0));
+    const auto project = [&](float x, float z) {
+        return gpu::vec4{(x - (x0 + x1) * .5f) * scale, (z - (z0 + z1) * .5f) * scale, 0, 0};
     };
-    const auto onMap = [&](int room) { return graphDistance(state.room, room) <= 2; };
-    const auto bit = [](std::uint64_t mask, int index) { return ((mask >> index) & 1) != 0; };
-    int count = 0, edges = 0;
-    for (int j = 0; j < totalRooms; j++) {
-        if (!onMap(j))
-            continue;
-        const float halfX =
-            j >= mainRooms ? 7.f : ((j < mainRooms - 1 ? gates[j].x : wingEnd) - (j ? gates[j - 1].x : -11.f)) * .5f;
-        const float halfZ = j >= mainRooms ? 9.f : j ? 13.f : 19.f;
-        // The eight stair galleries rise by 5.4 m as their Z coordinate increases.
-        const float rise = j >= mainRooms && deck_room(j).slot == 0 ? 2.7f : 0.f;
-        packet.roomAxes[count] = {halfX * .84f * mapScale, halfX * .27f * mapScale, -halfZ * .68f * mapScale,
-                                  (halfZ * .32f - rise * 1.05f) * mapScale};
-        gpu::vec4 node = project(room_center(j));
-        node.z = float(j);
-        node.w = j == state.room ? 3.f : bit(level_.solved, j) ? 2.f : bit(level_.visited, j) ? 1.f : 0.f;
-        packet.nodes[count++] = node;
+    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
+    for (std::size_t j = 0; j < sectors.size(); j++) {
+        const Sector &s = sectors[j];
+        const Vec3 c = s.centre();
+        gpu::vec4 node = project(c.x, c.z);
+        node.z = (s.x1 - s.x0) * .5f * scale;
+        node.w = (s.z1 - s.z0) * .5f * scale;
+        packet.nodes[j] = node;
+        packet.visits[j].x = int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f;
     }
-    // Fit whatever is shown into the map panel.
-    float spreadX = 32, spreadY = 10;
-    for (int n = 0; n < count; n++) {
-        const gpu::vec4 axes = packet.roomAxes[n];
-        spreadX = std::max(spreadX, std::abs(packet.nodes[n].x) + std::abs(axes.x) + std::abs(axes.z));
-        spreadY = std::max(spreadY, std::abs(packet.nodes[n].y) + std::abs(axes.y) + std::abs(axes.w));
+    for (std::size_t i = 0; i < doors.size(); i++) {
+        packet.links[i] = project(doors[i].x, doors[i].z);
+        packet.links[i].z = float((state.openDoors >> i) & 1u);
     }
-    const float mapX = 93.f / spreadX, mapY = 39.f / spreadY;
-    for (int n = 0; n < count; n++) {
-        gpu::vec4 &axes = packet.roomAxes[n];
-        axes.x *= mapX;
-        axes.z *= mapX;
-        axes.y *= mapY;
-        axes.w *= mapY;
-        packet.nodes[n].x *= mapX;
-        packet.nodes[n].y *= mapY;
-    }
-    constexpr int mainGates = int(gates.size());
-    for (int j = 1; j < totalRooms; j++) {
-        if (!onMap(j) || !onMap(parent_room(j)))
-            continue;
-        const int id = edge_for(j);
-        const float lift = id < mainGates ? state.lift[id] : level_.extraLift[id - mainGates];
-        const Vec3 door = id < mainGates ? Vec3{gates[id].x, floorY, gates[id].z} : deck_room(j).entrance;
-        const gpu::vec4 marker = project(door);
-        const float status = !bit(level_.unlocked, id) ? 0.f : lift > 1.65f ? 2.f : 1.f;
-        packet.links[edges++] = {marker.x * mapX, marker.y * mapY, status, 0};
-    }
-    const gpu::vec4 marker = project(view.eye - Vec3{0, k_eye_height, 0});
-    packet.navigation = {marker.x * mapX, marker.y * mapY, (view.forward.x * .84f - view.forward.z * .68f) * mapX,
-                         (view.forward.x * .27f + view.forward.z * .32f) * mapY};
-    packet.route = {static_cast<std::uint32_t>(level_.unlocked), static_cast<std::uint32_t>(level_.unlocked >> 32),
-                    static_cast<std::uint32_t>(count), static_cast<std::uint32_t>(edges)};
+    packet.navigation = project(view.eye.x, view.eye.z);
+    packet.navigation.z = view.forward.x;
+    packet.navigation.w = view.forward.z;
+    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()), 0, 0};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(level_.ripples, packet.ripples);
     for (gpu::vec4 &wave : packet.ripples)
         wave.z = std::fmod(level_.rippleClock - wave.z + 7200.f, 7200.f);
 
-    // ---- HUD text, four characters to a word ----
-    const auto line = [&](int row, std::string_view text) {
+    // ---- Text, four characters to a word; the shader's font has capitals, digits and a little punctuation ----
+    const auto line = [&](std::size_t row, std::string_view text) {
         constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
         for (std::size_t j = 0; j < std::min(text.size(), rowChars); j++) {
-            gpu::uvec4 &word = packet.textLines[row * gpu::kTextRowWords + j / 4];
+            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + j / 4];
             const std::uint32_t code = static_cast<std::uint8_t>(text[j]);
             (j % 4 == 0 ? word.x : j % 4 == 1 ? word.y : j % 4 == 2 ? word.z : word.w) = code;
         }
     };
-    const Reading &mixer = level_.meters[sideRoom::spectralMixer];
-    packet.telemetry = {static_cast<std::uint32_t>(pulsePhase(level_.clock)),
-                        static_cast<std::uint32_t>(level_.pressedPlate + 1),
-                        static_cast<std::uint32_t>(mixer.a | (mixer.b << 1) | (mixer.c << 2)),
-                        static_cast<uint32_t>(level_.solved >> mainRooms)};
-    // The two optical annexes never share a visibility set; both use the same strike-light slot.
-    const auto &shaft = visibleRooms_[state.room][mirrorPool::room] ? level_.poolBeam : level_.shaftBeam;
-    if (shaft.count && shaft.impactNormal != Vec3{})
-        packet.shaftSpot = toVec4(shaft.segments[shaft.count - 1].b + shaft.impactNormal * .14f, 1.f);
-    const Reading &scale = level_.meters[sideRoom::trackScale];
-    const auto accepted = [&](int i) { return ((level_.calibrated >> i) | (level_.solved >> (mainRooms + i))) & 1u; };
-    packet.cargo = {unsigned(accepted(sideRoom::zenithReader)), unsigned(accepted(sideRoom::gasChromatograph)),
-                    unsigned(scale.a), unsigned(scale.b)};
-    line(4, std::format("STATION   {}/{} RESTORED", std::popcount(level_.solved), totalRooms));
-    const auto done = [&](int room) { return bit(level_.solved, room); };
-    if (state.room >= mainRooms) {
-        const Instrument &device = instrument(state.room);
-        const Reading m = level_.meters[state.room - mainRooms];
-        const DeckRoom d = deck_room(state.room);
-        line(0, device.name);
-        // Once the room is solved the clue gives way to where to go next.
-        std::string_view hint = (state.flags & kHelpShown) ? device.clue : instrumentGoal(state.room);
-        if (done(state.room)) {
-            if (d.slot == 0 && !done(state.room + 1))
-                hint = "LANDING UNSEALED / FOLLOW THE STAIRS";
-            else if (d.slot == 1 && !(done(state.room + 1) && done(state.room + 2)))
-                hint = "DISTRIBUTOR ONLINE / RESTORE BOTH SIDE LABS";
-            else
-                hint = "CIRCUIT RESTORED / RETURN TO JUNCTION";
-        }
-        if (!done(state.room) && state.errorTime > 0)
-            hint = "INPUT REJECTED / CHECK THE INSTRUMENT";
-        const int index = state.room - mainRooms;
-        if (!done(state.room) && !(level_.calibrated & (1u << index))) {
-            if (index == sideRoom::zenithReader)
-                hint = "HOLD THE MIXER FILTER IN THE GREEN SCANNER BEAM.";
-            if (index == sideRoom::gasChromatograph)
-                hint = "SEND THE FOOTFALL CAPSULE DOWN THROUGH THE AMBER INLET.";
-        }
-        if (done(state.room)) {
-            if (index == sideRoom::spectralMixer && !done(mainRooms + sideRoom::zenithReader))
-                hint = "TAKE THE CYAN FILTER TO THE ZENITH READER.";
-            if (index == sideRoom::siphon && !done(mainRooms + sideRoom::trackScale))
-                hint = "THE TRACK SCALE NEEDS THE TWO CALIBRATION WEIGHTS.";
-            if (index == sideRoom::footfallCipher && !done(mainRooms + sideRoom::gasChromatograph))
-                hint = "BRING THE VIOLET SAMPLE TO THE GAS CHROMATOGRAPH.";
-        }
-        if (state.room == transferPump::store_room && done(state.room) && !level_.pumpOnline)
-            hint = "TAKE THE BRASS IMPELLER TO THE SALT SEPARATOR FREIGHT LIFT.";
-        if (state.room == transferPump::lift_room && done(state.room) && !level_.pumpOnline)
-            hint = "B1 ECHO VAULT / TAKE ITS IMPELLER UP TO THE DECK 00 PUMP.";
-        if (state.room == transferPump::lift_room && level_.pumpOnline && !done(transferPump::dock_room))
-            hint = "PUMP ONLINE / RETURN BELOW TO THE RELAY LOOM.";
-        if (state.room == transferPump::dock_room && !done(state.room)) {
-            if (!level_.pumpOnline)
-                hint = "DRY DOCK / FIT THE ECHO VAULT IMPELLER IN THE DECK 00 PUMP.";
-            else if (level_.dockFill < 2.45f)
-                hint = "RETURN LINE FILLING / WATCH THE PONTOON.";
-            else if (m == Reading{1, 0, 1})
-                hint = "RELAYS ALIGNED / CROSS THE PONTOON AND ENGAGE BYPASS.";
-        }
-        const auto rays = std::span{level_.shaftBeam.segments}.first(level_.shaftBeam.count);
-        const bool prismLit = state.room == lightWell::room && std::ranges::any_of(rays, &BeamSegment::inGlass);
-        if (state.room == lightWell::room && done(state.room))
-            hint = "INTERLOCK LATCHED / SIPHON HATCH RELEASED ON B1.";
-        if (state.room == lightWell::room && level_.emitterOpen && !done(state.room)) {
-            hint = prismLit ? "LIGHT BELOW / TURN THE PRISM TOWARD RX."
-                            : "SHUTTER OPEN / STEER BOTH UPPER MIRRORS INTO THE WELL.";
-        }
-        if (state.room == mirrorPool::room && level_.mirrorCircuit.primed) {
-            const auto &f = level_.mirrorCircuit;
-            if (done(state.room) && f.started && f.exposure >= .55f)
-                hint = "OPTICAL LOCK LATCHED / CARRIER WAVE HATCH OPEN.";
-            else if (!f.started)
-                hint = "FILTER READY / START THE CIRCULATION PUMP ON B1.";
-            else if (f.held && !level_.poolBeam.received)
-                hint = "LEVEL HELD / RELEASE THE VALVE FOR ANOTHER PASS.";
-            else
-                hint = "SIGHT THROUGH THE DECK OPENING / HOLD THE SPOT ON RX.";
-        }
-        line(1, hint);
-        const int beat = pulsePhase(level_.clock);
-        if (state.room == mirrorPool::room && level_.mirrorCircuit.started) {
-            const auto &f = level_.mirrorCircuit;
-            line(2, std::format("{}   RX {}",
-                                f.held       ? "HOLD"
-                                : f.draining ? "RETURN"
-                                             : "FILL",
-                                level_.poolBeam.received ? "LIT" : "DARK"));
-        } else if (state.room == lightWell::room && level_.emitterOpen) {
-            const float lowerFace = deck_room(lightWell::room).base - lightWell::slab;
-            const bool down =
-                std::ranges::any_of(rays, [&](const BeamSegment &leg) { return leg.b.y < lowerFace - .01f; });
-            line(2, std::format("SHAFT {}   PRISM {}   RX {}", down ? "LIT" : "DARK", prismLit ? "LIT" : "DARK",
-                                level_.shaftBeam.received ? "ONLINE" : "DARK"));
-        } else if (state.room == mainRooms + sideRoom::lensMemory && !done(state.room)) {
-            constexpr std::string_view signals[]{"THREE", "ONE", "TWO", "---"};
-            line(2, std::format("MEMORY   {}    RECORDED {}", signals[beat], m.a));
-        } else
-            line(2, instrumentReadout(state.room, m, beat));
-        if (done(state.room) && state.room >= mainRooms + sideRoom::loomTension &&
-            state.room <= mainRooms + sideRoom::tidalAbacus) {
-            constexpr std::string_view records[]{"RECORDER LOG I   /   1:2", "RECORDER LOG II   /   2:0",
-                                                 "RECORDER LOG III   /   3:1"};
-            line(2, records[state.room - mainRooms - sideRoom::loomTension]);
-        }
-        // FrameState::nearby is the device id + 1.
-        if (state.nearby == mirrorPool::startPump + 1)
-            line(3, level_.mirrorCircuit.started ? "PUMP ONLINE" : "E   START PUMP");
-        else if (state.nearby == mirrorPool::holdValve + 1)
-            line(3, level_.mirrorCircuit.held ? "E   RELEASE LEVEL" : "E   HOLD LEVEL");
-        else if (state.nearby > lightWell::firstConsole && state.nearby <= lightWell::firstConsole + 3) {
-            constexpr std::string_view names[]{"E   TURN AZIMUTH MIRROR", "E   TILT SHAFT MIRROR",
-                                               "E   ROTATE RETURN PRISM"};
-            line(3, names[state.nearby - lightWell::firstConsole - 1]);
-        } else if (state.nearby == freightLowerCall + 1 || state.nearby == freightUpperCall + 1)
-            line(3, "E   CALL FREIGHT LIFT TO THIS DECK");
-        else if (state.nearby == pumpSocketConsole + 1)
-            line(3, level_.pumpOnline ? "TRANSFER PUMP ONLINE" : "E   FIT IMPELLER");
-        else if (state.nearby == bypassConsole + 1)
-            line(3, "E   ENGAGE RETURN BYPASS");
-        else if (const int device0 = int(state.nearby) - 1 - firstDeckDevice;
-                 device0 >= 0 && device0 < annexCount * devicesPerRoom) {
-            const int key = device0 % devicesPerRoom;
-            line(3, key == liftKey ? "E   CALL / RIDE LIFT" : std::format("E   {}", device.labels[key]));
-        }
-    } else if (branch_index(state.room) >= 0 && done(state.room) && !bit(level_.unlocked, state.room)) {
-        int start = mainRooms + branch_index(state.room) * rooms_per_junction;
-        unsigned mask = unsigned(level_.solved >> start);
-        line(3, std::format("JUNCTION   UPPER {}/4    LOWER {}/4", std::popcount(mask & 15u),
-                            std::popcount((mask >> 4) & 15u)));
-    }
+    line(0, "UNDERTOW");
+    line(1, std::format("{} / SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
+    line(2, std::format("{:>10}", (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT"));
+    line(3, "F1  CONTROLS");
+    constexpr std::string_view manual[]{"FIELD MANUAL",
+                                        "CLICK  LOOK      ESC  RELEASE",
+                                        "WASD  MOVE       SHIFT  RUN",
+                                        "SPACE  JUMP      W / S  CLIMB A LADDER",
+                                        "CLICK WATER  SEND A RIPPLE",
+                                        "F2  RT / PT      F3  HUD",
+                                        "M  MUSIC AND SOUND",
+                                        "R  RESTART       ESC  EXIT"};
+    static_assert(4 + std::size(manual) <= gpu::kTextRows);
+    for (std::size_t i = 0; i < std::size(manual); i++)
+        line(4 + i, manual[i]);
     return packet;
 }
 
@@ -1238,17 +884,10 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
                                              .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     check(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
-    // The instances only need rewriting when something visible from this room has moved.
-    const auto beside = [&](int room) { return visibleRooms_[state.room][room]; };
-    constexpr unsigned tankBits = stationBits::tankA.mask() | stationBits::tankB.mask();
-    const bool changedRoom = state.room != previous_.room || state.actorRoomRevision != previous_.actorRoomRevision;
-    const bool fansTurned = state.room >= rooms::pressure_trim && state.exhibitTime != previous_.exhibitTime;
-    const bool rotorTurned = beside(rooms::intake) && state.rotorAngle != previous_.rotorAngle;
-    const bool opticsTurned = beside(rooms::optics) && state.pose != previous_.pose;
-    const bool tanksChanged = beside(rooms::cryogenics) && ((state.stations ^ previous_.stations) & tankBits);
-    if (state.geometryRevision != previous_.geometryRevision || changedRoom ||
-        state.physicsRevision != previous_.physicsRevision || fansTurned || rotorTurned ||
-        state.lift != previous_.lift || opticsTurned || tanksChanged)
+    // The instances only need rewriting when something has moved: a door, the fans or the turbine.
+    const bool changedRoom = state.room != previous_.room;
+    if (changedRoom || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
+        state.lift != previous_.lift)
         updateScene(commandBuffer, state, changedRoom);
 
     // The previous frame's blit must finish reading the output image before it
@@ -1267,12 +906,12 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     };
     pipelineBarrier(commandBuffer, beforeTrace);
 
-    const gpu::DeckPacket packet = deckPacket(view, state);
+    const gpu::HudPacket packet = hudPacket(view, state);
     constexpr auto readers = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     memoryBarrier(commandBuffer, readers | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    vkCmdUpdateBuffer(commandBuffer, deckBuffer_.buffer, 0, sizeof(packet), &packet);
+    vkCmdUpdateBuffer(commandBuffer, hudBuffer_.buffer, 0, sizeof(packet), &packet);
     memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     gpu::FrameConstants constants{
@@ -1280,14 +919,12 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
         .forward = toVec4(view.forward),
         .right = toVec4(view.right),
         .up = toVec4(view.up),
-        .effects = {state.room >= rooms::optics ? state.exhibitTime : state.time, float(lampOffsets_[state.room]),
-                    float(state.room), state.errorTime},
+        .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room), 0},
         .splash = state.splash,
         .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
-                     lampOffsets_[state.room + 1]},
-        .state = {state.flags, state.stations, state.nearby, state.stars | state.workshopHud},
+                     lampOffsets_[static_cast<std::size_t>(state.room) + 1]},
+        .state = {state.flags, state.openDoors, 0, 0},
     };
-    constants.splash.w = state.phase;
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;
     const auto push = [&] {
         vkCmdPushConstants(commandBuffer, pipelineLayout_, stages, 0, sizeof(constants), &constants);

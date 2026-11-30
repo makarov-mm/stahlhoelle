@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "shared.h"
 layout(local_size_x=8,local_size_y=8) in;
-layout(std430,set=0,binding=kBindingDeck) readonly buffer DeckStatus {DeckPacket deck;};
+layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
 layout(push_constant) uniform Inputs {FrameConstants frame;};
 layout(set=0,binding=kBindingGuide,rgba32f) uniform readonly image2D guide;
 layout(set=0,binding=kBindingAccumulation,rgba32f) uniform readonly image2D hdr;

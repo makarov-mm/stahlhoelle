@@ -7,7 +7,7 @@ layout(set=0,binding=kBindingGuide,rgba32f) uniform writeonly image2D guide;
 layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
 layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
 layout(set=0,binding=kBindingLamps,std430) readonly buffer Lamps {Lamp lamps[];};
-layout(std430,set=0,binding=kBindingDeck) readonly buffer DeckStatus {DeckPacket deck;};
+layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
 layout(push_constant) uniform Inputs {FrameConstants frame;};
 layout(location=0) rayPayloadEXT HitPayload hit;
 layout(location=1) rayPayloadEXT uint shadowed;
@@ -110,7 +110,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     // Choose the three most influential practical lights at the surface, including orientation.
     ivec3 ids=ivec3(-1); vec3 scores=vec3(0); vec3 fill=vec3(0);
     for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
-        vec3 delta=lampPosition(lamps[i])-p;
+        vec3 delta=lamps[i].position.xyz-p;
         float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
         vec3 irradiance=lampEnergy(lamps[i])*(ndl/(2.+d2));
         fill+=irradiance;
@@ -123,7 +123,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     for(int i=0;i<3;i++) {
         if(ids[i]<0) break;
         Lamp lamp=lamps[ids[i]];lamp.energy.rgb=lampEnergy(lamp);
-        vec3 delta=lampPosition(lamp)-p;
+        vec3 delta=lamp.position.xyz-p;
         float visibility;
         vec3 origin=p+n*eps;
         if(soft) {
@@ -148,7 +148,7 @@ float fresnelGlass(vec3 d,vec3 n){return .043+.957*pow(1.-clamp(dot(-d,n),0.,1.)
 vec3 waterGlint(vec3 p,vec3 reflected) {
     vec3 glint=vec3(0);
     for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
-        vec3 delta=lampPosition(lamps[i])-p;
+        vec3 delta=lamps[i].position.xyz-p;
         float d2=max(dot(delta,delta),.01);
         float lobe=pow(max(0.,dot(delta*inversesqrt(d2),reflected)),135.);
         glint+=lampEnergy(lamps[i])*lobe/(1.+d2)*1.8;
@@ -262,7 +262,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
 vec3 scattering(vec3 o,vec3 d,float farT) {
     vec3 sum=vec3(0);
     for(uint i=uint(frame.effects.y);i<frame.counters.w;i++){
-        vec3 rel=lampPosition(lamps[i])-o;
+        vec3 rel=lamps[i].position.xyz-o;
         float t=dot(rel,d);
         if(t<0. || t>farT+1.8) continue;
         vec3 off=rel-t*d;
@@ -271,22 +271,6 @@ vec3 scattering(vec3 o,vec3 d,float farT) {
             *smoothstep(-1.8,.9,farT-t);
     }
     return sum;
-}
-// Integrate cold vapour only along the visible part of the tank bay.
-vec4 cryoMist(vec3 o,vec3 d,float farT) {
-    vec3 inv=mix(vec3(-1.),vec3(1.),greaterThanEqual(d,vec3(0)))/max(abs(d),vec3(.00001));
-    vec3 a=(vec3(70.2,1.21,-15.2)-o)*inv,b=(vec3(84.5,2.68,-8.)-o)*inv;
-    vec3 lo=min(a,b),hi=max(a,b);
-    float near=max(0.,max(lo.x,max(lo.y,lo.z))),end=min(farT,min(hi.x,min(hi.y,hi.z)));
-    if(end<=near)return vec4(0);
-    float ds=(end-near)/7.,density=0.;
-    for(int i=0;i<7;i++){
-        vec3 p=o+d*(near+(float(i)+.5)*ds);
-        float edge=smoothstep(0.,1.4,min(min(p.x-70.2,84.5-p.x),min(p.z+15.2,-8.-p.z)));
-        float n=noise3(vec3(p.x*.75-frame.effects.x*.23,p.y*2.,p.z*.82));
-        density+=edge*(1.-smoothstep(1.3,2.68,p.y))*smoothstep(.25,.78,n)*ds;
-    }
-    return vec4(.23,.61,.70,1.-exp(-.23*density));
 }
 void main() {
     ivec2 pixel=ivec2(gl_LaunchIDEXT.xy);
@@ -302,10 +286,6 @@ void main() {
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
-    if(abs(frame.effects.z-5.)<=1.) {
-        vec4 vapour=cryoMist(o,d,first.t<0.?140.:first.t);
-        color=mix(color,vapour.rgb,vapour.a);
-    }
     uint history=pt?min(frame.counters.x,8191u):min(frame.counters.x,4u);
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));
     imageStore(accumulation,pixel,vec4(color,1));

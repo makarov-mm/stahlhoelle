@@ -22,9 +22,9 @@ class Checkpoint {
 
     // %LOCALAPPDATA%\Undertow, or UNDERTOW_SAVE_DIR if that is set.
     [[nodiscard]] static std::filesystem::path user_directory();
-    [[nodiscard]] Resume load(Player &, Station &, Scene &, bool &endingSeen);
+    [[nodiscard]] Resume load(Player &, Station &, Scene &);
     // False if the slot is not writable, the state is not finite or the file could not be replaced.
-    bool save(Player &, Station &, Scene &, bool endingSeen);
+    bool save(Player &, Station &);
     [[nodiscard]] bool writable() const;
     // Allows a damaged save to be overwritten.
     void confirmNewGame() { preserveDamaged_ = false; }
@@ -33,6 +33,6 @@ class Checkpoint {
     std::filesystem::path file_;
     void *lock_{}; // handle of the lock file
     bool preserveDamaged_{}, useBackup_{};
-    template <class Visit> static void fields(Visit &, Player &, Station &, float &, float &, float &, bool &, int);
-    static bool restore(const std::filesystem::path &, Player &, Station &, Scene &, bool &);
+    template <class Visit> static void fields(Visit &, Player &, Station &);
+    static bool restore(const std::filesystem::path &, Player &, Station &, Scene &);
 };

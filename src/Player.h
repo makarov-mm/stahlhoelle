@@ -14,16 +14,12 @@ class Player {
   public:
     static constexpr float kWalkSpeed = 4.45f, kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
 
-    // Carries the player along with a moving support.
-    void ride(Vec3 delta) {
-        feet_ = feet_ + delta;
-        previousEyeBase_ = previousEyeBase_ + delta;
-    }
     // Turns the head by a mouse movement in counts.
     void look(float dx, float dy);
     void move(const Scene &, Movement, float dt);
     // `alpha` blends from the previous physics step (0) to the current one (1).
     [[nodiscard]] CameraView view(float aspect, float alpha = 1.f) const;
+    // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;
     [[nodiscard]] Vec3 position() const { return feet_; }
 

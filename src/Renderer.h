@@ -16,28 +16,18 @@
 class VulkanContext;
 
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
-inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2, kEnding = 1u << 3;
+inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2;
 
 // Everything about the game that one frame depends on.
 struct FrameState {
-    float time{};       // water clock, seconds
+    float time{};       // animation clock, seconds; stands still while a path-traced image converges
     float rotorAngle{}; // turbine
-    float errorTime{};  // "wrong input" feedback, or the clock of the ending
-    int room{};         // room of the camera
-    std::array<float, gates.size()> lift{};
-    OpticsPose pose = homePose;
-    BeamPath beam{};
-    float phase{}, exhibitTime{};
-    unsigned stars{}; // plates of the star route visited
-    // cleared cells << 3 | score << 13 | switches 0-1 << 18 | carrying << 20 | pointing << 21 | switch 2 << 22
-    unsigned workshopHud{};
-    unsigned geometryRevision{};  // Scene::geometryRevision
-    unsigned actorRoomRevision{}; // moved actors may enter or leave the visible set
-    unsigned physicsRevision{};   // Workshop::revision
-    gpu::vec4 splash{};           // x, z and strength of a new ripple
+    int room{};         // sector of the camera
+    std::array<float, doors.size()> lift{};
+    unsigned openDoors{}; // Station::openDoors
+    unsigned visited{};   // Station::visited
+    gpu::vec4 splash{};   // x, z and strength of a new ripple in the intake channel
     std::uint32_t flags{};
-    std::uint32_t stations{};  // Station::state
-    std::uint32_t nearby{};    // console in reach + 1
     std::uint32_t waveSteps{}; // water simulation steps to run before this frame
 };
 
@@ -74,32 +64,30 @@ class Renderer {
     void createImages(VkExtent2D extent);
     // Rewrites the instance list and rebuilds (`rebuild`) or refits the top-level structure.
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
-    // Instances of the current room and its neighbours, posed for this frame.
+    // Instances of the current sector and its neighbours, posed for this frame.
     [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
-    [[nodiscard]] gpu::DeckPacket deckPacket(const CameraView &view, const FrameState &state) const;
+    [[nodiscard]] gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state) const;
     void record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
                 const FrameState &state) const;
 
     const VulkanContext &context_;
-    Buffer waves_, lamps_, deckBuffer_; // deckBuffer_: gpu::DeckPacket
+    Buffer waves_, lamps_, hudBuffer_; // hudBuffer_: gpu::HudPacket
     const Scene &level_;
-    // lamps_ holds, for every room, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]).
-    std::array<unsigned, roomCount + 1> lampOffsets_{};
+    // lamps_ holds, for every sector, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]).
+    std::array<unsigned, sector::count + 1> lampOffsets_{};
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
     Buffer vertices_;
     Buffer indices_;
     Buffer instances_;
-    std::uint32_t glassBeamData_{}; // instance data of a beam segment inside the crystal
     std::vector<Buffer> blasStorage_;
     std::vector<UniqueAccelerationStructure> blas_;
     Buffer tlasStorage_;
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
-    std::vector<VkAccelerationStructureInstanceKHR> templates_;           // one per scene instance, at rest
-    std::array<std::array<bool, totalRooms>, totalRooms> visibleRooms_{}; // [from][room]: the same or next door
-    FrameState previous_{};                                               // state of the last frame presented
+    std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
+    FrameState previous_{};                                     // state of the last frame presented
 
     // Pipeline and shader binding table.
     UniqueDescriptorSetLayout descriptorSetLayout_;

@@ -28,7 +28,7 @@ void main() {
     vec3 p2 = vertexVector(triangle.z, 0u);
     vec3 shading = vertexVector(triangle.x, 3u) * w.x + vertexVector(triangle.y, 3u) * w.y + vertexVector(triangle.z, 3u) * w.z;
 
-    // Springs and liquid columns stretch along one axis.
+    // Fans and the turbine are rotated instances; the inverse transpose also covers a scaled one.
     mat3 toWorld = transpose(mat3(gl_WorldToObjectEXT));
     shading = normalize(toWorld * shading);
     vec3 geometric = normalize(toWorld * cross(p1 - p0, p2 - p0));

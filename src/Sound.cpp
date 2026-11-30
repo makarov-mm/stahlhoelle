@@ -37,30 +37,14 @@ struct Timbre {
 
 Timbre timbre(Cue cue, double age) {
     switch (cue) {
-    case Cue::Beat:
-        return {.hz = 740, .decay = 34, .rough = .08, .volume = .11};
-    case Cue::Downbeat:
-        return {.hz = 990, .decay = 25, .rough = .06, .volume = .14};
-    case Cue::Switch:
-        return {.hz = 830, .decay = 29};
-    case Cue::Reject:
-        return {.hz = 120, .decay = 9};
     case Cue::Gate:
         return {.hz = 54 + 36 * std::sin(age * 4), .decay = 3.6, .rough = .78};
-    case Cue::Throw:
-        return {.hz = 270 - 140 * age, .decay = 12, .rough = .81};
-    case Cue::Impact:
-        return {.hz = 77, .decay = 14, .rough = .6};
     case Cue::Trickle:
         return {.hz = 360 + 70 * std::sin(age * 21), .decay = 7, .rough = .94, .volume = .032};
     case Cue::Splash:
         return {.hz = 440 + 160 * std::sin(age * 43), .decay = 5.9, .rough = .87};
     case Cue::Step:
         return {.hz = 56, .decay = 24, .rough = .74, .volume = .09};
-    case Cue::Lift:
-        return {.hz = 82, .decay = 3};
-    case Cue::Chime:
-        return {.hz = 660, .decay = 3, .rough = .02, .volume = .12};
     }
     return {};
 }
@@ -163,7 +147,7 @@ void Sound::mix(std::stop_token stop) {
                 const double noise = int(seed >> 8) / 8388608. - 1;
                 lowpass += .09 * (noise - lowpass);
                 air += .012 * (noise - air);
-                l += air * (room < 2 ? .085 : .035); // the turbine hall roars on the left
+                l += air * (room < 2 ? .085 : .035); // the turbine roars on the left in the intake and the bay next to it
                 r += air * .046;
                 for (Voice &v : voices) {
                     const double age = v.time;
@@ -181,10 +165,6 @@ void Sound::mix(std::stop_token stop) {
             }
             std::erase_if(voices, [](const Voice &v) { return v.time > kVoiceLife; });
             if (waveOutWrite(out, &h, sizeof h) == MMSYSERR_NOERROR) {
-#ifdef UNDERTOW_WALKTHROUGH
-                if (std::ranges::any_of(samples[j], [](short s) { return s > 20; }))
-                    ++blocksPlayed;
-#endif
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(4));

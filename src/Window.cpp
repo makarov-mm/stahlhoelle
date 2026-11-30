@@ -150,9 +150,6 @@ void Window::onKeyDown(WPARAM key) {
     case VK_SPACE:
         input_.jump = true;
         break;
-    case 'E':
-        input_.interact = true;
-        break;
     case 'M':
         input_.audio = true;
         break;
@@ -164,12 +161,6 @@ void Window::onKeyDown(WPARAM key) {
         break;
     case VK_F3:
         input_.hud = true;
-        break;
-    case 'F':
-        input_.grab = true;
-        break;
-    case VK_BACK:
-        input_.localReset = true;
         break;
     case 'R':
         input_.reset = true;
