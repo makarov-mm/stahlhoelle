@@ -15,7 +15,7 @@ struct Scene;
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
 inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2;
 
-enum class Screen { Game, Menu, About };
+enum class Screen { Game, Menu, About, Ending }; // the shader lays the last two out alike
 
 // Everything about the game that one frame depends on.
 struct FrameState {
@@ -23,11 +23,11 @@ struct FrameState {
     float rotorAngle{}; // turbine
     int room{};         // sector of the camera
     std::array<float, doors.size()> lift{};
-    unsigned openDoors{};   // Station::openDoors
-    unsigned visited{};     // Station::visited
-    unsigned revision{};    // Scene::revision
-    unsigned lockedDoors{}; // Station::lockedDoors
-    float hurt{};           // 1 right after a hit, fading to 0
+    std::uint64_t openDoors{};   // Station::openDoors
+    std::uint64_t visited{};     // Station::visited
+    std::uint64_t lockedDoors{}; // Station::lockedDoors
+    unsigned revision{};         // Scene::revision
+    float hurt{};                // 1 right after a hit, fading to 0
     int health{}, armour{}, ammunition{};
     // Each weapon: 0 not owned, 1 out of rounds, 2 ready, 3 in hand; and the rounds left for it.
     std::array<int, gpu::kWeapons> arsenal{}, rounds{};

@@ -64,6 +64,10 @@ constexpr FinishData finishes[]{
     {{.46f, .47f, .40f}, .02f, kMossy, 1},       // Mossy
     {{1.f, .70f, .24f}, .42f, kPaint, 1},        // Gold
     {{1, 1, 1}, 0, kLava, 4},                    // Lava
+    {{.9f, .92f, .95f}, .03f, kSnow, 1},         // Snow
+    {{.42f, .68f, .8f}, .3f, kIce, 1},           // Ice
+    {{.13f, .12f, .13f}, .04f, kBasalt, 1},      // Basalt
+    {{.55f, .17f, .17f}, .1f, kFlesh, 1},        // Flesh
 };
 static_assert(std::size(finishes) == Count);
 

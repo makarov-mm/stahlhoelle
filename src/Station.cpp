@@ -41,15 +41,15 @@ constexpr std::array<std::array<int, static_cast<std::size_t>(Ammo::Count)>, bre
 
 } // namespace
 
-unsigned Station::openDoors() const {
-    unsigned mask = 0;
+std::uint64_t Station::openDoors() const {
+    std::uint64_t mask = 0;
     for (std::size_t i = 0; i < phase_.size(); ++i)
-        mask |= unsigned(phase_[i] > 0) << i;
+        mask |= std::uint64_t{phase_[i] > 0} << i;
     return mask;
 }
 
-unsigned Station::lockedDoors() const {
-    unsigned mask = 0;
+std::uint64_t Station::lockedDoors() const {
+    std::uint64_t mask = 0;
     for (std::size_t level = 0; level < kLocks.size(); ++level)
         if (!((loadout.keys >> level) & 1u))
             mask |= kLocks[level].doors;
@@ -77,6 +77,7 @@ void Station::hurt(float damage) {
     loadout.armour -= absorbed;
     loadout.health -= damage - absorbed;
     combat.damage += damage;
+    score.wounds += damage;
     dead = dead || loadout.health <= 0;
 }
 
@@ -155,6 +156,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
         if (take) {
             taken_[i] = true;
             ++pickedUp;
+            ++score.items;
         }
         // What is left turns slowly and bobs above the floor.
         Placement placement{.shown = !taken_[i], .room = sectorAt(pickup.at)};
@@ -251,7 +253,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     speed_ = std::hypot(walked.x, walked.z);
     placed_ = true;
     feet_ = feet;
-    visited |= 1u << sectorAt(feet);
+    visited |= std::uint64_t{1} << sectorAt(feet);
     if (!std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
@@ -431,6 +433,7 @@ bool Station::fire(Scene &scene, const CameraView &view) {
     rounds -= gun.perShot;
     sinceShot_ = 0;
     ++shots_;
+    ++score.shots;
     recoil += gun.kick;
     const Vec3 direction = normalize(view.forward), right = normalize(view.right);
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;

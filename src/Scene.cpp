@@ -226,8 +226,10 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
             cast.show(launcher, slot);
             break;
         case Item::Keycard:
-            // A card on the base, a silver key in the foundry and a gold one in the temple.
-            if (const int level = sectors[static_cast<std::size_t>(sectorAt(pickup.at))].level; level == 0)
+            // A card where there are machines to read it, a silver key in the foundry, a gold one in the
+            // temple and in the inferno.
+            if (const int level = sectors[static_cast<std::size_t>(sectorAt(pickup.at))].level;
+                level == 0 || level == 3 || level == 4)
                 cast.show(keycard, slot);
             else
                 cast.show(level == 1 ? silverKey : goldKey, slot);
@@ -344,6 +346,9 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     buildGateway(base);
     buildFoundry(base);
     buildTemple(base);
+    buildGlacier(base);
+    buildOrbital(base);
+    buildInferno(base);
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();

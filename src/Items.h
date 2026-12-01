@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 
 enum class Ammo { Shells, Nails, Rockets, Cells, Count };
@@ -34,7 +35,7 @@ struct Pickup {
     Vec3 at; // on the floor
 };
 
-inline constexpr std::array<Pickup, 151> pickups{{
+inline constexpr std::array<Pickup, 281> pickups{{
     {Item::Health, {40.5f, floorY, 2.5f}},
     {Item::Health, {56.9f, floorY + .6f, -7}},
     {Item::Health, {14.5f, floorY, -40}},
@@ -196,6 +197,139 @@ inline constexpr std::array<Pickup, 151> pickups{{
     {Item::Cells, {46, floorY, 316}},
     {Item::Armour, {28, floorY, 306}},
     {Item::Shells, {44, floorY, 306}},
+    // ---- The glacier ----
+    {Item::Shells, {54, floorY, 381}},
+    {Item::Health, {74, floorY, 366}},
+    {Item::Nails, {54, floorY, 368}},
+    {Item::Shells, {38, floorY, 422}},
+    {Item::Nails, {90, floorY, 386}},
+    {Item::Health, {39, floorY, 392}},
+    {Item::Rockets, {90, floorY, 422}},
+    {Item::Cells, {64, floorY, 404}},
+    {Item::Health, {82, floorY, 406}},
+    {Item::Armour, {116, floorY, 402}},
+    {Item::Shells, {96, floorY, 412}},
+    {Item::Nails, {116, floorY, 390}},
+    {Item::Health, {96.5f, floorY, 392}},
+    {Item::Cells, {100, floorY, 408}},
+    {Item::Health, {6, floorY, 418}},
+    {Item::Nails, {34, floorY, 390}},
+    {Item::Rockets, {6, floorY, 402}},
+    {Item::Shells, {27, floorY, 410}},
+    {Item::Armour, {20, floorY, 404}},
+    {Item::Keycard, {7, floorY, 449}},
+    {Item::Health, {34, floorY, 422}},
+    {Item::Shells, {6, floorY, 429}},
+    {Item::Cells, {25, floorY, 447}},
+    {Item::Rockets, {34, floorY, 447}},
+    {Item::Health, {12, floorY, 454}},
+    {Item::Shells, {38, floorY, 426}},
+    {Item::Nails, {90, floorY, 426}},
+    {Item::Health, {38, floorY, 458}},
+    {Item::Health, {90, floorY, 458}},
+    {Item::Rockets, {64, floorY, 436}},
+    {Item::Cells, {78, floorY, 440}},
+    {Item::Armour, {50, floorY, 440}},
+    {Item::Shells, {70, floorY, 456}},
+    {Item::Nails, {58, floorY, 428}},
+    {Item::Health, {50, floorY, 462}},
+    {Item::Health, {78, floorY, 462}},
+    {Item::Cells, {50, floorY, 486}},
+    {Item::Rockets, {78, floorY, 486}},
+    {Item::Shells, {64, floorY, 463}},
+    // ---- The orbital ----
+    {Item::Shells, {60, floorY, 522}},
+    {Item::Health, {68, floorY, 522}},
+    {Item::Nails, {64, floorY, 536}},
+    {Item::Health, {38, floorY, 547.5f}},
+    {Item::Shells, {90, floorY, 548}},
+    {Item::Cells, {64, floorY, 551}},
+    {Item::Nails, {38, floorY, 564}},
+    {Item::Rockets, {90, floorY, 564}},
+    {Item::Armour, {64, floorY, 561}},
+    {Item::Health, {94, floorY, 548}},
+    {Item::Shells, {108, floorY, 546}},
+    {Item::Nails, {122, floorY, 547}},
+    {Item::Cells, {108, floorY, 566}},
+    {Item::Rockets, {122, floorY, 565}},
+    {Item::Health, {9, floorY, 556}},
+    {Item::Shells, {32, floorY, 546}},
+    {Item::Nails, {32, floorY, 566}},
+    {Item::Cells, {20, floorY, 551}},
+    {Item::Armour, {10, floorY, 548}},
+    {Item::Rockets, {30, floorY, 556}},
+    {Item::Keycard, {112.6f, floorY + .4f, 593}},
+    {Item::Health, {94, floorY, 576}},
+    {Item::Shells, {122, floorY, 580}},
+    {Item::Nails, {94, floorY, 596}},
+    {Item::Cells, {104, floorY, 582}},
+    {Item::Rockets, {120, floorY, 600}},
+    {Item::Health, {116, floorY, 576}},
+    {Item::Shells, {38, floorY, 574}},
+    {Item::Nails, {86, floorY, 606}},
+    {Item::Health, {56, floorY, 590}},
+    {Item::Health, {72, floorY, 590}},
+    {Item::Rockets, {64, floorY, 583}},
+    {Item::Cells, {64, floorY, 597}},
+    {Item::Armour, {40, floorY, 590}},
+    {Item::Shells, {88, floorY, 590}},
+    {Item::Nails, {60, floorY, 604}},
+    {Item::Health, {50, floorY, 618}},
+    {Item::Health, {78, floorY, 618}},
+    {Item::Cells, {50, floorY, 632}},
+    {Item::Rockets, {78, floorY, 632}},
+    {Item::Shells, {64, floorY, 611}},
+    // ---- The inferno ----
+    {Item::Shells, {60, floorY, 672}},
+    {Item::Health, {68, floorY, 672}},
+    {Item::Nails, {74.4f, floorY, 683}},
+    {Item::Rockets, {60, floorY, 688}},
+    {Item::Health, {38, floorY, 696}},
+    {Item::Shells, {90, floorY, 696}},
+    {Item::Nails, {46, floorY, 704}},
+    {Item::Cells, {64, floorY, 704}},
+    {Item::Health, {38, floorY, 720}},
+    {Item::Rockets, {84, floorY, 719}},
+    {Item::Shells, {64, floorY, 720}},
+    {Item::Armour, {48, floorY, 711.5f}},
+    {Item::Nails, {80, floorY, 711.5f}},
+    {Item::Health, {6, floorY, 699}},
+    {Item::Shells, {34, floorY, 722}},
+    {Item::Nails, {20, floorY, 704}},
+    {Item::Rockets, {6, floorY, 708}},
+    {Item::Cells, {32, floorY, 712}},
+    {Item::Armour, {15, floorY, 718}},
+    {Item::Keycard, {20, floorY, 756}},
+    {Item::Health, {6, floorY, 740}},
+    {Item::Shells, {34, floorY, 740}},
+    {Item::Nails, {14.5f, floorY, 757}},
+    {Item::Rockets, {25.5f, floorY, 757}},
+    {Item::Cells, {34, floorY, 750}},
+    {Item::Health, {20, floorY, 731}},
+    {Item::Health, {38, floorY, 740}},
+    {Item::Health, {90, floorY, 740}},
+    {Item::Shells, {38, floorY, 760}},
+    {Item::Nails, {90, floorY, 760}},
+    {Item::Rockets, {64, floorY, 746}},
+    {Item::Cells, {64, floorY, 766}},
+    {Item::Armour, {44, floorY, 750}},
+    {Item::Shells, {84, floorY, 750}},
+    {Item::Nails, {64, floorY, 733}},
+    {Item::Rockets, {56, floorY, 754}},
+    {Item::Armour, {121, floorY, 750}},
+    {Item::Rockets, {104, floorY, 746}},
+    {Item::Rockets, {104, floorY, 754}},
+    {Item::Cells, {110, floorY, 744}},
+    {Item::Cells, {110, floorY, 756}},
+    {Item::Health, {96, floorY, 750}},
+    {Item::Shells, {98, floorY, 762}},
+    {Item::Nails, {98, floorY, 738}},
+    {Item::Health, {50, floorY, 772}},
+    {Item::Health, {78, floorY, 772}},
+    {Item::Shells, {50, floorY, 784}},
+    {Item::Cells, {78, floorY, 790}},
+    {Item::Rockets, {64, floorY, 778}},
+    {Item::Nails, {78, floorY, 798}},
     {Item::Keycard, {27.15f, floorY + .4f, -33.4f}}, // on the dais of the command deck
 }};
 
@@ -255,28 +389,38 @@ inline constexpr float kGrenadeRadius = 3.f;
 
 // Every level has a key, and doors that stay locked until it is found.
 struct Lock {
-    unsigned doors;                  // one bit per door
+    std::uint64_t doors;             // one bit per door
     std::string_view found, missing; // what the player is told with the key, and at a locked door
 };
-inline constexpr std::array<Lock, 3> kLocks{{
+inline constexpr std::array<Lock, 6> kLocks{{
     // Both ways into the hangar, and the gateway.
     {1u << 5 | 1u << 8 | 1u << 12, "KEYCARD - THE HANGAR AND THE GATEWAY ARE UNLOCKED", "KEYCARD REQUIRED"},
     // The short cut from the mine to the boiler house, and the stables on the way to the crypt.
     {1u << 25 | 1u << 26, "SILVER KEY - THE STABLES ARE UNLOCKED", "SILVER KEY REQUIRED"},
     // The fire pit, through which the way round to the sanctum leads.
     {1u << 22, "GOLD KEY - THE FIRE PIT IS UNLOCKED", "GOLD KEY REQUIRED"},
+    // The drill hall, from the ice field and from the crevasse.
+    {1ull << 36 | 1ull << 37, "KEYCARD - THE DRILL HALL IS UNLOCKED", "KEYCARD REQUIRED"},
+    // The engine room, from the concourse and from the observatory.
+    {1ull << 43 | 1ull << 44, "KEYCARD - THE ENGINE ROOM IS UNLOCKED", "KEYCARD REQUIRED"},
+    // The cathedral, from the plain and from the forge.
+    {1ull << 49 | 1ull << 50, "GOLD KEY - THE CATHEDRAL IS UNLOCKED", "GOLD KEY REQUIRED"},
 }};
 // The level ends for whoever steps into the portal of the gateway.
 inline constexpr Vec3 kPortal{gpu::kPortalX, floorY + .5f, gpu::kPortalZ};
 inline constexpr float kPortalRadius = 2.f;
-// The game has three levels: the base, the foundry and the temple. Each ends in the middle of a portal,
-// which sets the player down where the next one begins; the last portal ends the game.
-inline constexpr int kLevels = 3;
+// The game has six levels: the base, the foundry, the temple, the glacier, the orbital station and the
+// inferno. Each ends in the middle of a portal, which sets the player down where the next one begins; the
+// last portal ends the game.
+inline constexpr int kLevels = 6;
 static_assert(kLocks.size() == kLevels);
 inline constexpr std::array<Vec3, kLevels> kGoals{{
     kPortal,
     {gpu::kExitX, floorY + .5f, gpu::kExitZ},
     {gpu::kFinalX, floorY + .5f, gpu::kFinalZ},
+    {gpu::kFinalX, floorY + .5f, gpu::kGlacierRiftZ},
+    {gpu::kFinalX, floorY + .5f, gpu::kOrbitalRiftZ},
+    {gpu::kFinalX, floorY + .5f, gpu::kInfernoRiftZ},
 }};
 struct Arrival {
     Vec3 feet;
@@ -287,6 +431,9 @@ inline constexpr std::array<Arrival, kLevels> kArrivals{{
     {{-4.9f, floorY, 13.18f}, .18f, "FIND THE KEYCARD AND REACH THE PORTAL"},
     {{30, floorY, 112}, 1.5708f, "THE FOUNDRY - FIND THE SILVER KEY"},
     {{64, floorY, 226}, 3.14159f, "THE TEMPLE - FIND THE GOLD KEY"},
+    {{64, floorY, 366}, 3.14159f, "THE GLACIER - FIND THE KEYCARD"},
+    {{64, floorY, 526}, 3.14159f, "THE ORBITAL - FIND THE KEYCARD"},
+    {{64, floorY, 676}, 3.14159f, "THE INFERNO - FIND THE GOLD KEY"},
 }};
 inline constexpr float kLavaBurn = 12, kLavaEvery = .3f; // health lost in lava, and how often, seconds
 

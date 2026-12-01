@@ -11,12 +11,6 @@ constexpr float F = floorY;
 constexpr float kRackInset = .275f + .42f; // from a wall plane to the middle of a rack against it
 constexpr Vec3 kCoolWhite{14, 17, 20}, kWarm{16, 6, 1.5f}, kTeal{1.5f, 9, 8};
 
-// An obstacle between two opposite corners, whichever way round they are given.
-void obstacle(Builder &b, Vec3 p, Vec3 q) {
-    b.block({std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
-            {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)});
-}
-
 // Two-tier bunk; its head stands against a wall and `foot` points into the room.
 void bunk(Builder &b, Vec3 head, Vec3 foot) {
     const Frame f = facing(head, foot);
@@ -30,7 +24,7 @@ void bunk(Builder &b, Vec3 head, Vec3 foot) {
         b.box(Olive, f.at(0, y + .1f, length * .5f + .1f), f.size(width - .1f, .12f, length - .3f));
         b.box(Pearl, f.at(0, y + .13f, .3f), f.size(width - .3f, .1f, .4f));
     }
-    obstacle(b, f.at(-width * .5f, 0, 0), f.at(width * .5f, 1.95f, length));
+    b.block(f.at(-width * .5f, 0, 0), f.at(width * .5f, 1.95f, length));
     crate(b, f.at(0, 0, length + .35f), f.size(.8f, .45f, .5f), Olive);
 }
 
@@ -109,7 +103,7 @@ void shelving(Builder &b, Vec3 base, Vec3 n, float length) {
                       (i + static_cast<int>(y)) % 2 ? Olive : Copper);
         }
     }
-    obstacle(b, f.at(-length * .5f, 0, -depth * .5f), f.at(length * .5f, height, depth * .5f));
+    b.block(f.at(-length * .5f, 0, -depth * .5f), f.at(length * .5f, height, depth * .5f));
 }
 
 } // namespace

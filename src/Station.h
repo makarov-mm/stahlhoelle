@@ -10,6 +10,7 @@
 #include "Props.h"
 
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,7 +36,7 @@ struct Loadout {
 class Station {
   public:
     std::array<float, doors.size()> lift{}; // how far each door has risen
-    unsigned visited = 1;                   // one bit per sector
+    std::uint64_t visited = 1;              // one bit per sector
     Loadout loadout;
     Combat combat;       // what has happened since the caller last cleared it
     unsigned pickedUp{}; // items taken since the caller last cleared it
@@ -47,10 +48,16 @@ class Station {
     float elapsed{};     // seconds of play
 
     // One bit per door that is not shut, and per door that is locked.
-    [[nodiscard]] unsigned openDoors() const;
-    [[nodiscard]] unsigned lockedDoors() const;
+    [[nodiscard]] std::uint64_t openDoors() const;
+    [[nodiscard]] std::uint64_t lockedDoors() const;
     [[nodiscard]] unsigned fallen() const { return garrison_.fallen(); }
-    // 0 while the player is in the base, 1 in the foundry, 2 in the temple.
+    // What the whole game has come to so far.
+    struct Score {
+        unsigned shots{}, items{};
+        float wounds{}; // health and armour lost
+    };
+    Score score;
+    // The level the player is in, counted from 0.
     [[nodiscard]] int level() const { return sectors[static_cast<std::size_t>(sectorAt(feet_))].level; }
     // After a portal that is not the last: play goes on in the next level, and the caller sets the player
     // down where it begins.

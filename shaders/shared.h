@@ -18,13 +18,18 @@ CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
               kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u, kFire=19u,
               kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
-              kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u;
+              kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
+              kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u;
 CONSTANT float kGlassIor=1.52f;
 // The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
 // south of kFoundryZ belongs to the second level.
 CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;
 // The third level, a temple, lies south of kTempleZ; its rift is the last.
 CONSTANT float kFinalX=64.f, kFinalZ=303.f, kTempleZ=205.f;
+// The later levels lie further south still, each with its rift at kFinalX: the glacier, the orbital
+// station and the inferno, whose rift ends the game.
+CONSTANT float kGlacierZ=345.f, kOrbitalZ=505.f, kInfernoZ=655.f;
+CONSTANT float kGlacierRiftZ=482.f, kOrbitalRiftZ=630.f, kInfernoRiftZ=794.f;
 CONSTANT uint kWaveX=144u, kWaveZ=416u;
 CONSTANT float kPoolHalfX=6.0f, kPoolHalfZ=17.333333f, kWaterY=0.26f;
 struct FrameConstants {
@@ -32,7 +37,7 @@ struct FrameConstants {
     vec4 effects;   // time, first visible lamp, current room, 1 right after the player was hit fading to 0
     vec4 splash;    // x, z and strength of a new ripple in the intake pool
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
-    uvec4 state;    // flags: PT / help / HUD off, doors in motion or open, doors locked (one bit each), unused
+    uvec4 state;    // flags: PT / help / HUD off; the rest is unused
 };
 CONSTANT uint kMapRooms=32u, kMapDoors=32u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
@@ -54,6 +59,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 screen;                // 0..1 how dark the picture has gone; 0 game / 1 menu / 2 about; chosen menu row;
                                 // rows of the menu
     uvec4 counts;               // rooms on the map, doors on the map, flashes, 1 if the player is dead
+    uvec4 doorBits;             // one bit per door, low and high half: in motion or open (x, y), locked (z, w)
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row

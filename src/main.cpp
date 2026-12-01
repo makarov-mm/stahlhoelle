@@ -151,7 +151,7 @@ void run(const Options &opt) {
         checkpoint.emplace(Checkpoint::user_directory());
 
     // ---- The menu: the game starts in it, and Esc comes back to it ----
-    enum class Mode { Menu, About, Playing };
+    enum class Mode { Menu, About, Playing, Ending };
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
@@ -273,6 +273,25 @@ void run(const Options &opt) {
                      "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept)
                 mode = Mode::Menu;
+        } else if (mode == Mode::Ending) {
+            // The game is over: what it came to, until Enter goes back to the menu.
+            const int seconds = static_cast<int>(station.elapsed);
+            const auto row = [](std::string_view what, const std::string &value) {
+                return std::format("{:<16}{:>12}", what, value);
+            };
+            lines = {"THE GAME IS COMPLETE",
+                     "",
+                     row("TIME", std::format("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)),
+                     row("ENEMIES KILLED", std::format("{} OF {}", station.fallen(), spawns.size())),
+                     row("ITEMS FOUND", std::format("{} OF {}", station.score.items, pickups.size())),
+                     row("SHOTS FIRED", std::format("{}", station.score.shots)),
+                     row("WOUNDS TAKEN", std::format("{}", static_cast<int>(station.score.wounds))),
+                     row("HEALTH LEFT", std::format("{}", static_cast<int>(std::ceil(station.loadout.health))))};
+            if (input.back || input.accept) {
+                restart();
+                begun = false;
+                mode = Mode::Menu;
+            }
         } else if (station.dead) {
             // The player has been killed: once the picture has gone dark, Enter goes back to the menu.
             if (station.fade >= 1 && (input.accept || input.back)) {
@@ -282,18 +301,15 @@ void run(const Options &opt) {
             }
         } else if (station.complete) {
             // A level is over. Once the picture has gone dark, Enter leads on to the next level, and from
-            // the last one back to the menu.
+            // the last one to the page that sums the game up.
             if (station.fade >= 1 && (input.accept || input.back)) {
                 if (station.level() + 1 < kLevels) {
                     const Arrival &next = kArrivals[static_cast<std::size_t>(station.level() + 1)];
                     station.advance();
                     player.arrive(next.feet, next.yaw);
                     saveGame();
-                } else {
-                    restart();
-                    begun = false;
-                    mode = Mode::Menu;
-                }
+                } else
+                    mode = Mode::Ending;
             }
         } else if (input.back && !capture)
             mode = Mode::Menu;
@@ -393,10 +409,13 @@ void run(const Options &opt) {
         state.fade = playing ? station.fade : 0;
         state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
-        state.screen = mode == Mode::Menu ? Screen::Menu : mode == Mode::About ? Screen::About : Screen::Game;
+        state.screen = mode == Mode::Menu     ? Screen::Menu
+                       : mode == Mode::About  ? Screen::About
+                       : mode == Mode::Ending ? Screen::Ending
+                                              : Screen::Game;
         state.lines = std::move(lines);
         state.chosen = chosen;
-        state.prompt = mode == Mode::About  ? "ENTER OR ESC - BACK"
+        state.prompt = mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
                        : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
                        : station.fade >= 1  ? "PRESS ENTER"
                                             : "";

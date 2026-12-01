@@ -886,7 +886,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
         .splash = state.splash,
         .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
                      lampOffsets_[static_cast<std::size_t>(state.room) + 1]},
-        .state = {state.flags, state.openDoors, state.lockedDoors, 0},
+        .state = {state.flags, 0, 0, 0},
     };
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;
     const auto push = [&] {

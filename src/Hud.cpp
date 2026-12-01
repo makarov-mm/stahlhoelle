@@ -12,13 +12,12 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
 
     // ---- Map: the shader draws the sectors of this level as blocks; it gets them in metres and the scale
     // that fits them ----
-    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
     const int level = sectors[static_cast<std::size_t>(state.room)].level;
     float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
     std::uint32_t rooms = 0, links = 0;
     for (std::size_t j = 0; j < sectors.size(); j++) {
         const Sector &s = sectors[j];
-        if (s.level != level)
+        if (s.level != level || rooms == gpu::kMapRooms)
             continue;
         x0 = std::min(x0, s.x0);
         x1 = std::max(x1, s.x1);
@@ -28,7 +27,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         packet.visits[rooms++] = {int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f, s.roof, 0, 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
-        if (sectors[static_cast<std::size_t>(doors[i].a)].level == level)
+        if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
             packet.links[links++] = {doors[i].x, doors[i].z,
                                      (state.lockedDoors >> i) & 1u ? 2.f : float((state.openDoors >> i) & 1u),
                                      float(doors[i].alongX)};
@@ -43,6 +42,9 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
+    const auto half = [](std::uint64_t bits, int which) { return static_cast<std::uint32_t>(bits >> (32 * which)); };
+    packet.doorBits = {half(state.openDoors, 0), half(state.openDoors, 1), half(state.lockedDoors, 0),
+                       half(state.lockedDoors, 1)};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -71,7 +73,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         line(gpu::kModeRow, (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT");
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
-        line(gpu::kSectorRow, "INTAKE 07");
+        line(gpu::kSectorRow, state.screen == Screen::Ending ? "THE END" : "INTAKE 07");
     line(gpu::kHealthRow, std::format("{}", state.health));
     line(gpu::kArmourRow, std::format("{}", state.armour));
     line(gpu::kAmmoRow, std::format("{}", state.ammunition));

@@ -11,7 +11,7 @@ struct Sector {
     std::string_view name;
     float x0, x1, z0, z1;
     float roof;  // underside of the ceiling
-    int level{}; // 0: the base, 1: the foundry, 2: the temple
+    int level{}; // 0: the base, 1: the foundry, 2: the temple, 3: the glacier, 4: the orbital, 5: the inferno
 
     [[nodiscard]] constexpr Vec3 centre() const { return {(x0 + x1) * .5f, 0, (z0 + z1) * .5f}; }
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
@@ -52,6 +52,27 @@ enum : int {
     tomb,
     catacombs,
     library,
+    landing,
+    icefield,
+    radio,
+    icecave,
+    crevasse,
+    drillhall,
+    icevault,
+    airlock,
+    concourse,
+    hydroponics,
+    cryobay,
+    observatory,
+    engine,
+    jumpgate,
+    threshold,
+    plain,
+    fleshpits,
+    soulforge,
+    cathedral,
+    ossuary,
+    throne,
     count
 };
 }
@@ -90,6 +111,30 @@ inline constexpr std::array<Sector, sector::count> sectors{{
     {"TOMB OF KINGS", 116.f, 148.f, 272.f, 300.f, 8.f, 2},
     {"CATACOMBS", 8.f, 48.f, 276.f, 304.f, 6.f, 2},
     {"LIBRARY", 8.f, 48.f, 304.f, 332.f, 9.f, 2},
+    // The fourth level: an outpost on a glacier, under the polar night.
+    {"LANDING", 52.f, 76.f, 360.f, 384.f, 7.f, 3},
+    {"ICE FIELD", 36.f, 92.f, 384.f, 424.f, 15.f, 3},
+    {"RADIO HUT", 92.f, 120.f, 388.f, 416.f, 6.6f, 3},
+    {"ICE CAVE", 4.f, 36.f, 388.f, 420.f, 8.f, 3},
+    {"CREVASSE", 4.f, 36.f, 420.f, 456.f, 12.f, 3},
+    {"DRILL HALL", 36.f, 92.f, 424.f, 460.f, 13.f, 3},
+    {"ICE VAULT", 48.f, 80.f, 460.f, 494.f, 11.f, 3},
+    // The fifth: a station in orbit.
+    {"AIRLOCK", 52.f, 76.f, 520.f, 540.f, 6.4f, 4},
+    {"CONCOURSE", 36.f, 92.f, 540.f, 572.f, 9.f, 4},
+    {"HYDROPONICS", 92.f, 124.f, 540.f, 572.f, 8.f, 4},
+    {"CRYO BAY", 4.f, 36.f, 540.f, 572.f, 7.f, 4},
+    {"OBSERVATORY", 92.f, 124.f, 572.f, 604.f, 12.f, 4},
+    {"ENGINE ROOM", 36.f, 92.f, 572.f, 608.f, 12.f, 4},
+    {"JUMP GATE", 48.f, 80.f, 608.f, 642.f, 11.f, 4},
+    // The sixth and last: the inferno.
+    {"THRESHOLD", 52.f, 76.f, 670.f, 690.f, 8.f, 5},
+    {"BURNING PLAIN", 36.f, 92.f, 690.f, 730.f, 16.f, 5},
+    {"FLESH PITS", 4.f, 36.f, 694.f, 726.f, 9.f, 5},
+    {"FORGE OF SOULS", 4.f, 36.f, 726.f, 762.f, 11.f, 5},
+    {"CATHEDRAL", 36.f, 92.f, 730.f, 770.f, 16.f, 5},
+    {"OSSUARY", 92.f, 124.f, 734.f, 766.f, 9.f, 5},
+    {"THRONE", 48.f, 80.f, 770.f, 806.f, 13.f, 5},
 }};
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
@@ -102,7 +147,7 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::array<Door, 32> doors{{
+inline constexpr std::array<Door, 53> doors{{
     {sector::intake, sector::loadingBay, 11.15f, -7.f, false},
     {sector::loadingBay, sector::reactor, 43.15f, -6.f, false},
     {sector::loadingBay, sector::command, 27.15f, -23.f, true},
@@ -135,7 +180,31 @@ inline constexpr std::array<Door, 32> doors{{
     {sector::firepit, sector::catacombs, 24.f, 276.f, true},
     {sector::catacombs, sector::library, 20.f, 304.f, true},
     {sector::library, sector::sanctum, 48.f, 308.f, false},
+    {sector::landing, sector::icefield, 64.f, 384.f, true},
+    {sector::icefield, sector::radio, 92.f, 402.f, false},
+    {sector::icefield, sector::icecave, 36.f, 404.f, false},
+    {sector::icecave, sector::crevasse, 20.f, 420.f, true},
+    {sector::crevasse, sector::drillhall, 36.f, 440.f, false},
+    {sector::icefield, sector::drillhall, 64.f, 424.f, true},
+    {sector::drillhall, sector::icevault, 64.f, 460.f, true},
+    {sector::airlock, sector::concourse, 64.f, 540.f, true},
+    {sector::concourse, sector::hydroponics, 92.f, 556.f, false},
+    {sector::concourse, sector::cryobay, 36.f, 556.f, false},
+    {sector::hydroponics, sector::observatory, 108.f, 572.f, true},
+    {sector::observatory, sector::engine, 92.f, 590.f, false},
+    {sector::concourse, sector::engine, 64.f, 572.f, true},
+    {sector::engine, sector::jumpgate, 64.f, 608.f, true},
+    {sector::threshold, sector::plain, 64.f, 690.f, true},
+    {sector::plain, sector::fleshpits, 36.f, 700.f, false},
+    {sector::fleshpits, sector::soulforge, 20.f, 726.f, true},
+    {sector::soulforge, sector::cathedral, 36.f, 746.f, false},
+    {sector::plain, sector::cathedral, 64.f, 730.f, true},
+    {sector::cathedral, sector::ossuary, 92.f, 750.f, false},
+    {sector::cathedral, sector::throne, 64.f, 770.f, true},
 }};
+
+// The game keeps one bit per sector and per door.
+static_assert(sector::count <= 64 && doors.size() <= 64);
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector
 inline constexpr float doorHeight = 3.5f, doorHalfWidth = 1.9f, doorTravel = 3.82f; // metres

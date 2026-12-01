@@ -11,12 +11,6 @@ namespace {
 constexpr float F = floorY;
 constexpr Vec3 kLantern{15, 8.5f, 3.2f}, kFire{26, 8, 1.5f}, kDusk{34, 38, 52};
 
-// An obstacle between two opposite corners, whichever way round they are given.
-void obstacle(Builder &b, Vec3 p, Vec3 q) {
-    b.block({std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
-            {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)});
-}
-
 // A storm lantern: on a bracket if `bracket` points away from a wall, otherwise hung from above.
 void lantern(Builder &b, Vec3 p, Vec3 bracket = {}) {
     b.box(Iron, p + Vec3{0, .2f, 0}, {.2f, .04f, .2f});
@@ -61,8 +55,8 @@ void cask(Builder &b, Vec3 base, Vec3 axis, float r, float length) {
     for (const float t : {-.3f, .3f})
         b.box(Timber, base + axis * (length * t) + Vec3{0, .14f, 0},
               {.2f + std::abs(across.x) * (r * 1.7f), .28f, .2f + std::abs(across.z) * (r * 1.7f)});
-    obstacle(b, base - axis * (length * .5f) - across * r,
-             base + axis * (length * .5f) + across * r + Vec3{0, 2 * r + .25f, 0});
+    b.block(base - axis * (length * .5f) - across * r,
+            base + axis * (length * .5f) + across * r + Vec3{0, 2 * r + .25f, 0});
 }
 
 // A stack of wooden crates, each nailed together with battens.
@@ -90,7 +84,7 @@ void bench(Builder &b, Vec3 base, Vec3 n, float length) {
     b.box(Timber, f.at(0, .3f, 0), f.size(length - .3f, .06f, .7f));
     b.box(Rust, f.at(length * .28f, 1.12f, 0), f.size(.5f, .3f, .3f)); // a vice
     b.box(Iron, f.at(-length * .2f, 1.f, .1f), f.size(.6f, .06f, .1f));
-    obstacle(b, f.at(-length * .5f, 0, -.43f), f.at(length * .5f, .97f, .43f));
+    b.block(f.at(-length * .5f, 0, -.43f), f.at(length * .5f, .97f, .43f));
 }
 
 // A furnace of sooty brick with a glowing mouth towards `n`, and its flue up to `roof`.

@@ -117,6 +117,9 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
     <ClCompile Include="src\Sound.cpp" />
     <ClCompile Include="src\Station.cpp" />
     <ClCompile Include="src\Temple.cpp" />
+    <ClCompile Include="src\Glacier.cpp" />
+    <ClCompile Include="src\Orbital.cpp" />
+    <ClCompile Include="src\Inferno.cpp" />
     <ClCompile Include="src\Swapchain.cpp" />
     <ClCompile Include="src\Vulkan.cpp" />
     <ClCompile Include="src\VulkanContext.cpp" />

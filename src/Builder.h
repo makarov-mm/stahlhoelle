@@ -3,6 +3,7 @@
 
 #include "Scene.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <numbers>
@@ -62,6 +63,10 @@ enum Finish {
     Mossy,
     Gold,
     Lava,
+    Snow,
+    Ice,
+    Basalt,
+    Flesh,
     Count
 };
 
@@ -80,8 +85,11 @@ class Builder {
     void quad(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 d);
     // Axis-aligned box; `solid` also makes it an obstacle.
     void box(Finish f, Vec3 center, Vec3 size, bool solid = false);
-    // An obstacle without geometry of its own.
-    void block(Vec3 lo, Vec3 hi) { scene.collision.push_back({lo, hi}); }
+    // An obstacle without geometry of its own, between two opposite corners whichever way round they are given.
+    void block(Vec3 p, Vec3 q) {
+        scene.collision.push_back({{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
+                                   {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}});
+    }
     // Closed cylinder between two end points; also used for truss members.
     void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 12);
     // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
@@ -201,5 +209,8 @@ void buildPumps(Builder &);
 void buildGateway(Builder &);
 void buildFoundry(Builder &); // the ten sectors of the second level
 void buildTemple(Builder &);  // the nine sectors of the third level
+void buildGlacier(Builder &); // the fourth level, a polar outpost
+void buildOrbital(Builder &); // the fifth, a station in orbit
+void buildInferno(Builder &); // and the sixth, where the game ends
 // The ring of iron blocks around a rift whose middle is `hub`; it stands across Z.
 void riftGate(Builder &, Vec3 hub);
