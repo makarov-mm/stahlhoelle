@@ -300,7 +300,9 @@ void main() {
     vec2 jitter=pt?vec2(rnd(rng),rnd(rng)):vec2(.5);
     vec2 ndc=(vec2(pixel)+jitter)/vec2(gl_LaunchSizeEXT.xy)*2.-1.;
     vec3 o=frame.eye.xyz, d=normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
-    HitPayload first=traceSurface(o,d,15u);
+    // The eye sees the weapon in the player's hands (bit 16) but not his body (bit 8), which it sits inside;
+    // every later ray, off a mirror or a polished floor, sees the body and not the weapon.
+    HitPayload first=traceSurface(o,d,23u);
     vec4 geometry=vec4(0.);
     if(first.t>0.) geometry=vec4(first.normal,(first.material==kWater && !pt)?-first.t:first.t);
     imageStore(guide,pixel,geometry);

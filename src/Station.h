@@ -99,6 +99,7 @@ class Station {
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
     unsigned marks_{}, shots_{}, flashHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians
+    float speed_{};                                 // of the player over the ground, m/s
     float scald_{};                                 // seconds until lava burns again
     bool briefed_{}, placed_{};
 };

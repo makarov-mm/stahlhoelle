@@ -149,7 +149,10 @@ void buildBarracks(Builder &b) {
         }
         b.block({s.x0 + .275f, F, first - .475f}, {s.x0 + .875f, F + 2.1f, first + 5.225f});
     }
-    b.box(Jade, {s.x0 + .3f, F + 2.6f, -36}, {.05f, .5f, 3.4f});
+    b.box(Jade, {s.x0 + .3f, F + 2.75f, -36}, {.05f, .3f, 3.4f});
+    // A mirror between the lockers.
+    b.box(Gunmetal, {s.x0 + .3f, F + 1.45f, -36}, {.06f, 2.3f, 3.5f});
+    b.box(Silver, {s.x0 + .34f, F + 1.45f, -36}, {.04f, 2.1f, 3.3f});
     b.light({s.x0 + 1.f, F + 2.6f, -36}, kTeal, .3f);
 
     // ---- Guard room by the door: the duty desk on one side, stores on the other ----

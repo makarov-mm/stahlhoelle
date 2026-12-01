@@ -75,13 +75,14 @@ class Cast {
         return loaded;
     }
     // One instance per picture; placement `slot` shows the one numbered `first` + its index.
-    void show(const Loaded &model, unsigned slot, unsigned first = 0) {
+    // `mask` says which rays meet it: 1 all of them, 8 all but those from the eye, 16 only those from the eye.
+    void show(const Loaded &model, unsigned slot, unsigned first = 0, std::uint32_t mask = 1) {
         for (unsigned picture = 0; picture < model.pictures; ++picture)
             scene_.instances.push_back({.mesh = model.firstMesh + picture,
                                         .albedo = {kSkinGain, kSkinGain, kSkinGain},
                                         .reflectivity = .04f,
                                         .material = gpu::kPaint,
-                                        .mask = 1,
+                                        .mask = mask,
                                         .motion = Motion::Placed,
                                         .firstRoom = 0,
                                         .lastRoom = 0,
@@ -237,8 +238,12 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
         progress(loaded++ / animated);
         const Clip shot{0, guns[i].frames};
         cast.show(cast.load(guns[i].model, Stance::Held, {&shot, 1}, 1), scene.slots.weapon,
-                  static_cast<unsigned>(i) * kGunPictures);
+                  static_cast<unsigned>(i) * kGunPictures, 16);
     }
+
+    // ---- The player himself, for mirrors ----
+    scene.slots.body = cast.slot();
+    cast.show(cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size()), scene.slots.body, 0, 8);
 
     // ---- Enemy fire: picture 0 is a glowing bolt along +X, picture 1 a grenade ----
     const Cast::Parts rod = cast.make([](Builder &b) { b.tube(Amber, {-.35f, 0, 0}, {.35f, 0, 0}, .035f, 8); });

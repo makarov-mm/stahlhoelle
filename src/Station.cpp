@@ -9,18 +9,19 @@
 
 namespace {
 
-constexpr float kOpenWithin = 3.4f, kStayOpenWithin = 4.6f; // metres; the gap between them prevents chatter
-constexpr float kOpenRate = 1.36f, kCloseRate = 1.04f;      // of the full travel per second
-constexpr float kStorey = 3.f;                              // a door ignores somebody on a deck above it
-constexpr float kGrab = .9f;                                // metres at which an item is picked up
-constexpr float kReach = 120.f;                             // of a shot, metres
-constexpr float kMessageLife = 3.5f, kFlashLife = .07f;     // seconds
-constexpr float kGunRight = .29f, kGunDrop = .03f;          // metres from the eye to the origin of the weapon
-constexpr float kSpread = .035f;                            // between the barrels of the super shotgun, radians
-constexpr float kRocketLife = 6, kBlastLife = .45f;         // seconds
-constexpr float kOwnShare = .5f;                            // of his own rocket that the player suffers
-constexpr float kFadeTime = 1.8f;                           // seconds for the picture to go dark in the portal
-constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f; // of the body that pushes props aside
+constexpr float kOpenWithin = 3.4f, kStayOpenWithin = 4.6f;         // metres; the gap between them prevents chatter
+constexpr float kOpenRate = 1.36f, kCloseRate = 1.04f;              // of the full travel per second
+constexpr float kStorey = 3.f;                                      // a door ignores somebody on a deck above it
+constexpr float kGrab = .9f;                                        // metres at which an item is picked up
+constexpr float kReach = 120.f;                                     // of a shot, metres
+constexpr float kMessageLife = 3.5f, kFlashLife = .07f;             // seconds
+constexpr float kGunRight = .37f, kGunLift = .04f, kGunAhead = .2f; // metres from the eye to the origin of the weapon
+constexpr float kGunYaw = .21f, kGunPitch = .07f;                   // radians it is turned to the right and upwards
+constexpr float kSpread = .035f;                                    // between the barrels of the super shotgun, radians
+constexpr float kRocketLife = 6, kBlastLife = .45f;                 // seconds
+constexpr float kOwnShare = .5f;                                    // of his own rocket that the player suffers
+constexpr float kFadeTime = 1.8f;                                   // seconds for the picture to go dark in the portal
+constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f;         // of the body that pushes props aside
 constexpr float kGrenadeBounce = .45f, kGravity = 9.8f;
 constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{110, 52, 14}, kExhaust{7, 3, .8f},
     kArcFlash{6, 12, 26};
@@ -198,6 +199,7 @@ void Station::fly(Scene &scene, float dt) {
 
 void Station::tick(Scene &scene, Vec3 feet, float dt) {
     const Vec3 walked = placed_ ? (feet - feet_) * (1 / dt) : Vec3{};
+    speed_ = std::hypot(walked.x, walked.z);
     placed_ = true;
     feet_ = feet;
     visited |= 1u << sectorAt(feet);
@@ -407,6 +409,17 @@ bool Station::fire(Scene &scene, const CameraView &view) {
 }
 
 void Station::hold(Scene &scene, const CameraView &view) {
+    // The player's body stands under the eye and turns with it. The eye does not see it; mirrors do.
+    {
+        const std::size_t clip = speed_ > 1 ? 1 : 0;
+        const unsigned count = kBodyClips[clip].count * kSubFrames;
+        const auto step = static_cast<unsigned>(elapsed * (clip ? 1.4f : .6f) * kFramesPerSecond * kSubFrames);
+        Placement body{.shown = !dead,
+                       .frame = (clip ? kBodyClips[0].count * kSubFrames : 0) + step % count,
+                       .room = sectorAt(feet_)};
+        body.stand(feet_, std::atan2(view.forward.z, view.forward.x));
+        scene.place(scene.slots.body, body);
+    }
     const Gun &gun = gunOf(loadout.weapon);
     // Picture 0 is the weapon at rest. A shot plays the clip from its second key frame once; an automatic
     // weapon moves on by one key frame with every round.
@@ -420,10 +433,16 @@ void Station::hold(Scene &scene, const CameraView &view) {
     } else if (const auto at = kSubFrames + static_cast<unsigned>(sinceShot_ * kFramesPerSecond * kSubFrames);
                at < gun.frames * kSubFrames)
         picture = at;
-    const Vec3 forward = normalize(view.forward), up = normalize(view.up), right = normalize(view.right);
+    // The weapon is carried to the right of the status bar. Moving it sideways alone hardly shifts its far
+    // end on the screen, so it is also turned about the eye: to the right, and a little upwards.
+    const Vec3 ahead = normalize(view.forward), above = normalize(view.up), side = normalize(view.right);
+    const Vec3 turned = ahead * std::cos(kGunYaw) + side * std::sin(kGunYaw);
+    const Vec3 right = side * std::cos(kGunYaw) - ahead * std::sin(kGunYaw);
+    const Vec3 forward = turned * std::cos(kGunPitch) + above * std::sin(kGunPitch);
+    const Vec3 up = above * std::cos(kGunPitch) - turned * std::sin(kGunPitch);
     scene.place(scene.slots.weapon, {.shown = !complete && !dead,
                                      .frame = static_cast<unsigned>(loadout.weapon) * kGunPictures + picture,
-                                     .origin = view.eye + right * kGunRight - up * kGunDrop,
+                                     .origin = view.eye + side * kGunRight + above * kGunLift + ahead * kGunAhead,
                                      .x = forward,
                                      .y = up,
                                      .z = right});

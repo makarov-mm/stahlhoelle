@@ -82,6 +82,10 @@ void buildAntechamber(Builder &b) {
     urn(b, {53.2f, F, 226.6f});
     urn(b, {74.8f, F, 226.2f}, Mossy);
     plaque(b, "ENTER AND BE JUDGED", wallFrame(id, Side::zHi), 0, 5.6f, .11f);
+    // A mirror of polished silver in a frame of gold: whoever arrives turns round and sees himself.
+    const Frame back = wallFrame(id, Side::zLo);
+    b.box(Gold, back.at(0, F + 2.f, .03f), back.size(4.6f, 3.2f, .06f));
+    b.box(Silver, back.at(0, F + 2.f, .07f), back.size(4.2f, 2.8f, .04f));
 }
 
 void buildPillars(Builder &b) {

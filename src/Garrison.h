@@ -56,6 +56,8 @@ struct Breed {
 };
 
 inline constexpr unsigned kNever = 99;
+// The player's own body, which only mirrors show: standing, and running. Both clips repeat.
+inline constexpr std::array<Clip, 2> kBodyClips{{{12, 5}, {6, 6}}};
 // A guard's burst replays part of the attack clip and releases two bolts.
 inline constexpr std::array<unsigned, 14> kBurst{0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 9};
 
