@@ -39,6 +39,9 @@ void localMap(inout vec3 c,vec2 p,vec2 res){
     if(length(q-m)<2.2||segDist(q,m,m+h*6.)<1.)c=vec3(1.);
 }
 vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
+    // A hit reddens the edges of the picture.
+    vec2 centred=pixel/size-.5;
+    c=mix(c,vec3(.75,.03,.02),frame.effects.w*min(1.,2.6*dot(centred,centred)+.12));
     if((frame.state.x&4u)!=0u)return c;
     float scale=max(1.,floor(size.y/650.));
     vec2 p=pixel/scale,res=size/scale;
@@ -48,6 +51,11 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     text(c,p,vec2(22,40),1,1.,aqua);        // sector
     text(c,p,vec2(res.x-83.,22),2,1.,aqua); // renderer
     text(c,p,res-vec2(91,22),3,1.,paper);   // hint
+    text(c,p,vec2(floor(res.x*.5)-204.,res.y-34.),int(kStatusRow),2.,paper);
+    // The notice and the banner are centred on their length.
+    float notice=float(hud.counts.w&255u),banner=float((hud.counts.w>>8)&255u);
+    text(c,p,vec2(floor(res.x*.5-notice*3.),64),int(kMessageRow),1.,vec3(1.,.82,.45));
+    text(c,p,vec2(floor(res.x*.5-banner*9.),floor(res.y*.36)),int(kBannerRow),3.,paper);
     if((frame.state.x&2u)!=0u) {
         vec2 o=vec2(22,75);
         if(rect(p,o-vec2(8,8),vec2(244,149)))c=mix(c,vec3(.04,.065,.065),.93);

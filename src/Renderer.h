@@ -11,6 +11,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 class VulkanContext;
@@ -24,9 +25,15 @@ struct FrameState {
     float rotorAngle{}; // turbine
     int room{};         // sector of the camera
     std::array<float, doors.size()> lift{};
-    unsigned openDoors{}; // Station::openDoors
-    unsigned visited{};   // Station::visited
-    gpu::vec4 splash{};   // x, z and strength of a new ripple in the intake channel
+    unsigned openDoors{};   // Station::openDoors
+    unsigned visited{};     // Station::visited
+    unsigned revision{};    // Scene::revision
+    unsigned lockedDoors{}; // Station::lockedDoors
+    float hurt{};           // 1 right after a hit, fading to 0
+    std::string status;     // health, armour and ammunition
+    std::string message;    // a notice below the top of the picture
+    std::string banner;     // large, across the middle
+    gpu::vec4 splash{};     // x, z and strength of a new ripple in the intake channel
     std::uint32_t flags{};
     std::uint32_t waveSteps{}; // water simulation steps to run before this frame
 };
@@ -78,7 +85,7 @@ class Renderer {
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
-    Buffer vertices_;
+    Buffer vertices_, skins_; // skins_: the texels of all models
     Buffer indices_;
     Buffer instances_;
     std::vector<Buffer> blasStorage_;

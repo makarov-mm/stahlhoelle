@@ -129,7 +129,10 @@ vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(fram
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;
-    if(m==kInterlock)return ((frame.state.y>>uint(h.albedo.x+.5))&1u)!=0u?vec3(.08,3.8,.62):vec3(3.4,1.5,.12);
+    if(m==kInterlock){
+        uint door=uint(h.albedo.x+.5); // red: locked, green: open, amber: shut
+        return ((frame.state.z>>door)&1u)!=0u?vec3(4.2,.12,.05):((frame.state.y>>door)&1u)!=0u?vec3(.08,3.8,.62):vec3(3.4,1.5,.12);
+    }
     if(m==kPlanet)return planetView(paneView(p,d,h.normal,h.albedo,2.4));
     if(m==kDawn)return dawnView(paneView(p,d,h.normal,h.albedo,1.25)*.128);
     if(m==kStarfield)return starfield(paneView(p,d,h.normal,h.albedo,77.)*.013);

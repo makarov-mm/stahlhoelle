@@ -16,7 +16,8 @@
 // One-shot actions and relative mouse motion since the previous frame.
 struct Input {
     float dx{}, dy{};
-    bool audio{}, jump{}, path{}, help{}, hud{}, reset{}, ripple{};
+    bool audio{}, jump{}, path{}, help{}, hud{}, reset{}, fire{};
+    int weapon{}; // 1 to 4 if that key was pressed
 };
 
 class Window {
@@ -37,6 +38,8 @@ class Window {
     [[nodiscard]] HWND handle() const { return hwnd_; }
     [[nodiscard]] HINSTANCE instance() const { return instance_; }
     // Client area in pixels; zero while minimised.
+    // True while the window holds the mouse.
+    [[nodiscard]] bool captured() const { return grabbed_; }
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
     bool confirmRestart();

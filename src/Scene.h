@@ -7,10 +7,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
 #include <vector>
+
+class Navigation;
 
 struct Vertex {
     Vec3 position, normal;
+    float u{}, v{}; // position on the skin of a model, 0..1
 };
 static_assert(sizeof(Vertex) == gpu::kVertexStride * sizeof(float));
 
@@ -19,12 +24,18 @@ struct Mesh {
     std::vector<std::uint32_t> indices;
 };
 
+// The picture stretched over a model: `width` x `height` texels starting at Scene::texels[first].
+struct Skin {
+    std::uint32_t first{}, width{}, height{};
+};
+
 // How the renderer places an instance every frame.
 enum class Motion {
     Fixed,
     Rotor, // the intake turbine
     Fan,   // spins about the Z axis through Instance::pivot
-    Door   // rises by the lift of door Instance::motionIndex
+    Door,  // rises by the lift of door Instance::motionIndex
+    Placed // follows Scene::placements[Instance::motionIndex] and shows only while that shows Instance::frame
 };
 
 struct Instance {
@@ -35,28 +46,80 @@ struct Instance {
     std::uint32_t mask;     // ray visibility mask
     Motion motion;
     int firstRoom, lastRoom; // drawn while the player is in or next to one of these sectors
-    unsigned motionIndex{};  // door number
+    unsigned motionIndex{};  // door or placement number
     Vec3 pivot{};            // fan hub, or the centre of a window onto the sky
+    unsigned frame{};        // key frame of a placed model
+    Skin skin{};             // none for procedural geometry
+};
+
+// Where the game has put something that moves: an enemy, an item, the weapon, a bolt, a scorch mark.
+struct Placement {
+    bool shown{};
+    unsigned frame{}; // key frame on show
+    int room = -1;    // drawn from this sector and its neighbours; negative: from everywhere
+    Vec3 origin{}, x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1}; // where the local axes point
+
+    // Upright, with local +X turned by `yaw` about Y: X goes to (cos yaw, 0, sin yaw).
+    void stand(Vec3 at, float yaw);
+    // With local +X along `direction` and the other two axes anywhere across it.
+    void aim(Vec3 at, Vec3 direction);
+    friend bool operator==(const Placement &, const Placement &) = default;
 };
 
 // Axis-aligned collision box.
 struct Box {
     Vec3 lo, hi;
+
+    // Distance at which the ray enters the box, or `limit` if it does not before that.
+    [[nodiscard]] float enteredBy(Vec3 origin, Vec3 direction, float limit) const;
 };
 
-// A decorative water surface that answers to clicks and footsteps.
+// A barrel of fuel: it stands on `base` and stops whoever walks into Scene::collision[box], which has
+// the extent of `shape`, until it blows up.
+struct Barrel {
+    Vec3 base;
+    std::size_t box;
+    Box shape;
+};
+
+// A decorative water surface that answers to shots and footsteps.
 struct PoolSurface {
     int room;
     Vec3 center; // on the surface
     float w, d;  // half extents along X and Z
 };
 
+// Groups of Scene::placements; each number is the first placement of its group.
+struct Slots {
+    unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, barrels{}, rockets{}, blasts{};
+};
+inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 4, kBlasts = 6;
+
 struct Scene {
+    // ---- Things that move: written by the game every tick ----
+    std::vector<Placement> placements;
+    Slots slots;
+    unsigned revision{};            // counts the changes to `placements`
+    std::vector<gpu::Lamp> flashes; // short-lived lights: muzzle flashes, bolts, impacts
+
+    // Changes placement `slot` and counts the change.
+    void place(unsigned slot, const Placement &placement);
+
+    struct Hit {
+        float distance;
+        Vec3 normal;     // of the surface that was hit
+        std::size_t box; // index in `collision`; meaningless if nothing was hit
+    };
+    // Distance along the ray to the nearest static obstacle, or `limit` if there is none before it.
+    [[nodiscard]] float castRay(Vec3 origin, Vec3 direction, float limit) const;
+    // The same with the surface normal; the normal is zero if nothing was hit.
+    [[nodiscard]] Hit strike(Vec3 origin, Vec3 direction, float limit) const;
+
     // ---- Effects ----
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
     float rippleClock{}; // stands still while a path-traced image converges
-    bool freezeFx{};     // path tracing: hold the ripples still
+    bool freezeFx{};     // path tracing: hold ripples and enemies still
 
     // Starts a ripple on a decorative pool.
     void disturb(Vec3 point, float strength);
@@ -65,9 +128,13 @@ struct Scene {
     std::vector<PoolSurface> pools;
     std::array<std::vector<std::size_t>, sector::count> solids; // boxes that can be touched from each sector
     std::vector<Vec3> ladders;                                  // foot of each ladder
+    std::vector<Barrel> barrels;
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
+    std::vector<std::uint32_t> texels; // the skins of all models, 0xAABBGGRR in sRGB
     std::vector<Box> collision;
+    std::size_t firstMovingBox{};                 // the static boxes are followed by one box per enemy
+    std::shared_ptr<const Navigation> navigation; // where the enemies can walk
     // Lamps are sorted by sector; lightCounts[r] of them belong to sector r.
     std::vector<gpu::Lamp> lamps;
     std::array<unsigned, sector::count> lightCounts{};
@@ -76,4 +143,5 @@ struct Scene {
 
 inline constexpr Vec3 kTurbineHub{0, 4.95f, -16.95f};
 
-[[nodiscard]] Scene buildBase();
+// Builds the level; the models of its garrison are read from `assets`.
+[[nodiscard]] Scene buildBase(const std::filesystem::path &assets);

@@ -9,22 +9,6 @@ constexpr float F = floorY;
 constexpr float kRackInset = .275f + .42f; // from a wall plane to the middle of a rack against it
 constexpr Vec3 kCoolWhite{14, 17, 20}, kWarm{16, 6, 1.5f}, kTeal{1.5f, 9, 8};
 
-void sphere(Builder &b, Finish f, Vec3 centre, float r) {
-    constexpr int rings = 12, sides = 20;
-    const auto at = [&](int j, int k) {
-        const float p = std::numbers::pi_v<float> * (float(j) / rings - .5f), a = tau * float(k % sides) / sides;
-        return centre + Vec3{r * std::cos(p) * std::cos(a), r * std::sin(p), r * std::cos(p) * std::sin(a)};
-    };
-    for (int j = 0; j < rings; ++j)
-        for (int k = 0; k < sides; ++k) {
-            const Vec3 a = at(j, k), c = at(j + 1, k + 1);
-            if (j > 0)
-                b.triangle(f, a, c, at(j, k + 1));
-            if (j + 1 < rings)
-                b.triangle(f, a, at(j + 1, k), c);
-        }
-}
-
 // Flat ring in a wall of constant Z.
 void ring(Builder &b, Finish f, Vec3 centre, float r, float width) {
     constexpr int n = 28;
@@ -298,7 +282,7 @@ void buildCommandDeck(Builder &b) {
     b.tube(Black, top, top + Vec3{0, .9f, 0}, 1.5f, 8);
     b.tube(Jade, top + Vec3{0, .9f, 0}, top + Vec3{0, .93f, 0}, 1.32f, 8);
     b.block(top - Vec3{1.35f, 0, 1.35f}, top + Vec3{1.35f, .93f, 1.35f});
-    sphere(b, Glass, top + Vec3{0, 1.95f, 0}, .62f);
+    ball(b, Glass, top + Vec3{0, 1.95f, 0}, .62f);
     b.tube(Iron, top + Vec3{0, 2.57f, 0}, {c.x, s.roof, c.z}, .04f, 6);
     b.light(top + Vec3{0, 1.13f, 0}, {1, 7, 6}, .15f);
     for (const float sx : {-4.6f, 4.6f})
@@ -320,8 +304,8 @@ void buildCommandDeck(Builder &b) {
 
     // ---- Equipment racks and the situation board ----
     for (int k = 0; k < 18; ++k)
-        if (k % 6 != 5)
-            rack(b, facing({s.x0 + kRackInset, F, -47.4f + float(k) * 1.15f}, {1, 0, 0}));
+        if (const float z = -47.4f + float(k) * 1.15f; std::abs(z + 36) > 3.f) // the door to the barracks
+            rack(b, facing({s.x0 + kRackInset, F, z}, {1, 0, 0}));
     for (int k = 0; k < 6; ++k)
         rack(b, facing({s.x1 - kRackInset, F, -47.6f + float(k) * 1.15f}, {-1, 0, 0}));
     constexpr float board = 6.5f, scale = .034f; // metres of wall per metre of base

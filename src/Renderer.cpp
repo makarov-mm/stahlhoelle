@@ -21,7 +21,7 @@
 namespace {
 
 static_assert(sizeof(gpu::FrameConstants) == 128, "push constants must match shaders/shared.h");
-static_assert(sizeof(gpu::InstanceData) == 32, "instance data must match the std430 layout");
+static_assert(sizeof(gpu::InstanceData) == 48, "instance data must match the std430 layout");
 
 constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_UNORM;            // rgba8 in raygen.rgen
 constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba32f in raygen.rgen
@@ -173,6 +173,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
         Binding{gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
         Binding{gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
         Binding{gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
+        Binding{gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR},
     };
     const VkDescriptorSetLayoutCreateInfo setLayoutInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                                         .bindingCount = static_cast<std::uint32_t>(bindings.size()),
@@ -298,7 +299,8 @@ void Renderer::createSceneResources(const Scene &scene) {
     for (const Instance &instance : scene.instances) {
         const MeshRange &mesh = meshes.at(instance.mesh);
         instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
-                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex, 0}});
+                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex, 0},
+                                .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
         // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
         gpu::InstanceData &data = instanceData.back();
@@ -312,6 +314,9 @@ void Renderer::createSceneResources(const Scene &scene) {
     vertices_ = upload.add(bytesOf(vertices), kGeometryUsage);
     indices_ = upload.add(bytesOf(indices), kGeometryUsage);
     instances_ = upload.add(bytesOf(instanceData), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    // A storage buffer may not be empty, whether or not the level has models.
+    skins_ = upload.add(bytesOf(scene.texels.empty() ? std::vector<std::uint32_t>{0} : scene.texels),
+                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
     // ---- Acceleration structures -------------------------------------------
     const auto createStructure = [&](VkAccelerationStructureTypeKHR type, VkDeviceSize size, Buffer &storage) {
@@ -504,7 +509,7 @@ void Renderer::createDescriptorSet() {
     const std::array sizes{
         VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
         VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3},
-        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7},
     };
     const VkDescriptorPoolCreateInfo poolInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                               .maxSets = 1,
@@ -529,6 +534,7 @@ void Renderer::createDescriptorSet() {
     const VkDescriptorBufferInfo vertices{vertices_.buffer, 0, VK_WHOLE_SIZE};
     const VkDescriptorBufferInfo indices{indices_.buffer, 0, VK_WHOLE_SIZE};
     const VkDescriptorBufferInfo instances{instances_.buffer, 0, VK_WHOLE_SIZE};
+    const VkDescriptorBufferInfo skins{skins_.buffer, 0, VK_WHOLE_SIZE};
     const auto write = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo *buffer) {
         return VkWriteDescriptorSet{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                     .dstSet = descriptorSet_,
@@ -543,6 +549,7 @@ void Renderer::createDescriptorSet() {
         write(gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &vertices),
         write(gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &indices),
         write(gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instances),
+        write(gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &skins),
         write(gpu::kBindingHud, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hudInfo),
         write(gpu::kBindingWaves, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &waveInfo),
         write(gpu::kBindingLamps, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &lampInfo),
@@ -587,13 +594,21 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
     visible.reserve(templates_.size());
     for (std::size_t i = 0; i < templates_.size(); ++i) {
         const Instance &part = level_.instances[i];
+        VkAccelerationStructureInstanceKHR e = templates_[i];
+        if (part.motion == Motion::Placed) {
+            // Of the key frames of a model only the one on show is in the structure.
+            const Placement &place = level_.placements[part.motionIndex];
+            if (!place.shown || place.frame != part.frame || (place.room >= 0 && !adjoining(state.room, place.room)))
+                continue;
+            const Vec3 x = place.x, y = place.y, z = place.z, o = place.origin;
+            e.transform = {{{x.x, y.x, z.x, o.x}, {x.y, y.y, z.y, o.y}, {x.z, y.z, z.z, o.z}}};
+            visible.push_back(e);
+            continue;
+        }
         if (!adjoining(state.room, part.firstRoom) && !adjoining(state.room, part.lastRoom))
             continue;
-        VkAccelerationStructureInstanceKHR e = templates_[i];
         const Vec3 p = part.pivot;
         switch (part.motion) {
-        case Motion::Fixed:
-            break;
         case Motion::Rotor: { // about the turbine shaft, which runs along Z
             const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
             e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
@@ -607,6 +622,9 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
         }
         case Motion::Door:
             e.transform.matrix[1][3] = state.lift[part.motionIndex];
+            break;
+        case Motion::Fixed:
+        case Motion::Placed:
             break;
         }
         visible.push_back(e);
@@ -622,8 +640,8 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
     memoryBarrier(cmd, build | VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
                   VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
                   build | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, asRead | asWrite | VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    // A change of sector changes the primitive list and requires BUILD. With the same
-    // list, doors, fans and the turbine may be refitted in place.
+    // A different list of instances requires BUILD. With the same list, doors, fans and the
+    // turbine may be refitted in place.
     constexpr std::size_t entrySize = sizeof(VkAccelerationStructureInstanceKHR);
     constexpr std::size_t perChunk = 65536 / entrySize; // limit of vkCmdUpdateBuffer
     for (std::size_t i = 0; i < entries.size(); i += perChunk)
@@ -844,7 +862,13 @@ gpu::HudPacket Renderer::hudPacket(const CameraView &view, const FrameState &sta
     packet.navigation = project(view.eye.x, view.eye.z);
     packet.navigation.z = view.forward.x;
     packet.navigation.w = view.forward.z;
-    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()), 0, 0};
+    constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
+    const auto flashes = std::min(level_.flashes.size(), std::size_t{gpu::kFlashes});
+    std::copy_n(level_.flashes.begin(), flashes, packet.flashes);
+    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()),
+                     static_cast<std::uint32_t>(flashes),
+                     static_cast<std::uint32_t>(std::min(state.message.size(), rowChars) |
+                                                std::min(state.banner.size(), rowChars) << 8)};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(level_.ripples, packet.ripples);
@@ -853,7 +877,6 @@ gpu::HudPacket Renderer::hudPacket(const CameraView &view, const FrameState &sta
 
     // ---- Text, four characters to a word; the shader's font has capitals, digits and a little punctuation ----
     const auto line = [&](std::size_t row, std::string_view text) {
-        constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
         for (std::size_t j = 0; j < std::min(text.size(), rowChars); j++) {
             gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + j / 4];
             const std::uint32_t code = static_cast<std::uint8_t>(text[j]);
@@ -864,15 +887,18 @@ gpu::HudPacket Renderer::hudPacket(const CameraView &view, const FrameState &sta
     line(1, std::format("{} / SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
     line(2, std::format("{:>10}", (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT"));
     line(3, "F1  CONTROLS");
+    line(gpu::kStatusRow, state.status);
+    line(gpu::kMessageRow, state.message);
+    line(gpu::kBannerRow, state.banner);
     constexpr std::string_view manual[]{"FIELD MANUAL",
                                         "CLICK  LOOK      ESC  RELEASE",
                                         "WASD  MOVE       SHIFT  RUN",
                                         "SPACE  JUMP      W / S  CLIMB A LADDER",
-                                        "CLICK WATER  SEND A RIPPLE",
+                                        "LEFT BUTTON  FIRE     1 - 4  WEAPON",
                                         "F2  RT / PT      F3  HUD",
                                         "M  MUSIC AND SOUND",
                                         "R  RESTART       ESC  EXIT"};
-    static_assert(4 + std::size(manual) <= gpu::kTextRows);
+    static_assert(4 + std::size(manual) <= gpu::kStatusRow);
     for (std::size_t i = 0; i < std::size(manual); i++)
         line(4 + i, manual[i]);
     return packet;
@@ -884,11 +910,13 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
                                              .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     check(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
-    // The instances only need rewriting when something has moved: a door, the fans or the turbine.
-    const bool changedRoom = state.room != previous_.room;
-    if (changedRoom || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
+    // The instances only need rewriting when something has moved: a door, the fans, the turbine or anything
+    // the game places. A change of sector or of the placements changes the list of instances, which takes
+    // a full build.
+    const bool relisted = state.room != previous_.room || state.revision != previous_.revision;
+    if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
         state.lift != previous_.lift)
-        updateScene(commandBuffer, state, changedRoom);
+        updateScene(commandBuffer, state, relisted);
 
     // The previous frame's blit must finish reading the output image before it
     // is overwritten, and its average must be written before it is read again.
@@ -919,11 +947,12 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
         .forward = toVec4(view.forward),
         .right = toVec4(view.right),
         .up = toVec4(view.up),
-        .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room), 0},
+        .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room),
+                    state.hurt},
         .splash = state.splash,
         .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
                      lampOffsets_[static_cast<std::size_t>(state.room) + 1]},
-        .state = {state.flags, state.openDoors, 0, 0},
+        .state = {state.flags, state.openDoors, state.lockedDoors, 0},
     };
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;
     const auto push = [&] {

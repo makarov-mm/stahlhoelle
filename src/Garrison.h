@@ -1,0 +1,227 @@
+#pragma once
+// The enemies of the base. They stand guard or walk a beat until they notice the player, then hunt him across
+// the sectors and attack each in its own way.
+
+#include "Level.h"
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+#include "../shaders/shared.h"
+
+struct Scene;
+
+struct Clip {
+    unsigned first, count; // key frames of the model
+};
+
+// What an enemy can be seen doing; every act has a clip.
+enum class Act { Stand, Walk, Run, Attack, Pain, Death, Count };
+
+// Models are drawn at 30 pictures per second: the loader blends two pictures in between every pair of the
+// ten key frames per second that Quake models are animated with.
+inline constexpr unsigned kSubFrames = 3;
+inline constexpr float kFramesPerSecond = 10;
+
+enum class Strike {
+    Bolt,    // a straight shot
+    Grenade, // lobbed, and bursts where it lands
+    Bite     // at arm's length
+};
+
+// What all enemies of one kind have in common.
+struct Breed {
+    const char *model;                                            // file in assets/models
+    std::array<Clip, static_cast<std::size_t>(Act::Count)> clips; // by Act
+    float health, walkSpeed, runSpeed;                            // m/s
+    float halfWidth, height, eyes;                                // collision box and eye level, metres
+    Strike strike;
+    float damage;
+    float speed;                        // of the projectile, m/s
+    std::array<unsigned, 2> release;    // steps of the attack at which it strikes; kNever for none
+    std::span<const unsigned> sequence; // key frames of the attack clip in playing order; empty: as they come
+    float pause;                        // seconds between attacks
+
+    // Number of the first picture of `act`, counting the pictures of all clips in order.
+    [[nodiscard]] constexpr unsigned first(Act act) const {
+        unsigned sum = 0;
+        for (std::size_t i = 0; i < static_cast<std::size_t>(act); ++i)
+            sum += clips[i].count * kSubFrames;
+        return sum;
+    }
+    [[nodiscard]] constexpr unsigned pictures() const { return first(Act::Count); }
+    [[nodiscard]] constexpr Clip clip(Act act) const { return clips[static_cast<std::size_t>(act)]; }
+};
+
+inline constexpr unsigned kNever = 99;
+// A guard's burst replays part of the attack clip and releases two bolts.
+inline constexpr std::array<unsigned, 14> kBurst{0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 9};
+
+enum class Kind { Enforcer, Dog, Grunt, Knight, Ogre, Count };
+
+// The clips follow the frame lists of the QuakeC sources: stand, walk, run, attack, pain, death.
+inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds{{
+    {"enforcer.mdl",
+     {{{0, 7}, {7, 16}, {23, 8}, {31, 10}, {66, 4}, {41, 14}}},
+     80,
+     .8f,
+     3.8f,
+     .38f,
+     1.75f,
+     1.5f,
+     Strike::Bolt,
+     12,
+     19,
+     {5, 9},
+     kBurst,
+     1.3f},
+    {"dog.mdl",
+     {{{69, 9}, {78, 8}, {48, 12}, {0, 8}, {26, 6}, {8, 9}}},
+     25,
+     1.f,
+     6.2f,
+     .36f,
+     .95f,
+     .6f,
+     Strike::Bite,
+     8,
+     0,
+     {3, kNever},
+     {},
+     .5f},
+    {"soldier.mdl",
+     {{{0, 8}, {90, 24}, {73, 8}, {81, 9}, {40, 6}, {8, 10}}},
+     30,
+     .9f,
+     3.4f,
+     .36f,
+     1.75f,
+     1.5f,
+     Strike::Bolt,
+     7,
+     34,
+     {4, kNever},
+     {},
+     1.f},
+    {"knight.mdl",
+     {{{0, 9}, {53, 14}, {9, 8}, {42, 11}, {28, 3}, {76, 10}}},
+     75,
+     1.f,
+     4.6f,
+     .4f,
+     1.8f,
+     1.5f,
+     Strike::Bite,
+     14,
+     0,
+     {6, kNever},
+     {},
+     .6f},
+    {"ogre.mdl",
+     {{{0, 9}, {9, 16}, {25, 8}, {61, 6}, {67, 5}, {112, 14}}},
+     200,
+     .8f,
+     2.6f,
+     .5f,
+     2.1f,
+     1.8f,
+     Strike::Grenade,
+     35,
+     14,
+     {2, kNever},
+     {},
+     1.6f},
+}};
+[[nodiscard]] constexpr const Breed &breedOf(Kind kind) { return breeds[static_cast<std::size_t>(kind)]; }
+
+// An enemy stands at `post`, or walks between `post` and `beat` if the two differ.
+struct Spawn {
+    Kind kind;
+    Vec3 post, beat;
+};
+
+inline constexpr std::array<Spawn, 21> spawns{{
+    {Kind::Enforcer, {21, floorY, -14.5f}, {31, floorY, -14.5f}},
+    {Kind::Enforcer, {48.5f, floorY + 4.2f, 8.55f}, {73.8f, floorY + 4.2f, 8.55f}}, // along the gallery rail
+    {Kind::Enforcer, {29.7f, floorY + .4f, -35.2f}, {29.7f, floorY + .4f, -35.2f}},
+    {Kind::Enforcer, {55, floorY, -32.2f}, {63.8f, floorY, -32.2f}},
+    {Kind::Enforcer, {88.5f, floorY, -1.5f}, {88.5f, floorY, -12}},
+    {Kind::Dog, {29, floorY, 3}, {29, floorY, 3}},
+    {Kind::Dog, {58.5f, floorY, -39.5f}, {58.5f, floorY, -39.5f}},
+    {Kind::Dog, {95, floorY, 1.5f}, {95, floorY, 1.5f}},
+    {Kind::Grunt, {38, floorY, -9}, {38, floorY, -9}},
+    {Kind::Grunt, {74, floorY, -17}, {48, floorY, -21.5f}},
+    // Barracks
+    {Kind::Grunt, {0, floorY, -28}, {-13, floorY, -28}},
+    {Kind::Grunt, {-3, floorY, -36}, {-3, floorY, -36}},
+    {Kind::Grunt, {-13.5f, floorY, -44.5f}, {0, floorY, -44.5f}},
+    {Kind::Knight, {-9, floorY, -36}, {-9, floorY, -36}},
+    // Generator hall
+    {Kind::Ogre, {96.15f, floorY, -44}, {96.15f, floorY, -44}},
+    {Kind::Grunt, {84, floorY, -26}, {108, floorY, -26}},
+    {Kind::Enforcer, {106, floorY, -49}, {86, floorY, -49}},
+    // Cargo depot
+    {Kind::Knight, {96, floorY, 22}, {96, floorY, 22}},
+    {Kind::Knight, {84, floorY, 32.5f}, {108, floorY, 32.5f}},
+    {Kind::Dog, {108, floorY, 14}, {108, floorY, 14}},
+    {Kind::Ogre, {85, floorY, 14}, {85, floorY, 14}},
+}};
+
+// What a tick or a shot did, for the sound and for the player.
+struct Combat {
+    unsigned lasers{}, shots{}, bites{}, pains{}, deaths{}, alerts{}, blasts{};
+    float damage{};             // dealt to the player
+    std::vector<Vec3> grenades; // where grenades have landed
+};
+
+class Garrison {
+  public:
+    // Advances every enemy and projectile by `dt`; `player` is where the player's feet are.
+    void tick(Scene &scene, Vec3 player, float dt, Combat &combat);
+    // Wounds the enemy that a shot from `eye` meets within `reach`; false if it meets none.
+    bool shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float damage, Combat &combat);
+    // Distance at which the ray meets an enemy, or `limit`.
+    [[nodiscard]] float nearest(const Scene &scene, Vec3 origin, Vec3 direction, float limit) const;
+    // Wounds everybody within `radius` of an explosion, the more the nearer.
+    void blast(Vec3 centre, float radius, float damage, Combat &combat);
+    // True if an enemy on the hunt stands within `distance` of `door`.
+    [[nodiscard]] bool hunting(const Door &door, float distance) const;
+    // Adds the glow of the projectiles in flight.
+    void glow(std::vector<gpu::Lamp> &lamps) const;
+    [[nodiscard]] unsigned fallen() const;
+
+  private:
+    enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead };
+    [[nodiscard]] static bool alive(Mode mode) { return mode != Mode::Dying && mode != Mode::Dead; }
+    struct Enemy {
+        Mode mode = Mode::Duty;
+        Vec3 position;
+        float yaw{};
+        unsigned picture{};
+        bool placed{}, outbound = true, moving{}, aware{};
+        float clock{};    // seconds into the current clip
+        float rest{};     // seconds left to stand at the end of the beat
+        float cooldown{}; // seconds until the next attack
+        float replan{};   // seconds until the route is looked up again
+        float health{};
+        unsigned strikes{}; // of the current attack
+        std::vector<Vec3> way;
+    };
+    struct Projectile {
+        Vec3 position, velocity;
+        float life{}; // seconds left; not flying at zero
+        float damage{};
+        bool grenade{};
+    };
+    void duty(std::size_t i, Vec3 player, float dt);
+    void hunt(const Scene &, std::size_t i, Vec3 player, bool sees, float dt);
+    void attack(std::size_t i, Vec3 player, float dt, Combat &);
+    void wound(std::size_t i, float damage, Combat &);
+    // Moves enemy `i` towards `goal` unless the player or another enemy is in the way; true if it moved.
+    bool advance(std::size_t i, Vec3 goal, float speed, Vec3 player, float dt);
+
+    std::array<Enemy, spawns.size()> enemies_{};
+    std::array<Projectile, 8> projectiles_{};
+};

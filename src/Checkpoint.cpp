@@ -28,7 +28,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-    constexpr int kVersion = 1; // of the field list in Checkpoint::fields
+    constexpr int kVersion = 2; // of the field list in Checkpoint::fields
     constexpr std::size_t max_save_bytes = 16 * 1024;
 
     // FNV-1a.

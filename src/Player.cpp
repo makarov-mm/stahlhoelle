@@ -31,6 +31,7 @@ bool Player::wading() const {
 }
 
 void Player::move(const Scene &scene, Movement input, float dt) {
+    punch_ *= std::exp(-9.f * dt);
     previousEyeBase_ = feet_ + Vec3{0, stairOffset_, 0};
     const float startY = feet_.y;
     const bool startedGrounded = grounded_;
@@ -154,7 +155,8 @@ void Player::move(const Scene &scene, Movement input, float dt) {
 }
 
 CameraView Player::view(float aspect, float alpha) const {
-    const Vec3 f{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), -std::cos(yaw_) * std::cos(pitch_)};
+    const float pitch = pitch_ + punch_;
+    const Vec3 f{std::sin(yaw_) * std::cos(pitch), std::sin(pitch), -std::cos(yaw_) * std::cos(pitch)};
     const Vec3 r = normalize(cross(f, {0, 1, 0}));
     const Vec3 eyeBase =
         previousEyeBase_ + (feet_ + Vec3{0, stairOffset_, 0} - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);

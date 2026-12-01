@@ -10,8 +10,9 @@ hitAttributeEXT vec2 barycentrics;
 layout(set = 0, binding = kBindingVertices, std430) readonly buffer Vertices { float vertexData[]; };
 layout(set = 0, binding = kBindingIndices, std430) readonly buffer Indices { uint indexData[]; };
 layout(set = 0, binding = kBindingInstances, std430) readonly buffer Instances { InstanceData instances[]; };
+layout(set = 0, binding = kBindingSkins, std430) readonly buffer Skins { uint texels[]; };
 
-// Three consecutive floats of a vertex: offset 0 = position, 3 = normal.
+// Three consecutive floats of a vertex: offset 0 = position, 3 = normal. The skin coordinates follow at 6.
 vec3 vertexVector(uint vertex, uint offset) {
     uint i = vertex * kVertexStride + offset;
     return vec3(vertexData[i], vertexData[i + 1u], vertexData[i + 2u]);
@@ -44,6 +45,18 @@ void main() {
     hit.normal = n;
     hit.t = gl_HitTEXT;
     hit.albedo = instance.albedo.rgb;
+    if (instance.skin.y != 0u) {
+        // The nearest texel, unfiltered, as the software renderers of the time drew it.
+        vec2 uv = vec2(0.0);
+        for (int k = 0; k < 3; k++) {
+            uint i = triangle[k] * kVertexStride + 6u;
+            uv += w[k] * vec2(vertexData[i], vertexData[i + 1u]);
+        }
+        uvec2 size = instance.skin.yz;
+        uvec2 at = min(uvec2(clamp(uv, 0.0, 1.0) * vec2(size)), size - 1u);
+        uint texel = texels[instance.skin.x + at.y * size.x + at.x];
+        hit.albedo *= pow(vec3(texel & 255u, (texel >> 8) & 255u, (texel >> 16) & 255u) / 255.0, vec3(2.2));
+    }
     hit.reflectivity = instance.albedo.a;
     hit.material = instance.geometry.x;
     hit.frontFace = front ? 1u : 0u;

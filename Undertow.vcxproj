@@ -58,8 +58,10 @@
       <AdditionalDependencies>vulkan-1.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PreBuildEvent>
-      <Command>call "$(ProjectDir)compile_shaders.bat" "$(OutDir)shaders"</Command>
-      <Message>Compiling ray tracing shaders to SPIR-V...</Message>
+      <Command>call "$(ProjectDir)compile_shaders.bat" "$(OutDir)shaders"
+if errorlevel 1 exit /b 1
+xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
+      <Message>Compiling ray tracing shaders to SPIR-V and copying assets...</Message>
     </PreBuildEvent>
 
   </ItemDefinitionGroup>
@@ -91,12 +93,16 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="src\Annexes.cpp" />
     <ClCompile Include="src\Builder.cpp" />
     <ClCompile Include="src\Checkpoint.cpp" />
+    <ClCompile Include="src\Garrison.cpp" />
     <ClCompile Include="src\Intake.cpp" />
     <ClCompile Include="src\Kit.cpp" />
     <ClCompile Include="src\Level.cpp" />
     <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\Model.cpp" />
+    <ClCompile Include="src\Navigation.cpp" />
     <ClCompile Include="src\Player.cpp" />
     <ClCompile Include="src\Renderer.cpp" />
     <ClCompile Include="src\Scene.cpp" />
@@ -112,7 +118,11 @@
     <ClInclude Include="src\Builder.h" />
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Checkpoint.h" />
+    <ClInclude Include="src\Garrison.h" />
+    <ClInclude Include="src\Items.h" />
     <ClInclude Include="src\Level.h" />
+    <ClInclude Include="src\Model.h" />
+    <ClInclude Include="src\Navigation.h" />
     <ClInclude Include="src\Player.h" />
     <ClInclude Include="src\Renderer.h" />
     <ClInclude Include="src\Scene.h" />

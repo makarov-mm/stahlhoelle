@@ -7,7 +7,24 @@
 #include <thread>
 #include <vector>
 
-enum class Cue { Gate, Splash, Step, Trickle };
+enum class Cue {
+    Gate,
+    Splash,
+    Step,
+    Trickle,
+    Shot,
+    Nail,
+    Laser,
+    Bite,
+    Alert,
+    Grunt,
+    Fall,
+    Hurt,
+    Pickup,
+    Blast,
+    Launch,
+    Boom
+};
 
 class Sound {
   public:

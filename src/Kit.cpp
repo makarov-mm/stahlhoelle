@@ -176,13 +176,37 @@ void crate(Builder &b, Vec3 base, Vec3 size, Finish body) {
     }
 }
 
-void barrel(Builder &b, Vec3 base, Finish body) {
-    constexpr float height = 1.15f;
-    b.tube(body, base, base + Vec3{0, height, 0}, .42f, 16);
+void barrelParts(Builder &b, Vec3 base, Finish body) {
+    b.tube(body, base, base + Vec3{0, kBarrelHeight, 0}, .42f, 16);
     for (const float y : {.14f, .575f, 1.01f})
         b.tube(Iron, base + Vec3{0, y - .035f, 0}, base + Vec3{0, y + .035f, 0}, .445f, 16);
-    b.tube(Black, base + Vec3{0, height, 0}, base + Vec3{0, height + .012f, 0}, .33f, 16);
-    b.block(base - Vec3{.36f, 0, .36f}, base + Vec3{.36f, height, .36f});
+    b.tube(Black, base + Vec3{0, kBarrelHeight, 0}, base + Vec3{0, kBarrelHeight + .012f, 0}, .33f, 16);
+}
+
+void barrel(Builder &b, Vec3 base, Finish body) {
+    // A red barrel holds fuel: the game draws it for as long as it has not blown up.
+    const Box shape{base - Vec3{.36f, 0, .36f}, base + Vec3{.36f, kBarrelHeight, .36f}};
+    if (body == Crimson)
+        b.scene.barrels.push_back({base, b.scene.collision.size(), shape});
+    else
+        barrelParts(b, base, body);
+    b.block(shape.lo, shape.hi);
+}
+
+void ball(Builder &b, Finish f, Vec3 centre, float r) {
+    constexpr int rings = 12, sides = 20;
+    const auto at = [&](int j, int k) {
+        const float p = std::numbers::pi_v<float> * (float(j) / rings - .5f), a = tau * float(k % sides) / sides;
+        return centre + Vec3{r * std::cos(p) * std::cos(a), r * std::sin(p), r * std::cos(p) * std::sin(a)};
+    };
+    for (int j = 0; j < rings; ++j)
+        for (int k = 0; k < sides; ++k) {
+            const Vec3 a = at(j, k), c = at(j + 1, k + 1);
+            if (j > 0)
+                b.triangle(f, a, c, at(j, k + 1));
+            if (j + 1 < rings)
+                b.triangle(f, a, at(j + 1, k), c);
+        }
 }
 
 void pillar(Builder &b, Vec3 base, float width, float top, Vec3 face, Finish strip, Vec3 glow) {

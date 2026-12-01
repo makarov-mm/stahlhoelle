@@ -105,24 +105,28 @@ vec3 lampResponse(vec3 delta,vec3 n,vec3 inDir,vec3 color,float gloss) {
     vec3 spec=vec3(gloss*3.6*pow(max(dot(n,normalize(l-inDir)),0.),36.));
     return (color+spec)*(ndl/(1.5+d2));
 }
+Lamp lampAt(int i,int end){if(i<end)return lamps[i];return hud.flashes[i-end];}
 vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool soft) {
     vec3 n=h.normal;
-    // Choose the three most influential practical lights at the surface, including orientation.
+    // Choose the three most influential lights at the surface, including orientation. The short-lived
+    // flashes of the fight are numbered after the lamps of the sector.
     ivec3 ids=ivec3(-1); vec3 scores=vec3(0); vec3 fill=vec3(0);
-    for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
-        vec3 delta=lamps[i].position.xyz-p;
+    int first=int(frame.effects.y),end=int(frame.counters.w);
+    for(int i=first;i<end+int(hud.counts.z);i++) {
+        Lamp lamp=lampAt(i,end);
+        vec3 delta=lamp.position.xyz-p;
         float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
-        vec3 irradiance=lampEnergy(lamps[i])*(ndl/(2.+d2));
+        vec3 irradiance=lampEnergy(lamp)*(ndl/(2.+d2));
         fill+=irradiance;
         float s=luminance(irradiance);
-        if(s>scores.x){scores=scores.xxy; ids=ids.xxy; scores.x=s; ids.x=int(i);}
-        else if(s>scores.y){scores.z=scores.y; ids.z=ids.y; scores.y=s; ids.y=int(i);}
-        else if(s>scores.z){scores.z=s;ids.z=int(i);}
+        if(s>scores.x){scores=scores.xxy; ids=ids.xxy; scores.x=s; ids.x=i;}
+        else if(s>scores.y){scores.z=scores.y; ids.z=ids.y; scores.y=s; ids.y=i;}
+        else if(s>scores.z){scores.z=s;ids.z=i;}
     }
     vec3 lit=color*(vec3(.055,.073,.077)*(1.+.30*n.y)+.14*fill);
     for(int i=0;i<3;i++) {
         if(ids[i]<0) break;
-        Lamp lamp=lamps[ids[i]];lamp.energy.rgb=lampEnergy(lamp);
+        Lamp lamp=lampAt(ids[i],end);lamp.energy.rgb=lampEnergy(lamp);
         vec3 delta=lamp.position.xyz-p;
         float visibility;
         vec3 origin=p+n*eps;

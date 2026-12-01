@@ -17,6 +17,8 @@ class Player {
     // Turns the head by a mouse movement in counts.
     void look(float dx, float dy);
     void move(const Scene &, Movement, float dt);
+    // Kicks the view up by `radians`; the kick wears off by itself.
+    void punch(float radians) { punch_ += radians; }
     // `alpha` blends from the previous physics step (0) to the current one (1).
     [[nodiscard]] CameraView view(float aspect, float alpha = 1.f) const;
     // True while standing in the water of the intake channel.
@@ -31,4 +33,5 @@ class Player {
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
     float stairOffset_{}; // eases the camera over steps
+    float punch_{};       // recoil, radians
 };

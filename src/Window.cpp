@@ -150,6 +150,12 @@ void Window::onKeyDown(WPARAM key) {
     case VK_SPACE:
         input_.jump = true;
         break;
+    case '1':
+    case '2':
+    case '3':
+    case '4':
+        input_.weapon = static_cast<int>(key - '0');
+        break;
     case 'M':
         input_.audio = true;
         break;
@@ -181,7 +187,7 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_LBUTTONDOWN:
         if (grabbed_)
-            input_.ripple = true;
+            input_.fire = true;
         else
             grabMouse(true);
         return 0;

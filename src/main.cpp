@@ -7,7 +7,6 @@
 #include "VulkanContext.h"
 #include "Window.h"
 
-#include <shellapi.h> // needs <windows.h>, which Window.h provides
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -21,6 +20,7 @@
 #include <numbers>
 #include <optional>
 #include <print>
+#include <shellapi.h> // needs <windows.h>, which Window.h provides
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -28,327 +28,381 @@
 #include <utility>
 
 namespace {
-    constexpr float tau = 2 * std::numbers::pi_v<float>;
-    constexpr float kPhysicsStep = 1.f / 120; // seconds
-    constexpr float kTurbineSpeed = 2.25f;    // radians per second
-    constexpr char kUsage[] = "Use --capture FILE.bmp [--pt] [--frames N] [--clean]";
+constexpr float tau = 2 * std::numbers::pi_v<float>;
+constexpr float kPhysicsStep = 1.f / 120; // seconds
+constexpr float kTurbineSpeed = 2.25f;    // radians per second
+constexpr char kUsage[] = "Use --capture FILE.bmp [--pt] [--frames N] [--clean]";
 
-    struct Options {
-        std::filesystem::path capture; // render `frames` frames, save the last one here and quit
-        int frames = 48;
-        bool pt = false, clean = false; // start path traced; hide the HUD
-    };
+struct Options {
+    std::filesystem::path capture; // render `frames` frames, save the last one here and quit
+    int frames = 48;
+    bool pt = false, clean = false; // start path traced; hide the HUD
+};
 
-    Options options() {
-        int count = 0;
-        using ArgumentList = std::unique_ptr<LPWSTR[], decltype([](LPWSTR *list) { LocalFree(list); })>;
-        const ArgumentList owner{CommandLineToArgvW(GetCommandLineW(), &count)};
-        if (!owner)
-            throw std::runtime_error("Could not read the command line");
-        const std::span args{owner.get(), static_cast<std::size_t>(count)};
-        Options opts;
-        for (std::size_t i = 1; i < args.size(); i++) {
-            const std::wstring_view arg = args[i];
-            const bool hasValue = i + 1 < args.size();
-            if (arg == L"--capture" && hasValue) {
-                opts.capture = args[++i];
-                if (opts.capture.empty())
-                    throw std::runtime_error(kUsage);
-            } else if (arg == L"--frames" && hasValue) {
-                const wchar_t *text = args[++i];
-                wchar_t *end = nullptr;
-                errno = 0;
-                const long frames = std::wcstol(text, &end, 10);
-                if (end == text || *end != L'\0' || errno == ERANGE)
-                    throw std::runtime_error(kUsage);
-                opts.frames = static_cast<int>(std::clamp(frames, 1L, 8192L));
-            } else if (arg == L"--pt")
-                opts.pt = true;
-            else if (arg == L"--clean")
-                opts.clean = true;
-            else
+Options options() {
+    int count = 0;
+    using ArgumentList = std::unique_ptr<LPWSTR[], decltype([](LPWSTR *list) { LocalFree(list); })>;
+    const ArgumentList owner{CommandLineToArgvW(GetCommandLineW(), &count)};
+    if (!owner)
+        throw std::runtime_error("Could not read the command line");
+    const std::span args{owner.get(), static_cast<std::size_t>(count)};
+    Options opts;
+    for (std::size_t i = 1; i < args.size(); i++) {
+        const std::wstring_view arg = args[i];
+        const bool hasValue = i + 1 < args.size();
+        if (arg == L"--capture" && hasValue) {
+            opts.capture = args[++i];
+            if (opts.capture.empty())
                 throw std::runtime_error(kUsage);
-        }
-        return opts;
+        } else if (arg == L"--frames" && hasValue) {
+            const wchar_t *text = args[++i];
+            wchar_t *end = nullptr;
+            errno = 0;
+            const long frames = std::wcstol(text, &end, 10);
+            if (end == text || *end != L'\0' || errno == ERANGE)
+                throw std::runtime_error(kUsage);
+            opts.frames = static_cast<int>(std::clamp(frames, 1L, 8192L));
+        } else if (arg == L"--pt")
+            opts.pt = true;
+        else if (arg == L"--clean")
+            opts.clean = true;
+        else
+            throw std::runtime_error(kUsage);
     }
-
-    // True if the ray from `eye` along `dir` enters the box before travelling `limit`.
-    bool hitBefore(Vec3 eye, Vec3 dir, const Box &b, float limit) {
-        float lo = 0, hi = limit;
-        const auto slab = [&](float x, float d, float a, float z) {
-            if (std::abs(d) < .00001f)
-                return x >= a && x <= z;
-            const float t1 = (a - x) / d, t2 = (z - x) / d;
-            lo = std::max(lo, std::min(t1, t2));
-            hi = std::min(hi, std::max(t1, t2));
-            return lo < hi;
-        };
-        return slab(eye.x, dir.x, b.lo.x, b.hi.x) && slab(eye.y, dir.y, b.lo.y, b.hi.y) &&
-               slab(eye.z, dir.z, b.lo.z, b.hi.z);
-    }
-
-    // Point of the intake pool that the camera looks at, unless something stands in the way.
-    std::optional<Vec3> aimAtPool(const Scene &scene, const CameraView &v) {
-        if (v.forward.y >= -.015f)
-            return {};
-        const float t = (gpu::kWaterY - v.eye.y) / v.forward.y;
-        const Vec3 p = v.eye + v.forward * t;
-        if (t <= 0 || std::abs(p.x) >= gpu::kPoolHalfX || std::abs(p.z) >= gpu::kPoolHalfZ)
-            return {};
-        for (const Box &box : scene.collision)
-            if (hitBefore(v.eye, v.forward, box, t))
-                return {};
-        return p;
-    }
-
-    // Starts a ripple where the camera looks at a decorative pool; false if it looks elsewhere.
-    bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &view) {
-        if (view.forward.y >= -.015f)
-            return false;
-        const float t = (pool.center.y - view.eye.y) / view.forward.y;
-        const Vec3 hit = view.eye + view.forward * t;
-        if (t <= 0 || std::abs(hit.x - pool.center.x) >= pool.w || std::abs(hit.z - pool.center.z) >= pool.d)
-            return false;
-        for (const std::size_t n : scene.solids[static_cast<std::size_t>(pool.room)])
-            if (hitBefore(view.eye, view.forward, scene.collision[n], t - .015f))
-                return false;
-        scene.disturb(hit, .38f);
-        return true;
-    }
-
-    void run(const Options &opt) {
-        using Clock = std::chrono::steady_clock;
-        const bool capture = !opt.capture.empty();
-        Window window{L"Undertow | Intake 07", 1920, 1080, capture};
-        VulkanContext context{window.instance(), window.handle()};
-        Scene scene = buildBase();
-        Renderer render{context, scene, executableDirectory() / "shaders"};
-        Sound sound(!capture);
-        Player player;
-        Station station;
-        std::array<int, doors.size()> doorDirection{};
-        Vec3 lastEye{};
-        FrameState state{};
-        state.flags = (opt.pt ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
-        auto last = Clock::now(), report = last;
-        unsigned count = 0, displayFrames = 0;
-        float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
-        bool jumping = false;
-        gpu::vec4 pendingSplash{};
-
-        // ---- Save slot ---------------------------------------------------------------------
-        // Capture runs neither load nor save. The game saves on entering a sector, every 15 seconds and on exit.
-        std::optional<Checkpoint> checkpoint;
-        bool saveWarning = false; // a failed write is reported once, not every 15 seconds
-        if (!capture) {
-            checkpoint.emplace(Checkpoint::user_directory());
-            const auto resumed = checkpoint->load(player, station, scene);
-            const wchar_t *notice = nullptr;
-            if (resumed == Checkpoint::Resume::damaged)
-                notice = L"The save and its backup could not be read. Press R and confirm to start a new save.";
-            else if (!checkpoint->writable())
-                notice = L"This session cannot update the save slot. Check whether another copy of Undertow is running or "
-                         L"the save folder is read-only.";
-            else if (resumed == Checkpoint::Resume::backup)
-                notice = L"Undertow restored the previous autosave.";
-            if (notice)
-                MessageBoxW(window.handle(), notice, L"Undertow / save", MB_OK | MB_ICONINFORMATION);
-        }
-        const auto saveGame = [&] {
-            if (!checkpoint || !checkpoint->writable())
-                return;
-            if (checkpoint->save(player, station)) {
-                saveWarning = false;
-                return;
-            }
-            if (!saveWarning)
-                MessageBoxW(window.handle(),
-                            L"Could not write the game save. Check available disk space and folder access.",
-                            L"Undertow / save", MB_OK | MB_ICONWARNING);
-            saveWarning = true;
-        };
-        int savedRoom = sectorAt(player.position());
-        auto nextSave = Clock::now() + std::chrono::seconds(15);
-        while (window.processMessages()) {
-            const auto now = Clock::now();
-            const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
-            last = now;
-            const VkExtent2D size{window.width(), window.height()};
-            if (!capture && (!size.width || !size.height || IsIconic(window.handle()))) {
-                window.waitForMessages();
-                last = Clock::now();
-                continue;
-            }
-            const float aspect = float(size.width) / float(std::max(1u, size.height));
-
-            // ---- Input ---------------------------------------------------------------
-            const Input input = window.takeInput();
-            if (input.audio)
-                sound.toggle();
-            if (input.path) {
-                state.flags ^= kPathTraced;
-                render.resetAccumulation();
-            }
-            const bool pathTraced = (state.flags & kPathTraced) != 0;
-            scene.freezeFx = pathTraced;
-            if (input.help) {
-                state.flags ^= kHelpShown;
-                state.flags &= ~kHudHidden;
-            }
-            if (input.hud)
-                state.flags ^= kHudHidden;
-            if (input.reset && !capture && window.confirmRestart()) {
-                player = Player{};
-                station = Station{};
-                scene.ripples = {};
-                scene.rippleHead = 0;
-                checkpoint->confirmNewGame();
-                saveGame();
-                pendingSplash = {};
-                waveClock = stepClock = stepSplash = pace = 0;
-                doorDirection.fill(0);
-                jumping = false;
-                render.resetAccumulation();
-            }
-            player.look(input.dx, input.dy);
-            const bool focused = !capture && GetForegroundWindow() == window.handle();
-            const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
-            Movement move{float(held('D')) - float(held('A')), float(held('W')) - float(held('S')), held(VK_SHIFT), false};
-            jumping |= input.jump;
-
-            // ---- Simulation at a fixed step ------------------------------------------
-            const Vec3 old = player.position();
-            const bool previouslyWet = player.wading();
-            const unsigned beforeRipples = scene.rippleHead;
-            const auto beforeLifts = station.lift;
-            for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
-                move.jump = std::exchange(jumping, false);
-                station.tick(scene, player.position(), kPhysicsStep);
-                player.move(scene, move, kPhysicsStep);
-            }
-            const Vec3 p = player.position();
-            const float moved = length(p - old);
-            // The camera is blended between the last two physics steps.
-            const CameraView v = player.view(aspect, stepClock / kPhysicsStep);
-
-            // ---- Frame state ---------------------------------------------------------
-            // Anything that changes the picture restarts the path tracer's accumulation.
-            const int room = sectorAt(v.eye);
-            if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
-                room != state.room)
-                render.resetAccumulation();
-            lastEye = v.eye;
-            state.room = room;
-            state.lift = station.lift;
-            state.openDoors = station.openDoors();
-            state.visited = station.visited;
-
-            // ---- Clocks ----------------------------------------------------------------
-            // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
-            // The wave simulation of the intake channel only runs where the channel can be seen.
-            state.waveSteps = 0;
-            if (!pathTraced) {
-                waveClock += dt;
-                const unsigned steps = std::min(6u, static_cast<unsigned>(waveClock * 60.f));
-                waveClock -= float(steps) / 60.f;
-                state.time = std::fmod(state.time + float(steps) / 60.f, 7200.f);
-                state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / 60.f, tau);
-                if (adjoining(room, sector::intake)) {
-                    state.waveSteps = steps;
-                    stepSplash = std::max(0.f, stepSplash - dt);
-                    if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
-                        pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
-                        stepSplash = .31f;
-                    }
-                    if (input.ripple)
-                        if (const auto target = aimAtPool(scene, v))
-                            pendingSplash = {target->x, target->z, .13f, 0};
-                }
-            }
-
-            // ---- Sound --------------------------------------------------------------------
-            sound.ambience(room);
-            if (input.jump)
-                sound.play(Cue::Step);
-            pace += std::hypot(p.x - old.x, p.z - old.z);
-            const bool footstep = pace > .95f; // one step per 0.95 m walked
-            if (footstep) {
-                pace = 0;
-                sound.play(Cue::Step);
-            }
-            if (pendingSplash.z > 0 && state.waveSteps)
-                sound.play(Cue::Splash);
-            // A door sounds when it starts to move or reverses.
-            for (std::size_t i = 0; i < doors.size(); i++) {
-                const float delta = station.lift[i] - beforeLifts[i];
-                const int direction = (delta > 0) - (delta < 0);
-                if (direction && direction != doorDirection[i])
-                    sound.play(Cue::Gate);
-                doorDirection[i] = direction;
-            }
-            for (const PoolSurface &water : scene.pools) {
-                if (water.room != room)
-                    continue;
-                const bool inside =
-                    std::abs(p.x - water.center.x) < water.w && std::abs(p.z - water.center.z) < water.d;
-                if (footstep && inside && p.y < water.center.y + .06f)
-                    scene.disturb(p, .24f);
-                if (input.ripple && disturbFromView(scene, water, v))
-                    render.resetAccumulation();
-            }
-            if (scene.rippleHead != beforeRipples) {
-                const auto &wave = scene.ripples[(scene.rippleHead - 1) % scene.ripples.size()];
-                sound.play(wave.w < .20f ? Cue::Trickle : Cue::Splash);
-            }
-            state.splash = pendingSplash;
-
-            // ---- Render ----------------------------------------------------------------
-            if (render.render(v, size, state)) {
-                if (state.waveSteps)
-                    pendingSplash = {};
-                ++displayFrames;
-                ++count;
-                if (capture && count == static_cast<unsigned>(opt.frames)) {
-                    render.captureBmp(opt.capture);
-                    std::println("{} | {} x {} | {} frames | {}", context.deviceName(), size.width, size.height, count,
-                                 pathTraced ? "path tracing" : "ray tracing");
-                    return;
-                }
-            }
-            const int occupied = sectorAt(player.position());
-            if (checkpoint && (now >= nextSave || occupied != savedRoom)) {
-                saveGame();
-                savedRoom = occupied;
-                nextSave = now + std::chrono::seconds(15);
-            }
-            if (!capture && now - report > std::chrono::milliseconds(600)) {
-                const float elapsed = std::chrono::duration<float>(now - report).count();
-                const std::wstring mode = pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
-                window.setTitle(std::format(L"Undertow  |  {}  |  {:.0f} FPS  |  {}", mode, displayFrames / elapsed,
-                                            widen(context.deviceName())));
-                displayFrames = 0;
-                report = now;
-            }
-        }
-        saveGame();
-    }
-
-    // A GUI process starts without usable standard streams. Send them to the console of the parent
-    // process if there is one, keep redirections to files or pipes, and discard the output otherwise.
-    void connectStandardStreams() {
-        const bool console = AttachConsole(ATTACH_PARENT_PROCESS) != FALSE;
-        for (const auto &[id, stream] : {std::pair{STD_OUTPUT_HANDLE, stdout}, std::pair{STD_ERROR_HANDLE, stderr}}) {
-            const HANDLE handle = GetStdHandle(id);
-            const bool valid = handle && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN;
-            FILE *reopened = nullptr;
-            if (!valid)
-                freopen_s(&reopened, console ? "CONOUT$" : "NUL", "w", stream);
-            else if (GetFileType(handle) == FILE_TYPE_CHAR && console)
-                freopen_s(&reopened, "CONOUT$", "w", stream);
-        }
-    }
-
+    return opts;
 }
+
+// True if the ray from `eye` along `dir` enters the box before travelling `limit`.
+bool hitBefore(Vec3 eye, Vec3 dir, const Box &b, float limit) {
+    float lo = 0, hi = limit;
+    const auto slab = [&](float x, float d, float a, float z) {
+        if (std::abs(d) < .00001f)
+            return x >= a && x <= z;
+        const float t1 = (a - x) / d, t2 = (z - x) / d;
+        lo = std::max(lo, std::min(t1, t2));
+        hi = std::min(hi, std::max(t1, t2));
+        return lo < hi;
+    };
+    return slab(eye.x, dir.x, b.lo.x, b.hi.x) && slab(eye.y, dir.y, b.lo.y, b.hi.y) &&
+           slab(eye.z, dir.z, b.lo.z, b.hi.z);
+}
+
+// Point of the intake pool that the camera looks at, unless something stands in the way.
+std::optional<Vec3> aimAtPool(const Scene &scene, const CameraView &v) {
+    if (v.forward.y >= -.015f)
+        return {};
+    const float t = (gpu::kWaterY - v.eye.y) / v.forward.y;
+    const Vec3 p = v.eye + v.forward * t;
+    if (t <= 0 || std::abs(p.x) >= gpu::kPoolHalfX || std::abs(p.z) >= gpu::kPoolHalfZ)
+        return {};
+    for (const Box &box : scene.collision)
+        if (hitBefore(v.eye, v.forward, box, t))
+            return {};
+    return p;
+}
+
+// Starts a ripple where the camera looks at a decorative pool; false if it looks elsewhere.
+bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &view) {
+    if (view.forward.y >= -.015f)
+        return false;
+    const float t = (pool.center.y - view.eye.y) / view.forward.y;
+    const Vec3 hit = view.eye + view.forward * t;
+    if (t <= 0 || std::abs(hit.x - pool.center.x) >= pool.w || std::abs(hit.z - pool.center.z) >= pool.d)
+        return false;
+    for (const std::size_t n : scene.solids[static_cast<std::size_t>(pool.room)])
+        if (hitBefore(view.eye, view.forward, scene.collision[n], t - .015f))
+            return false;
+    scene.disturb(hit, .38f);
+    return true;
+}
+
+void run(const Options &opt) {
+    using Clock = std::chrono::steady_clock;
+    const bool capture = !opt.capture.empty();
+    Window window{L"Undertow | Intake 07", 1920, 1080, capture};
+    VulkanContext context{window.instance(), window.handle()};
+    Scene scene = buildBase(executableDirectory() / "assets");
+    Renderer render{context, scene, executableDirectory() / "shaders"};
+    Sound sound(!capture);
+    Player player;
+    Station station;
+    std::array<int, doors.size()> doorDirection{};
+    Vec3 lastEye{};
+    FrameState state{};
+    state.flags = (opt.pt ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
+    auto last = Clock::now(), report = last;
+    unsigned count = 0, displayFrames = 0;
+    float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
+    bool jumping = false;
+    float hurt = 0;
+    gpu::vec4 pendingSplash{};
+
+    // ---- Save slot ---------------------------------------------------------------------
+    // Capture runs neither load nor save. The game saves on entering a sector, every 15 seconds and on exit.
+    std::optional<Checkpoint> checkpoint;
+    bool saveWarning = false; // a failed write is reported once, not every 15 seconds
+    if (!capture) {
+        checkpoint.emplace(Checkpoint::user_directory());
+        const auto resumed = checkpoint->load(player, station, scene);
+        const wchar_t *notice = nullptr;
+        if (resumed == Checkpoint::Resume::damaged)
+            notice = L"The save and its backup could not be read. Press R and confirm to start a new save.";
+        else if (!checkpoint->writable())
+            notice = L"This session cannot update the save slot. Check whether another copy of Undertow is running or "
+                     L"the save folder is read-only.";
+        else if (resumed == Checkpoint::Resume::backup)
+            notice = L"Undertow restored the previous autosave.";
+        if (notice)
+            MessageBoxW(window.handle(), notice, L"Undertow / save", MB_OK | MB_ICONINFORMATION);
+    }
+    const auto saveGame = [&] {
+        if (!checkpoint || !checkpoint->writable())
+            return;
+        if (checkpoint->save(player, station)) {
+            saveWarning = false;
+            return;
+        }
+        if (!saveWarning)
+            MessageBoxW(window.handle(),
+                        L"Could not write the game save. Check available disk space and folder access.",
+                        L"Undertow / save", MB_OK | MB_ICONWARNING);
+        saveWarning = true;
+    };
+    int savedRoom = sectorAt(player.position());
+    auto nextSave = Clock::now() + std::chrono::seconds(15);
+    while (window.processMessages()) {
+        const auto now = Clock::now();
+        const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
+        last = now;
+        const VkExtent2D size{window.width(), window.height()};
+        if (!capture && (!size.width || !size.height || IsIconic(window.handle()))) {
+            window.waitForMessages();
+            last = Clock::now();
+            continue;
+        }
+        const float aspect = float(size.width) / float(std::max(1u, size.height));
+
+        // ---- Input ---------------------------------------------------------------
+        const Input input = window.takeInput();
+        if (input.audio)
+            sound.toggle();
+        if (input.path) {
+            state.flags ^= kPathTraced;
+            render.resetAccumulation();
+        }
+        const bool pathTraced = (state.flags & kPathTraced) != 0;
+        scene.freezeFx = pathTraced;
+        if (input.help) {
+            state.flags ^= kHelpShown;
+            state.flags &= ~kHudHidden;
+        }
+        if (input.hud)
+            state.flags ^= kHudHidden;
+        // Starts again at the intake with a fresh garrison.
+        const auto restart = [&] {
+            player = Player{};
+            station = Station{};
+            scene.ripples = {};
+            scene.rippleHead = 0;
+            scene.flashes.clear();
+            for (unsigned slot = 0; slot < scene.placements.size(); slot++)
+                scene.place(slot, {});
+            pendingSplash = {};
+            waveClock = stepClock = stepSplash = pace = 0;
+            doorDirection.fill(0);
+            jumping = false;
+            render.resetAccumulation();
+        };
+        if (input.reset && !capture && window.confirmRestart()) {
+            restart();
+            checkpoint->confirmNewGame();
+            saveGame();
+        }
+        player.look(input.dx, input.dy);
+        const bool focused = !capture && GetForegroundWindow() == window.handle();
+        const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
+        Movement move{float(held('D')) - float(held('A')), float(held('W')) - float(held('S')), held(VK_SHIFT), false};
+        jumping |= input.jump;
+
+        // ---- Simulation at a fixed step ------------------------------------------
+        const Vec3 old = player.position();
+        const bool previouslyWet = player.wading();
+        const unsigned beforeRipples = scene.rippleHead;
+        const auto beforeLifts = station.lift;
+        for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
+            move.jump = std::exchange(jumping, false);
+            station.tick(scene, player.position(), kPhysicsStep);
+            player.move(scene, move, kPhysicsStep);
+        }
+        const Vec3 p = player.position();
+        const float moved = length(p - old);
+        // The camera is blended between the last two physics steps.
+        const CameraView v = player.view(aspect, stepClock / kPhysicsStep);
+
+        // ---- Combat ---------------------------------------------------------------
+        if (input.weapon)
+            station.select(static_cast<Weapon>(input.weapon - 1));
+        // An automatic weapon fires for as long as the button is held.
+        const bool trigger =
+            input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON));
+        const bool fired = trigger && station.fire(scene, v);
+        if (fired) {
+            constexpr std::array report{Cue::Shot, Cue::Boom, Cue::Nail, Cue::Launch}; // by Weapon
+            sound.play(report[static_cast<std::size_t>(station.loadout.weapon)]);
+            player.punch(std::exchange(station.recoil, 0.f));
+        }
+        station.hold(scene, v);
+        const Combat combat = std::exchange(station.combat, {});
+        for (unsigned i = 0; i < combat.lasers; i++)
+            sound.play(Cue::Laser);
+        for (unsigned i = 0; i < combat.shots; i++)
+            sound.play(Cue::Shot);
+        if (combat.blasts)
+            sound.play(Cue::Blast);
+        if (combat.bites)
+            sound.play(Cue::Bite);
+        if (combat.alerts)
+            sound.play(Cue::Alert);
+        if (combat.pains)
+            sound.play(Cue::Grunt);
+        if (combat.deaths)
+            sound.play(Cue::Fall);
+        if (std::exchange(station.pickedUp, 0u))
+            sound.play(Cue::Pickup);
+        hurt = std::max(0.f, hurt - dt * 2.2f);
+        if (combat.damage > 0) {
+            hurt = 1;
+            sound.play(Cue::Hurt);
+        }
+        if (station.loadout.health <= 0)
+            restart();
+
+        // ---- Frame state ---------------------------------------------------------
+        // Anything that changes the picture restarts the path tracer's accumulation.
+        const int room = sectorAt(v.eye);
+        if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
+            room != state.room || state.revision != scene.revision || hurt > 0)
+            render.resetAccumulation();
+        lastEye = v.eye;
+        state.room = room;
+        state.lift = station.lift;
+        state.openDoors = station.openDoors();
+        state.visited = station.visited;
+        state.revision = scene.revision;
+        state.lockedDoors = station.lockedDoors();
+        const Loadout &kit = station.loadout;
+        state.status = std::format("HEALTH {:3}  ARMOUR {:3}  {:>7} {:3}", static_cast<int>(std::ceil(kit.health)),
+                                   static_cast<int>(std::ceil(kit.armour)),
+                                   supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name, kit.ammunition());
+        state.message = station.message;
+        state.banner = station.complete ? "MISSION COMPLETE" : "";
+        state.hurt = hurt;
+
+        // ---- Clocks ----------------------------------------------------------------
+        // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
+        // The wave simulation of the intake channel only runs where the channel can be seen.
+        state.waveSteps = 0;
+        if (!pathTraced) {
+            waveClock += dt;
+            const unsigned steps = std::min(6u, static_cast<unsigned>(waveClock * 60.f));
+            waveClock -= float(steps) / 60.f;
+            state.time = std::fmod(state.time + float(steps) / 60.f, 7200.f);
+            state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / 60.f, tau);
+            if (adjoining(room, sector::intake)) {
+                state.waveSteps = steps;
+                stepSplash = std::max(0.f, stepSplash - dt);
+                if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
+                    pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
+                    stepSplash = .31f;
+                }
+                if (fired)
+                    if (const auto target = aimAtPool(scene, v))
+                        pendingSplash = {target->x, target->z, .13f, 0};
+            }
+        }
+
+        // ---- Sound --------------------------------------------------------------------
+        sound.ambience(room);
+        if (input.jump)
+            sound.play(Cue::Step);
+        pace += std::hypot(p.x - old.x, p.z - old.z);
+        const bool footstep = pace > .95f; // one step per 0.95 m walked
+        if (footstep) {
+            pace = 0;
+            sound.play(Cue::Step);
+        }
+        if (pendingSplash.z > 0 && state.waveSteps)
+            sound.play(Cue::Splash);
+        // A door sounds when it starts to move or reverses.
+        for (std::size_t i = 0; i < doors.size(); i++) {
+            const float delta = station.lift[i] - beforeLifts[i];
+            const int direction = (delta > 0) - (delta < 0);
+            if (direction && direction != doorDirection[i])
+                sound.play(Cue::Gate);
+            doorDirection[i] = direction;
+        }
+        for (const PoolSurface &water : scene.pools) {
+            if (water.room != room)
+                continue;
+            const bool inside = std::abs(p.x - water.center.x) < water.w && std::abs(p.z - water.center.z) < water.d;
+            if (footstep && inside && p.y < water.center.y + .06f)
+                scene.disturb(p, .24f);
+            if (fired && disturbFromView(scene, water, v))
+                render.resetAccumulation();
+        }
+        if (scene.rippleHead != beforeRipples) {
+            const auto &wave = scene.ripples[(scene.rippleHead - 1) % scene.ripples.size()];
+            sound.play(wave.w < .20f ? Cue::Trickle : Cue::Splash);
+        }
+        state.splash = pendingSplash;
+
+        // ---- Render ----------------------------------------------------------------
+        if (render.render(v, size, state)) {
+            if (state.waveSteps)
+                pendingSplash = {};
+            ++displayFrames;
+            ++count;
+            if (capture && count == static_cast<unsigned>(opt.frames)) {
+                render.captureBmp(opt.capture);
+                std::println("{} | {} x {} | {} frames | {}", context.deviceName(), size.width, size.height, count,
+                             pathTraced ? "path tracing" : "ray tracing");
+                return;
+            }
+        }
+        const int occupied = sectorAt(player.position());
+        if (checkpoint && (now >= nextSave || occupied != savedRoom)) {
+            saveGame();
+            savedRoom = occupied;
+            nextSave = now + std::chrono::seconds(15);
+        }
+        if (!capture && now - report > std::chrono::milliseconds(600)) {
+            const float elapsed = std::chrono::duration<float>(now - report).count();
+            const std::wstring mode = pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
+            window.setTitle(std::format(L"Undertow  |  {}  |  {:.0f} FPS  |  {}", mode, displayFrames / elapsed,
+                                        widen(context.deviceName())));
+            displayFrames = 0;
+            report = now;
+        }
+    }
+    saveGame();
+}
+
+// A GUI process starts without usable standard streams. Send them to the console of the parent
+// process if there is one, keep redirections to files or pipes, and discard the output otherwise.
+void connectStandardStreams() {
+    const bool console = AttachConsole(ATTACH_PARENT_PROCESS) != FALSE;
+    for (const auto &[id, stream] : {std::pair{STD_OUTPUT_HANDLE, stdout}, std::pair{STD_ERROR_HANDLE, stderr}}) {
+        const HANDLE handle = GetStdHandle(id);
+        const bool valid = handle && handle != INVALID_HANDLE_VALUE && GetFileType(handle) != FILE_TYPE_UNKNOWN;
+        FILE *reopened = nullptr;
+        if (!valid)
+            freopen_s(&reopened, console ? "CONOUT$" : "NUL", "w", stream);
+        else if (GetFileType(handle) == FILE_TYPE_CHAR && console)
+            freopen_s(&reopened, "CONOUT$", "w", stream);
+    }
+}
+
+} // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

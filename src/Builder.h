@@ -127,7 +127,12 @@ void plaque(Builder &, std::string_view text, const Frame &face, float along, fl
 
 // `base` is the centre of the underside of a prop.
 void crate(Builder &, Vec3 base, Vec3 size, Finish body = Copper);
+// A barrel; a crimson one holds fuel and blows up when shot.
 void barrel(Builder &, Vec3 base, Finish body = Crimson);
+// Only the geometry of a barrel.
+void barrelParts(Builder &, Vec3 base, Finish body);
+inline constexpr float kBarrelHeight = 1.15f;
+void ball(Builder &, Finish f, Vec3 centre, float radius);
 void pillar(Builder &, Vec3 base, float width, float top, Vec3 face, Finish strip, Vec3 glow);
 // Concrete barrier one metre high with a hazard band.
 void barrier(Builder &, Vec3 base, bool alongX, float length);
@@ -164,3 +169,6 @@ void buildReactor(Builder &);
 void buildCommandDeck(Builder &);
 void buildArmory(Builder &);
 void buildHangar(Builder &);
+void buildBarracks(Builder &);
+void buildGenerator(Builder &);
+void buildDepot(Builder &);
