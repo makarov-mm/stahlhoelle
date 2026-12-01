@@ -10,24 +10,28 @@
 gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
     gpu::HudPacket packet{};
 
-    // ---- Map: the shader draws the sectors as blocks; it gets them in metres and the scale that fits them ----
-    float x0 = sectors[0].x0, x1 = sectors[0].x1, z0 = sectors[0].z0, z1 = sectors[0].z1;
-    for (const Sector &s : sectors) {
+    // ---- Map: the shader draws the sectors of this level as blocks; it gets them in metres and the scale
+    // that fits them ----
+    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
+    const int level = sectors[static_cast<std::size_t>(state.room)].level;
+    float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    std::uint32_t rooms = 0, links = 0;
+    for (std::size_t j = 0; j < sectors.size(); j++) {
+        const Sector &s = sectors[j];
+        if (s.level != level)
+            continue;
         x0 = std::min(x0, s.x0);
         x1 = std::max(x1, s.x1);
         z0 = std::min(z0, s.z0);
         z1 = std::max(z1, s.z1);
-    }
-    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
-    for (std::size_t j = 0; j < sectors.size(); j++) {
-        const Sector &s = sectors[j];
-        packet.nodes[j] = {s.x0, s.z0, s.x1, s.z1};
-        packet.visits[j] = {int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f, s.roof, 0, 0};
+        packet.nodes[rooms] = {s.x0, s.z0, s.x1, s.z1};
+        packet.visits[rooms++] = {int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f, s.roof, 0, 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
-        packet.links[i] = {doors[i].x, doors[i].z,
-                           (state.lockedDoors >> i) & 1u ? 2.f : float((state.openDoors >> i) & 1u),
-                           float(doors[i].alongX)};
+        if (sectors[static_cast<std::size_t>(doors[i].a)].level == level)
+            packet.links[links++] = {doors[i].x, doors[i].z,
+                                     (state.lockedDoors >> i) & 1u ? 2.f : float((state.openDoors >> i) & 1u),
+                                     float(doors[i].alongX)};
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
     // Seen from the south-east, a base of X by Z metres is (X + Z) / 2 across and half as much down; the
     // panel has 104 HUD pixels either side of its middle.
@@ -38,8 +42,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
-    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()),
-                     static_cast<std::uint32_t>(flashes), 0};
+    packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), 0};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);

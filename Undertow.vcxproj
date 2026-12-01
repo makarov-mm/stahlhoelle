@@ -98,6 +98,7 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
     <ClCompile Include="src\Checkpoint.cpp" />
     <ClCompile Include="src\ContactWorld.cpp" />
     <ClCompile Include="src\Effects.cpp" />
+    <ClCompile Include="src\Foundry.cpp" />
     <ClCompile Include="src\Garrison.cpp" />
     <ClCompile Include="src\Hud.cpp" />
     <ClCompile Include="src\Intake.cpp" />
@@ -115,6 +116,7 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
     <ClCompile Include="src\Skin.cpp" />
     <ClCompile Include="src\Sound.cpp" />
     <ClCompile Include="src\Station.cpp" />
+    <ClCompile Include="src\Temple.cpp" />
     <ClCompile Include="src\Swapchain.cpp" />
     <ClCompile Include="src\Vulkan.cpp" />
     <ClCompile Include="src\VulkanContext.cpp" />

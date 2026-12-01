@@ -269,11 +269,19 @@ void run(const Options &opt) {
             if (input.back || input.accept)
                 mode = Mode::Menu;
         } else if (station.complete) {
-            // The level is over: Enter goes back to the menu once the picture has gone dark.
+            // A level is over. Once the picture has gone dark, Enter leads on to the next level, and from
+            // the last one back to the menu.
             if (station.fade >= 1 && (input.accept || input.back)) {
-                restart();
-                begun = false;
-                mode = Mode::Menu;
+                if (station.level() + 1 < kLevels) {
+                    const Arrival &next = kArrivals[static_cast<std::size_t>(station.level() + 1)];
+                    station.advance();
+                    player.arrive(next.feet, next.yaw);
+                    saveGame();
+                } else {
+                    restart();
+                    begun = false;
+                    mode = Mode::Menu;
+                }
             }
         } else if (input.back && !capture)
             mode = Mode::Menu;

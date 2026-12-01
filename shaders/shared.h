@@ -16,9 +16,15 @@ CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBin
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
-              kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u, kFire=19u;
+              kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u, kFire=19u,
+              kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
+              kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u;
 CONSTANT float kGlassIor=1.52f;
-CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f; // middle of the rift in the gateway
+// The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
+// south of kFoundryZ belongs to the second level.
+CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;
+// The third level, a temple, lies south of kTempleZ; its rift is the last.
+CONSTANT float kFinalX=64.f, kFinalZ=303.f, kTempleZ=205.f;
 CONSTANT uint kWaveX=144u, kWaveZ=416u;
 CONSTANT float kPoolHalfX=6.0f, kPoolHalfZ=17.333333f, kWaterY=0.26f;
 struct FrameConstants {
@@ -28,7 +34,7 @@ struct FrameConstants {
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
     uvec4 state;    // flags: PT / help / HUD off, doors in motion or open, doors locked (one bit each), unused
 };
-CONSTANT uint kMapRooms=12u, kMapDoors=16u;
+CONSTANT uint kMapRooms=32u, kMapDoors=32u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
 CONSTANT uint kTextRows=32u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;

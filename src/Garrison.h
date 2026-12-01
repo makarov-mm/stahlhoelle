@@ -83,7 +83,7 @@ struct Spawn {
     Vec3 post, beat;
 };
 
-inline constexpr std::array<Spawn, 32> spawns{{
+inline constexpr std::array<Spawn, 79> spawns{{
     {Kind::Enforcer, {21, floorY, -14.5f}, {31, floorY, -14.5f}},
     {Kind::Enforcer, {48.5f, floorY + 4.2f, 8.55f}, {73.8f, floorY + 4.2f, 8.55f}}, // along the gallery rail
     {Kind::Enforcer, {29.7f, floorY + .4f, -35.2f}, {29.7f, floorY + .4f, -35.2f}},
@@ -122,6 +122,66 @@ inline constexpr std::array<Spawn, 32> spawns{{
     {Kind::Shambler, {98.8f, floorY, 45}, {98.8f, floorY, 45}},
     {Kind::HellKnight, {90, floorY, 55}, {90, floorY, 55}},
     {Kind::HellKnight, {107.6f, floorY, 55}, {107.6f, floorY, 55}},
+    // ---- The foundry: cellar ----
+    {Kind::Knight, {38, floorY, 108}, {38, floorY, 108}},
+    {Kind::Knight, {38, floorY, 116}, {38, floorY, 116}},
+    {Kind::Dog, {34, floorY, 120.5f}, {34, floorY, 120.5f}},
+    // Warehouse
+    {Kind::Grunt, {50, floorY, 115.5f}, {74, floorY, 108.5f}},
+    {Kind::Grunt, {60, floorY, 101.4f}, {74, floorY, 101.4f}},
+    {Kind::Ogre, {70, floorY, 121}, {70, floorY, 121}},
+    {Kind::Enforcer, {64, floorY, 119}, {64, floorY, 104}},
+    // Courtyard
+    {Kind::Fiend, {56, floorY, 158}, {56, floorY, 158}},
+    {Kind::Fiend, {70, floorY, 135}, {70, floorY, 135}},
+    {Kind::Dog, {48, floorY, 141}, {48, floorY, 141}},
+    {Kind::Dog, {76, floorY, 150}, {76, floorY, 150}},
+    {Kind::HellKnight, {62, floorY, 152}, {62, floorY, 152}},
+    // Foundry
+    {Kind::Ogre, {92, floorY, 150}, {92, floorY, 150}},
+    {Kind::HellKnight, {88, floorY, 129}, {88, floorY, 129}},
+    {Kind::HellKnight, {103, floorY, 139}, {103, floorY, 147}},
+    {Kind::Grunt, {84, floorY, 152}, {84, floorY, 138}},
+    // Workshop
+    {Kind::Knight, {27, floorY, 146}, {27, floorY, 146}},
+    {Kind::Grunt, {38, floorY, 140}, {38, floorY, 152}},
+    {Kind::Grunt, {18, floorY, 138}, {36, floorY, 138}},
+    // Boiler house
+    {Kind::Enforcer, {84, floorY, 109}, {102, floorY, 109}},
+    {Kind::Enforcer, {108, floorY, 121.5f}, {88, floorY, 121.5f}},
+    {Kind::Fiend, {108, floorY, 99}, {108, floorY, 99}},
+    // Crypt
+    {Kind::Shambler, {62, floorY, 173.5f}, {62, floorY, 173.5f}},
+    {Kind::HellKnight, {56.5f, floorY, 170.5f}, {56.5f, floorY, 170.5f}},
+    {Kind::HellKnight, {67.5f, floorY, 170.5f}, {67.5f, floorY, 170.5f}},
+    // ---- The temple: antechamber ----
+    {Kind::Knight, {58, floorY, 236}, {58, floorY, 236}},
+    {Kind::Knight, {70, floorY, 236}, {70, floorY, 236}},
+    // Hall of pillars
+    {Kind::HellKnight, {46, floorY, 250}, {46, floorY, 268}},
+    {Kind::HellKnight, {82, floorY, 268}, {82, floorY, 250}},
+    {Kind::Fiend, {64, floorY, 262}, {64, floorY, 262}},
+    {Kind::Ogre, {64, floorY, 270}, {64, floorY, 270}},
+    {Kind::Grunt, {58, floorY, 246}, {70, floorY, 246}},
+    // Atrium
+    {Kind::Fiend, {110, floorY, 249}, {110, floorY, 249}},
+    {Kind::Ogre, {114, floorY, 266}, {114, floorY, 266}},
+    {Kind::Dog, {95, floorY, 248}, {95, floorY, 248}},
+    {Kind::Dog, {95, floorY, 268}, {95, floorY, 268}},
+    // Fire pit
+    {Kind::HellKnight, {12.2f, floorY + .4f, 258}, {12.2f, floorY + .4f, 258}},
+    {Kind::Knight, {36, floorY, 248}, {36, floorY, 248}},
+    {Kind::Knight, {36, floorY, 268}, {36, floorY, 268}},
+    {Kind::Ogre, {24, floorY, 247}, {24, floorY, 247}},
+    // Treasury
+    {Kind::Knight, {96, floorY, 290}, {96, floorY, 290}},
+    {Kind::Knight, {110, floorY, 290}, {110, floorY, 290}},
+    {Kind::Fiend, {102, floorY, 283}, {102, floorY, 283}},
+    // Sanctum
+    {Kind::Shambler, {64, floorY, 291}, {64, floorY, 291}},
+    {Kind::HellKnight, {54, floorY, 284}, {54, floorY, 284}},
+    {Kind::HellKnight, {74, floorY, 284}, {74, floorY, 284}},
+    {Kind::Fiend, {64, floorY, 283}, {64, floorY, 283}},
 }};
 
 // What a tick or a shot did, for the sound and for the player.
@@ -146,6 +206,11 @@ class Garrison {
     // Adds the glow of the projectiles in flight.
     void glow(std::vector<gpu::Lamp> &lamps) const;
     [[nodiscard]] unsigned fallen() const;
+    // How many of the enemies of a level have fallen, and how many it has.
+    struct Tally {
+        unsigned fallen, all;
+    };
+    [[nodiscard]] Tally tally(int level) const;
     // Where the enemies that are on their feet stand, for whatever they may push aside.
     struct Body {
         Vec3 feet;

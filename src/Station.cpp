@@ -201,7 +201,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     feet_ = feet;
     visited |= 1u << sectorAt(feet);
     if (!std::exchange(briefed_, true))
-        notify("FIND THE KEYCARD AND REACH THE PORTAL");
+        notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
     if (messageLife_ <= 0 && !complete)
         message.clear();
@@ -244,9 +244,20 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             explode(scene, at, kBarrelRadius, kBarrelDamage);
         effects_.tick(scene, dt);
         collect(scene, feet);
-        if (const Vec3 d = feet - kPortal; std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
+        // Lava burns whoever stands in it.
+        scald_ = std::max(0.f, scald_ - dt);
+        if (scald_ <= 0 && std::ranges::any_of(scene.lava, [&](const Box &pool) {
+                return feet.x > pool.lo.x && feet.x < pool.hi.x && feet.z > pool.lo.z && feet.z < pool.hi.z &&
+                       feet.y < pool.hi.y;
+            })) {
+            hurt(kLavaBurn);
+            scald_ = kLavaEvery;
+        }
+        if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
+            std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             complete = true;
-            message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", fallen(), spawns.size(),
+            const Garrison::Tally tally = garrison_.tally(level());
+            message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", tally.fallen, tally.all,
                                   static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
         }
     }
@@ -295,6 +306,15 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         panel.lo.y = floorY + lift[i];
         panel.hi.y = panel.lo.y + doorHeight;
     }
+}
+
+void Station::advance() {
+    complete = false;
+    fade = 0;
+    placed_ = false;
+    const Arrival &next = kArrivals[static_cast<std::size_t>(level() + 1)];
+    feet_ = next.feet;
+    notify(next.notice);
 }
 
 void Station::select(Weapon weapon) {

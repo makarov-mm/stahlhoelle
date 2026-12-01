@@ -98,11 +98,12 @@ float diskVisibility(vec3 origin,vec3 delta,vec3 tangent,vec3 bitangent) {
     }
     return area*.125;
 }
-vec3 lampResponse(vec3 delta,vec3 n,vec3 inDir,vec3 color,float gloss) {
+vec3 lampResponse(vec3 delta,vec3 n,vec3 inDir,vec3 color,float gloss,float power) {
     float d2=max(dot(delta,delta),eps*eps);
     vec3 l=delta*inversesqrt(d2);
     float ndl=max(0.,dot(n,l));
-    vec3 spec=vec3(gloss*3.6*pow(max(dot(n,normalize(l-inDir)),0.),36.));
+    // A tighter highlight is brighter, so that a material reflects as much light whatever its polish.
+    vec3 spec=vec3(gloss*.1*(power+2.)*pow(max(dot(n,normalize(l-inDir)),0.),power));
     return (color+spec)*(ndl/(1.5+d2));
 }
 Lamp lampAt(int i,int end){if(i<end)return lamps[i];return hud.flashes[i-end];}
@@ -140,7 +141,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
                 visibility=diskVisibility(origin,delta,t*lamp.position.w,b*lamp.position.w);
             }
         } else visibility=seesLamp(origin,delta)?1.:0.;
-        lit+=visibility*lampResponse(delta,n,inDir,color,h.reflectivity)*lamp.energy.rgb;
+        lit+=visibility*lampResponse(delta,n,inDir,color,h.reflectivity,shininess(h.material))*lamp.energy.rgb;
     }
     if(p.y<kWaterY && abs(p.x)<kPoolHalfX && abs(p.z)<kPoolHalfZ)
         lit+=color*vec3(.06,.48,.33)*(.11+1.7*caustics(p.xz+p.y*.45));
@@ -173,7 +174,9 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
         }
         for(int depth=0;depth<12;depth++) {
             if(h.t<0.){sum+=weight*mist;break;}
-            vec3 p=o+h.t*d,n=h.normal;
+            vec3 p=o+h.t*d;
+            dress(h,p,d);
+            vec3 n=h.normal;
             if(wet) {
                 vec3 trans=exp(-h.t*vec3(1.05,.38,.27));
                 sum+=weight*(1.-trans)*vec3(.008,.062,.058);
@@ -231,7 +234,9 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
     int diffuseHits=0;
     for(int bounce=0;bounce<9;bounce++) {
         if(h.t<0.){sum+=weight*mist;break;}
-        vec3 p=o+d*h.t, n=h.normal;
+        vec3 p=o+d*h.t;
+        dress(h,p,d);
+        vec3 n=h.normal;
         if(submerged) {
             vec3 trans=exp(-h.t*vec3(1.05,.38,.27));
             sum+=weight*(1.-trans)*vec3(.008,.062,.058);

@@ -24,6 +24,12 @@ class Player {
     // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;
     [[nodiscard]] Vec3 position() const { return feet_; }
+    // Sets the player down at `feet`, looking along `yaw`.
+    void arrive(Vec3 feet, float yaw) {
+        *this = {};
+        feet_ = previousEyeBase_ = feet;
+        yaw_ = yaw;
+    }
 
   private:
     friend class Checkpoint;

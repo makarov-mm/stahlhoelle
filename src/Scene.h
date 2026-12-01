@@ -133,6 +133,7 @@ struct Scene {
     std::array<std::vector<std::size_t>, sector::count> solids; // boxes that can be touched from each sector
     std::vector<Vec3> ladders;                                  // foot of each ladder
     std::vector<Prop> props;
+    std::vector<Box> lava; // whoever stands in one of these burns
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
     std::vector<std::uint32_t> texels; // the skins of all models, 0xAABBGGRR in sRGB

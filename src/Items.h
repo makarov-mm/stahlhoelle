@@ -34,7 +34,7 @@ struct Pickup {
     Vec3 at; // on the floor
 };
 
-inline constexpr std::array<Pickup, 53> pickups{{
+inline constexpr std::array<Pickup, 92> pickups{{
     {Item::Health, {40.5f, floorY, 2.5f}},
     {Item::Health, {56.9f, floorY + .6f, -7}},
     {Item::Health, {14.5f, floorY, -40}},
@@ -90,6 +90,47 @@ inline constexpr std::array<Pickup, 53> pickups{{
     {Item::Health, {88.8f, floorY, 38}},
     {Item::Rockets, {108.8f, floorY, 38}},
     {Item::Cells, {88.8f, floorY, 58}},
+    // ---- The foundry ----
+    {Item::Shells, {24, floorY, 112}},
+    {Item::Health, {42, floorY, 108}},
+    {Item::Nails, {46, floorY, 101.6f}},
+    {Item::Rockets, {78, floorY, 126.6f}},
+    {Item::Health, {62, floorY, 98}},
+    {Item::Armour, {78.5f, floorY, 97.5f}},
+    {Item::Health, {46, floorY, 137}},
+    {Item::Cells, {78, floorY, 138}},
+    {Item::Shells, {62, floorY, 131}},
+    {Item::Rockets, {114, floorY, 143}},
+    {Item::Health, {82, floorY, 158.6f}},
+    {Item::Nails, {112, floorY, 126}},
+    {Item::Armour, {15.5f, floorY, 155}},
+    {Item::Shells, {15.5f, floorY, 137}},
+    {Item::Cells, {41, floorY, 158.5f}},
+    {Item::Health, {110, floorY, 98}},
+    {Item::Cells, {110, floorY, 122}},
+    {Item::Rockets, {82, floorY, 122.6f}},
+    {Item::Health, {51.6f, floorY, 166}},
+    {Item::Rockets, {51.5f, floorY, 186.6f}},
+    {Item::Cells, {72.5f, floorY, 186.6f}},
+    // ---- The temple ----
+    {Item::Shells, {54, floorY, 222}},
+    {Item::Health, {74, floorY, 222}},
+    {Item::Nails, {42, floorY, 242}},
+    {Item::Rockets, {86, floorY, 242}},
+    {Item::Health, {42, floorY, 274}},
+    {Item::Cells, {86, floorY, 274}},
+    {Item::Health, {118, floorY, 246}},
+    {Item::Armour, {118, floorY, 270}},
+    {Item::Shells, {90, floorY, 246.5f}},
+    {Item::Armour, {12, floorY + .4f, 260.6f}},
+    {Item::Rockets, {10, floorY, 246}},
+    {Item::Cells, {10, floorY, 270}},
+    {Item::Health, {90.6f, floorY, 291.6f}},
+    {Item::Rockets, {113.4f, floorY, 291.6f}},
+    {Item::Cells, {114, floorY, 274}},
+    {Item::Nails, {90, floorY, 283}},
+    {Item::Health, {50, floorY, 278}},
+    {Item::Health, {78, floorY, 278}},
     {Item::Keycard, {27.15f, floorY + .4f, -33.4f}}, // on the dais of the command deck
 }};
 
@@ -151,3 +192,22 @@ inline constexpr unsigned kLockedDoors = 1u << 5 | 1u << 8 | 1u << 12;
 // The level ends for whoever steps into the portal of the gateway.
 inline constexpr Vec3 kPortal{gpu::kPortalX, floorY + .5f, gpu::kPortalZ};
 inline constexpr float kPortalRadius = 2.f;
+// The game has three levels: the base, the foundry and the temple. Each ends in the middle of a portal,
+// which sets the player down where the next one begins; the last portal ends the game.
+inline constexpr int kLevels = 3;
+inline constexpr std::array<Vec3, kLevels> kGoals{{
+    kPortal,
+    {gpu::kExitX, floorY + .5f, gpu::kExitZ},
+    {gpu::kFinalX, floorY + .5f, gpu::kFinalZ},
+}};
+struct Arrival {
+    Vec3 feet;
+    float yaw;               // radians; 0 looks north
+    std::string_view notice; // what the player is told on arriving
+};
+inline constexpr std::array<Arrival, kLevels> kArrivals{{
+    {{-4.9f, floorY, 13.18f}, .18f, "FIND THE KEYCARD AND REACH THE PORTAL"},
+    {{30, floorY, 112}, 1.5708f, "THE FOUNDRY - FIND THE WAY OUT"},
+    {{64, floorY, 226}, 3.14159f, "THE TEMPLE - REACH THE SANCTUM"},
+}};
+inline constexpr float kLavaBurn = 12, kLavaEvery = .3f; // health lost in lava, and how often, seconds

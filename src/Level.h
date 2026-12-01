@@ -10,7 +10,8 @@
 struct Sector {
     std::string_view name;
     float x0, x1, z0, z1;
-    float roof; // underside of the ceiling
+    float roof;  // underside of the ceiling
+    int level{}; // 0: the base, 1: the foundry, 2: the temple
 
     [[nodiscard]] constexpr Vec3 centre() const { return {(x0 + x1) * .5f, 0, (z0 + z1) * .5f}; }
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
@@ -32,6 +33,19 @@ enum : int {
     laboratory,
     pumps,
     gateway,
+    cellar,
+    warehouse,
+    yard,
+    foundry,
+    workshop,
+    boilers,
+    crypt,
+    antechamber,
+    pillars,
+    atrium,
+    firepit,
+    treasury,
+    sanctum,
     count
 };
 }
@@ -49,6 +63,21 @@ inline constexpr std::array<Sector, sector::count> sectors{{
     {"LABORATORY", 43.15f, 79.15f, 11.f, 37.f, 8.f},
     {"PUMP STATION", 79.15f, 113.15f, -81.f, -53.f, 10.f},
     {"GATEWAY", 86.8f, 110.8f, 36.f, 60.f, 11.f},
+    // The second level, an old foundry, lies south of the base and is reached through the portal.
+    {"CELLAR", 20.f, 44.f, 100.f, 124.f, 6.f, 1},
+    {"WAREHOUSE", 44.f, 80.f, 96.f, 128.f, 9.f, 1},
+    {"COURTYARD", 44.f, 80.f, 128.f, 164.f, 15.f, 1},
+    {"FOUNDRY", 80.f, 116.f, 124.f, 160.f, 12.f, 1},
+    {"WORKSHOP", 14.f, 44.f, 132.f, 160.f, 7.f, 1},
+    {"BOILER HOUSE", 80.f, 112.f, 96.f, 124.f, 10.f, 1},
+    {"CRYPT", 50.f, 74.f, 164.f, 188.f, 9.f, 1},
+    // The third level, a temple of sandstone and marble, lies further south.
+    {"ANTECHAMBER", 52.f, 76.f, 220.f, 240.f, 7.f, 2},
+    {"HALL OF PILLARS", 40.f, 88.f, 240.f, 276.f, 12.f, 2},
+    {"ATRIUM", 88.f, 120.f, 244.f, 272.f, 14.f, 2},
+    {"FIRE PIT", 8.f, 40.f, 244.f, 272.f, 10.f, 2},
+    {"TREASURY", 88.f, 116.f, 272.f, 296.f, 7.f, 2},
+    {"SANCTUM", 48.f, 80.f, 276.f, 312.f, 13.f, 2},
 }};
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
@@ -61,7 +90,7 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::array<Door, 13> doors{{
+inline constexpr std::array<Door, 25> doors{{
     {sector::intake, sector::loadingBay, 11.15f, -7.f, false},
     {sector::loadingBay, sector::reactor, 43.15f, -6.f, false},
     {sector::loadingBay, sector::command, 27.15f, -23.f, true},
@@ -75,6 +104,18 @@ inline constexpr std::array<Door, 13> doors{{
     {sector::laboratory, sector::depot, 79.15f, 20.f, false},
     {sector::generator, sector::pumps, 96.15f, -53.f, true},
     {sector::depot, sector::gateway, 98.8f, 36.f, true},
+    {sector::cellar, sector::warehouse, 44.f, 112.f, false},
+    {sector::warehouse, sector::yard, 62.f, 128.f, true},
+    {sector::yard, sector::foundry, 80.f, 146.f, false},
+    {sector::yard, sector::workshop, 44.f, 146.f, false},
+    {sector::warehouse, sector::boilers, 80.f, 110.f, false},
+    {sector::boilers, sector::foundry, 96.f, 124.f, true},
+    {sector::yard, sector::crypt, 62.f, 164.f, true},
+    {sector::antechamber, sector::pillars, 64.f, 240.f, true},
+    {sector::pillars, sector::atrium, 88.f, 258.f, false},
+    {sector::pillars, sector::firepit, 40.f, 258.f, false},
+    {sector::atrium, sector::treasury, 104.f, 272.f, true},
+    {sector::pillars, sector::sanctum, 64.f, 276.f, true},
 }};
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector

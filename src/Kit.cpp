@@ -25,7 +25,7 @@ Frame wallFrame(int room, Side side) {
     }
 }
 
-void wall(Builder &b, int room, Side side, float base) {
+void wall(Builder &b, int room, Side side, float base, Finish finish) {
     const Sector &s = sectors[room];
     const Frame f = wallFrame(room, side);
     const bool alongX = side == Side::zLo || side == Side::zHi;
@@ -42,7 +42,7 @@ void wall(Builder &b, int room, Side side, float base) {
     std::ranges::sort(openings);
     const auto slab = [&](float from, float to, float y0, float y1) {
         if (to - from > .001f)
-            b.box(Wall, f.at((from + to) * .5f, (y0 + y1) * .5f, -kHalfWall * .5f),
+            b.box(finish, f.at((from + to) * .5f, (y0 + y1) * .5f, -kHalfWall * .5f),
                   f.size(to - from, y1 - y0, kHalfWall), true);
     };
     float from = -half;
@@ -54,13 +54,15 @@ void wall(Builder &b, int room, Side side, float base) {
     slab(from, half, base, s.roof);
 }
 
-void enclosure(Builder &b, int room, bool pilasters) {
+void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
     const Sector &s = sectors[room];
     const Vec3 c = s.centre();
     const float w = s.x1 - s.x0, d = s.z1 - s.z0;
-    b.box(Gunmetal, {c.x, s.roof + .22f, c.z}, {w, .44f, d}, true);
+    b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {w, .44f, d}, true);
     for (const Side side : {Side::xLo, Side::xHi, Side::zLo, Side::zHi})
-        wall(b, room, side, floorY - .68f);
+        wall(b, room, side, floorY - .68f, trim.wall);
+    if (!trim.beams)
+        return;
     // Roof beams across the shorter span rest on pilasters, except above a door.
     const bool alongX = w < d;
     const float span = alongX ? w : d, length = alongX ? d : w;
@@ -68,7 +70,7 @@ void enclosure(Builder &b, int room, bool pilasters) {
     for (int i = 1; i < bays; ++i) {
         const float t = length * (float(i) / float(bays) - .5f);
         const Vec3 p = alongX ? Vec3{c.x, 0, c.z + t} : Vec3{c.x + t, 0, c.z};
-        b.box(Iron, p + Vec3{0, s.roof - .18f, 0}, alongX ? Vec3{span, .36f, .34f} : Vec3{.34f, .36f, span});
+        b.box(trim.beam, p + Vec3{0, s.roof - .18f, 0}, alongX ? Vec3{span, .36f, .34f} : Vec3{.34f, .36f, span});
         if (!pilasters)
             continue;
         for (const float end : {-1.f, 1.f}) {
@@ -79,16 +81,17 @@ void enclosure(Builder &b, int room, bool pilasters) {
                 }))
                 continue;
             const float height = s.roof - floorY;
-            b.box(Iron, foot + Vec3{0, height * .5f, 0}, alongX ? Vec3{.32f, height, .34f} : Vec3{.34f, height, .32f});
+            b.box(trim.beam, foot + Vec3{0, height * .5f, 0},
+                  alongX ? Vec3{.32f, height, .34f} : Vec3{.34f, height, .32f});
         }
     }
 }
 
-void shell(Builder &b, int room, Finish floor, bool pilasters) {
+void shell(Builder &b, int room, Finish floor, bool pilasters, const Trim &trim) {
     const Sector &s = sectors[room];
     const Vec3 c = s.centre();
     b.box(floor, {c.x, floorY - .34f, c.z}, {s.x1 - s.x0, .68f, s.z1 - s.z0}, true);
-    enclosure(b, room, pilasters);
+    enclosure(b, room, pilasters, trim);
 }
 
 void floorAround(Builder &b, int room, Finish floor, float x0, float x1, float z0, float z1) {

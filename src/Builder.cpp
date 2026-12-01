@@ -50,6 +50,20 @@ constexpr FinishData finishes[]{
     {{1, 1, 1}, 0, kPortal, 4},                  // Rift
     {{1, 1, 1}, 0, kFire, 4},                    // Blaze
     {{2.2f, 5.5f, 11.f}, 0, kEmitter, 4},        // Arc
+    {{.55f, .24f, .17f}, .02f, kBrick, 1},       // Brick
+    {{.24f, .17f, .15f}, .02f, kBrick, 1},       // Soot
+    {{.38f, .25f, .14f}, .04f, kWood, 1},        // Planks
+    {{.20f, .12f, .07f}, .04f, kWood, 1},        // Timber
+    {{.42f, .30f, .22f}, .04f, kRust, 1},        // Rust
+    {{.36f, .34f, .31f}, .04f, kCobble, 1},      // Cobble
+    {{.74f, .69f, .58f}, .02f, kPlaster, 1},     // Plaster
+    {{1, 1, 1}, 0, kSky, 4},                     // Sky
+    {{11.f, 2.6f, .35f}, 0, kEmitter, 4},        // Ember
+    {{.76f, .62f, .42f}, .02f, kSandstone, 1},   // Sandstone
+    {{.84f, .82f, .78f}, .2f, kMarble, 1},       // Marble
+    {{.46f, .47f, .40f}, .02f, kMossy, 1},       // Mossy
+    {{1.f, .70f, .24f}, .42f, kPaint, 1},        // Gold
+    {{1, 1, 1}, 0, kLava, 4},                    // Lava
 };
 static_assert(std::size(finishes) == Count);
 

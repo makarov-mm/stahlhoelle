@@ -316,6 +316,8 @@ Scene buildBase(const std::filesystem::path &assets) {
     buildLaboratory(base);
     buildPumps(base);
     buildGateway(base);
+    buildFoundry(base);
+    buildTemple(base);
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();

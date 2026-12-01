@@ -113,7 +113,8 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
         enemy.replan -= dt;
         if (enemy.replan <= 0 && (enemy.way.empty() || planar(enemy.way.back() - player) > 1.f)) {
             enemy.way = scene.navigation->route(enemy.position, player);
-            enemy.replan = kReplan + .07f * float(i);
+            // If there is no way to him, there is no hurry to look for one again.
+            enemy.replan = (enemy.way.empty() ? 2.5f : kReplan) + .07f * float(i);
         }
         // Head for the farthest of the next way points that can be reached in a straight line.
         while (enemy.way.size() > 1 && planar(enemy.way.front() - enemy.position) < .3f)
@@ -218,6 +219,14 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             const Vec3 toPlayer = player - enemy.position;
             const bool hears = planar(toPlayer) < kHearing && std::abs(toPlayer.y) < kStorey &&
                                sectorAt(enemy.position) == sectorAt(player);
+            // Whoever has lost the player to the portal goes back to his post.
+            if (enemy.aware && enemy.mode == Mode::Hunt &&
+                sectors[static_cast<std::size_t>(sectorAt(enemy.position))].level !=
+                    sectors[static_cast<std::size_t>(sectorAt(player))].level) {
+                enemy.aware = false;
+                enemy.mode = Mode::Duty;
+                enemy.way.clear();
+            }
             if (!enemy.aware && alive(enemy.mode) && (sees || hears)) {
                 enemy.aware = true;
                 ++combat.alerts;
@@ -344,6 +353,16 @@ std::vector<Garrison::Body> Garrison::standing() const {
         if (enemies_[i].placed && alive(enemies_[i].mode))
             bodies.push_back({enemies_[i].position, breedOf(spawns[i].kind).halfWidth, breedOf(spawns[i].kind).height});
     return bodies;
+}
+
+Garrison::Tally Garrison::tally(int level) const {
+    Tally tally{};
+    for (std::size_t i = 0; i < enemies_.size(); ++i)
+        if (sectors[static_cast<std::size_t>(sectorAt(spawns[i].post))].level == level) {
+            ++tally.all;
+            tally.fallen += !alive(enemies_[i].mode);
+        }
+    return tally;
 }
 
 unsigned Garrison::fallen() const {

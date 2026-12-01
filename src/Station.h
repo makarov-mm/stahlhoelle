@@ -36,7 +36,7 @@ class Station {
     unsigned pickedUp{}; // items taken since the caller last cleared it
     float recoil{};      // radians of kick since the caller last cleared it
     std::string message; // the latest notice for the player; empty when it has faded
-    bool complete{};     // the portal has been entered
+    bool complete{};     // a portal has been entered
     float fade{};        // 0 .. 1: how far the picture has gone dark after that
     float elapsed{};     // seconds of play
 
@@ -44,6 +44,11 @@ class Station {
     [[nodiscard]] unsigned openDoors() const;
     [[nodiscard]] unsigned lockedDoors() const { return loadout.keycard ? 0u : kLockedDoors; }
     [[nodiscard]] unsigned fallen() const { return garrison_.fallen(); }
+    // 0 while the player is in the base, 1 in the foundry, 2 in the temple.
+    [[nodiscard]] int level() const { return sectors[static_cast<std::size_t>(sectorAt(feet_))].level; }
+    // After a portal that is not the last: play goes on in the next level, and the caller sets the player
+    // down where it begins.
+    void advance();
     // Advances doors, enemies, items, props and effects by `dt` for a player standing at `feet`.
     void tick(Scene &scene, Vec3 feet, float dt);
     // Pulls the trigger; true if a shot went off.
@@ -88,5 +93,6 @@ class Station {
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
     unsigned marks_{}, shots_{}, flashHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians
+    float scald_{};                                 // seconds until lava burns again
     bool briefed_{}, placed_{};
 };

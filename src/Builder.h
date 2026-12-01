@@ -48,6 +48,20 @@ enum Finish {
     Rift,
     Blaze,
     Arc,
+    Brick,
+    Soot,
+    Planks,
+    Timber,
+    Rust,
+    Cobble,
+    Plaster,
+    Sky,
+    Ember,
+    Sandstone,
+    Marble,
+    Mossy,
+    Gold,
+    Lava,
     Count
 };
 
@@ -113,13 +127,18 @@ enum class Side { xLo, xHi, zLo, zHi };
 [[nodiscard]] Frame wallFrame(int room, Side side);
 
 // Ceiling with beams and the four walls with their door openings; the beams may rest on pilasters.
-void enclosure(Builder &, int room, bool pilasters = true);
+// What a room is made of.
+struct Trim {
+    Finish wall = Wall, ceiling = Gunmetal, beam = Iron;
+    bool beams = true;
+};
+void enclosure(Builder &, int room, bool pilasters = true, const Trim &trim = {});
 // The enclosure on a plain floor slab.
-void shell(Builder &, int room, Finish floor, bool pilasters = true);
+void shell(Builder &, int room, Finish floor, bool pilasters = true, const Trim &trim = {});
 // Floor slab of `room` around a rectangular pit.
 void floorAround(Builder &, int room, Finish floor, float x0, float x1, float z0, float z1);
 // The inner half of one wall of `room` from `base` up to the ceiling, with door openings.
-void wall(Builder &, int room, Side side, float base);
+void wall(Builder &, int room, Side side, float base, Finish finish = Wall);
 // Frame, status lamps, labels and the sliding panel of door `id`.
 void portal(Builder &, int id);
 
@@ -180,3 +199,7 @@ void buildDepot(Builder &);
 void buildLaboratory(Builder &);
 void buildPumps(Builder &);
 void buildGateway(Builder &);
+void buildFoundry(Builder &); // the seven sectors of the second level
+void buildTemple(Builder &);  // the six sectors of the third level
+// The ring of iron blocks around a rift whose middle is `hub`; it stands across Z.
+void riftGate(Builder &, Vec3 hub);

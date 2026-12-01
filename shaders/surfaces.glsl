@@ -129,9 +129,25 @@ vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(fram
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;
+    if(m==kLava){
+        // Molten rock: a dark crust that drifts and cracks over the glow beneath.
+        float t=frame.effects.x;
+        vec2 q=p.xz*.55+vec2(t*.03,-t*.02);
+        float crust=noise3(vec3(q,t*.05))*.55+noise3(vec3(q*2.6,t*.08+3.))*.3+noise3(vec3(q*7.,5.))*.15;
+        float glow=smoothstep(.56,.34,crust);
+        return vec3(9.,1.9,.22)*glow*glow*(.8+.2*sin(t*1.7+q.x*3.))+vec3(.5,.06,.01)*(1.-glow);
+    }
+    if(m==kSky){
+        // An overcast evening above the yard: a warm band over the roofs, slow cloud higher up.
+        float lift=clamp(d.y,0.,1.);
+        vec2 over=d.xz/max(d.y,.05)*.35+frame.effects.x*vec2(.004,.002);
+        float cloud=noise3(vec3(over,1.))*.6+noise3(vec3(over*2.7,2.))*.4;
+        vec3 sky=mix(vec3(.95,.52,.26),vec3(.16,.22,.36),smoothstep(0.,.55,lift));
+        return mix(sky,vec3(.30,.27,.30),smoothstep(.45,.8,cloud)*.8)*1.5;
+    }
     if(m==kPortal){
         // The rift: arms of light that wind into a bright middle.
-        vec2 q=p.xy-vec2(kPortalX,kPortalY);
+        vec2 q=p.xy-vec2(p.z>kTempleZ?kFinalX:p.z>kFoundryZ?kExitX:kPortalX,kPortalY);
         float r=length(q),a=atan(q.y,q.x),t=frame.effects.x,turn=a+r*1.5-t*.8;
         float arms=noise3(vec3(cos(turn)*1.6,sin(turn)*1.6,r*1.7-t*.6))+.5*noise3(vec3(q*2.7,t*.45));
         vec3 c=mix(vec3(.30,.04,1.1),vec3(.08,.85,1.2),clamp(arms*.62,0.,1.))*(.35+1.5*arms*arms);
@@ -150,7 +166,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     return h.albedo;
 }
-bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal;}
+bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
 // A ball of burning gas, seen from outside: what it gives off, and how much of what lies behind it hides.
 // The stage runs from white heat (0) through flame to thin smoke (1) and arrives as the gloss of the instance.
 vec4 fire(HitPayload h,vec3 p,vec3 d) {
@@ -165,7 +181,161 @@ vec4 fire(HitPayload h,vec3 p,vec3 d) {
     float cover=clamp(heat*1.5+smoke,0.,1.)*body;
     return vec4(flame*body+vec3(.02,.018,.016)*smoke*body,cover);
 }
+// ---- Brick, wood, rusty plate, cobbles and plaster ----
+// These are worked out from the position alone, as a height above the face and a colour; the height gives
+// the relief its shading, the joints their shadow and the wet or worn parts their shine.
+bool earthen(uint m){return (m>=kBrick && m<=kPlaster) || (m>=kSandstone && m<=kMossy);}
+float cellHash(vec2 cell,int salt){return float(hash3(ivec3(floor(cell),salt))>>8u)/16777216.;}
+// x: height 0..1; y: a number that differs from brick to brick, plank to plank, stone to stone;
+// z: 1 in a joint, 0 on the face.
+vec3 earthProfile(uint m,vec2 uv) {
+    if(m==kBrick) {
+        const vec2 brick=vec2(.31,.105);
+        float course=floor(uv.y/brick.y);
+        vec2 q=vec2(uv.x/brick.x+.5*mod(course,2.),uv.y/brick.y);
+        vec2 f=fract(q),edge=min(f,1.-f)*brick;
+        float face=smoothstep(.004,.014,min(edge.x,edge.y));
+        float tone=cellHash(q,5);
+        float pits=noise3(vec3(uv*38.,tone*9.));
+        return vec3(face*(.72+.2*tone+.08*pits)+(1.-face)*.18*noise3(vec3(uv*70.,1.)),tone,1.-face);
+    }
+    if(m==kWood) {
+        const float width=.19;
+        float plank=floor(uv.x/width),tone=cellHash(vec2(plank,0.),9);
+        float along=uv.y+tone*3.7;
+        float f=fract(uv.x/width),gap=smoothstep(.0,.022,min(f,1.-f));
+        float butt=smoothstep(.0,.004,abs(fract(along/2.6)-.5)*2.6-.002);
+        // The grain runs along the plank and bends around knots.
+        float knots=noise3(vec3(uv.x*5.,along*.7,plank*3.1));
+        float grain=noise3(vec3((uv.x+knots*.06)*95.,along*2.2,plank))*.6+noise3(vec3(uv.x*210.,along*5.,plank))*.4;
+        float face=gap*butt;
+        return vec3(face*(.62+.3*grain+.08*knots),tone*.6+.4*grain,1.-face);
+    }
+    if(m==kRust) {
+        const float plate=1.22;
+        vec2 q=uv/plate,f=fract(q),edge=min(f,1.-f)*plate;
+        float seamed=smoothstep(.003,.012,min(edge.x,edge.y));
+        // A row of rivets along every edge of a plate.
+        vec2 r=vec2(mod(uv.x,.2)-.1,mod(uv.y,.2)-.1);
+        float nearEdge=min(edge.x,edge.y);
+        float rivet=(nearEdge>.04&&nearEdge<.16)?1.-smoothstep(.014,.026,length(vec2(min(edge.x,edge.y)-.1,edge.x<edge.y?r.y:r.x))):0.;
+        float scale=noise3(vec3(uv*3.1,4.))+.5*noise3(vec3(uv*11.,7.));
+        float pits=noise3(vec3(uv*46.,2.));
+        return vec3(clamp(seamed*(.55+.12*scale-.14*pits*smoothstep(.7,1.1,scale))+.4*rivet,0.,1.),scale/1.5,1.-seamed);
+    }
+    if(m==kCobble) {
+        // Rounded stones: the nearest of the scattered middles owns the point.
+        vec2 q=uv/.21,cell=floor(q);
+        float nearest=9.,second=9.,tone=0.;
+        for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++) {
+            vec2 c=cell+vec2(i,j);
+            vec2 middle=c+.5+.36*(vec2(cellHash(c,3),cellHash(c,4))-.5)*2.;
+            float d=length(q-middle);
+            if(d<nearest){second=nearest;nearest=d;tone=cellHash(c,6);}else if(d<second)second=d;
+        }
+        float joint=second-nearest; // 0 where two stones meet
+        float dome=smoothstep(0.,.34,joint)*(1.-.35*nearest*nearest);
+        return vec3(dome*(.8+.2*tone)+.05*noise3(vec3(uv*60.,3.)),tone,1.-smoothstep(.0,.12,joint));
+    }
+    if(m==kSandstone) {
+        // Dressed blocks in courses; every fifth course is carved with a row of squares within squares.
+        const vec2 block=vec2(1.24,.62);
+        float course=floor(uv.y/block.y);
+        vec2 q=vec2(uv.x/block.x+.5*mod(course,2.),uv.y/block.y);
+        vec2 f=fract(q),edge=min(f,1.-f)*block;
+        float face=smoothstep(.006,.03,min(edge.x,edge.y));
+        float tone=cellHash(q,15);
+        float strata=noise3(vec3(uv.x*1.3,uv.y*17.,tone*5.))*.6+noise3(vec3(uv*31.,3.))*.4;
+        float carved=1.;
+        if(mod(course,5.)==3.) {
+            vec2 c=abs(vec2(fract(uv.x/.62),f.y)-.5);
+            float ring=max(c.x,c.y);
+            carved=.45+.55*smoothstep(.02,.045,abs(fract(ring*5.+.25)-.5)*.2);
+        }
+        return vec3(face*carved*(.7+.22*strata+.08*tone),.5*tone+.5*strata,max(1.-face,1.-carved));
+    }
+    if(m==kMarble) {
+        // Polished slabs with veins that wander across them.
+        const float slab=.92;
+        vec2 q=uv/slab,f=fract(q),edge=min(f,1.-f)*slab;
+        float face=smoothstep(.002,.008,min(edge.x,edge.y));
+        float wander=noise3(vec3(uv*1.1,4.))*3.+noise3(vec3(uv*3.7,9.))*1.2;
+        float vein=pow(1.-abs(sin((uv.x+uv.y*.6)*2.2+wander*2.4)),9.)+.6*pow(1.-abs(sin((uv.x*.7-uv.y)*3.1+wander*3.)),14.);
+        return vec3(face*(.96-.05*vein),clamp(vein,0.,1.),1.-face);
+    }
+    if(m==kMossy) {
+        // Rough masonry that moss has taken hold of.
+        const vec2 stone=vec2(.58,.29);
+        float course=floor(uv.y/stone.y);
+        vec2 q=vec2(uv.x/stone.x+.37*course,uv.y/stone.y);
+        vec2 f=fract(q),edge=min(f,1.-f)*stone;
+        float face=smoothstep(.006,.035,min(edge.x,edge.y)+.012*noise3(vec3(uv*9.,2.)));
+        float rough=noise3(vec3(uv*14.,6.))*.6+noise3(vec3(uv*47.,7.))*.4;
+        float moss=smoothstep(.5,.72,noise3(vec3(uv*.8,31.))+.35*noise3(vec3(uv*4.3,32.))-.25*face+.2);
+        return vec3(mix(face*(.6+.3*rough),.75+.25*noise3(vec3(uv*90.,8.)),moss),moss,(1.-face)*(1.-moss));
+    }
+    // Plaster: trowel marks, and patches where it has come away from the wall.
+    float sweep=noise3(vec3(uv*vec2(2.2,7.),5.))*.5+noise3(vec3(uv*19.,6.))*.3+noise3(vec3(uv*64.,8.))*.2;
+    float patchy=smoothstep(.97,1.04,noise3(vec3(uv*.9,12.))+.25*noise3(vec3(uv*5.,13.)));
+    return vec3(mix(.55+.3*sweep,.2+.25*noise3(vec3(uv*30.,14.)),patchy),sweep,patchy);
+}
+// Gives a hit on one of these materials its colour, relief and shine. The relief tilts the normal against the
+// slope of the height, taken over a step that grows with the distance so that far walls do not sparkle.
+void dress(inout HitPayload h,vec3 p,vec3 d) {
+    if(!earthen(h.material))return;
+    vec3 n=abs(h.normal);
+    vec3 right=n.y>.68?vec3(1,0,0):(n.x>n.z?vec3(0,0,1):vec3(1,0,0));
+    vec3 up=n.y>.68?vec3(0,0,1):vec3(0,1,0);
+    vec2 uv=vec2(dot(p,right),dot(p,up));
+    if(h.material==kWood&&n.y<=.68&&n.x>n.z){uv=vec2(uv.y,uv.x);vec3 t=right;right=up;up=t;} // boards lie along a beam
+    float reach=h.t*length(frame.up.xyz)*2./float(gl_LaunchSizeEXT.y)/max(.15,abs(dot(d,h.normal)));
+    float step=max(.0025,reach*1.5);
+    vec3 here=earthProfile(h.material,uv);
+    float du=earthProfile(h.material,uv+vec2(step,0)).x-here.x,dv=earthProfile(h.material,uv+vec2(0,step)).x-here.x;
+    // Metres between the lowest and the highest point of each material.
+    float depth=h.material==kBrick?.011:h.material==kWood?.004:h.material==kRust?.006:h.material==kCobble?.03:
+                h.material==kSandstone?.022:h.material==kMarble?.0015:h.material==kMossy?.02:.005;
+    vec3 slope=(right*du+up*dv)*(depth/step)*clamp(.03/max(reach,.0001),0.,1.);
+    slope*=min(1.,1.4/max(length(slope),.00001));
+    vec3 tilted=normalize(h.normal-slope);
+    if(dot(tilted,d)<0.)h.normal=tilted;
+
+    float height=here.x,tone=here.y,joint=here.z;
+    vec3 c=h.albedo;
+    float shine=.02;
+    if(h.material==kBrick) {
+        c=mix(c*(.5+.8*tone),vec3(.33,.31,.28),joint)*(.8+.3*noise3(vec3(uv*.7,3.)));
+        c=mix(c,vec3(.05,.045,.04),.5*smoothstep(.55,.9,noise3(vec3(uv.x*.6,uv.y*.25,21.)))); // soot runs down
+    } else if(h.material==kWood) {
+        c*=(.42+.95*tone)*mix(1.,.22,joint);
+        shine=.02+.05*(1.-joint)*tone;
+    } else if(h.material==kRust) {
+        float rust=smoothstep(.5,.85,tone+.25*noise3(vec3(uv*17.,9.)));
+        c=mix(vec3(.21,.22,.23),c*vec3(.95,.55,.32),rust)*(.6+.5*height)*mix(1.,.3,joint);
+        shine=mix(.075,.012,rust);
+    } else if(h.material==kCobble) {
+        c*=(.5+.75*tone)*mix(1.,.22,joint);
+        shine=.03+.05*height*(1.-joint); // worn tops
+    } else if(h.material==kSandstone) {
+        c*=(.72+.45*tone)*mix(1.,.45,joint)*(.8+.3*noise3(vec3(uv*.4,23.)));
+    } else if(h.material==kMarble) {
+        // On a floor dark and light slabs alternate; both are polished enough to mirror the room.
+        bool dark=n.y>.68&&mod(floor(uv.x/.92)+floor(uv.y/.92),2.)>.5;
+        c=mix(dark?c*vec3(.16,.22,.2):c,dark?vec3(.75,.72,.6):c*vec3(.35,.33,.36),tone*.8)*mix(1.,.3,joint);
+        shine=.2*(1.-joint);
+    } else if(h.material==kMossy) {
+        c=mix(c*(.55+.6*height)*mix(1.,.4,joint),vec3(.10,.19,.05)*(.6+.8*height),tone);
+    } else {
+        c=mix(c*(.8+.3*tone),vec3(.45,.21,.15),joint)*(.75+.35*noise3(vec3(uv*.5,17.)));
+    }
+    // Light does not reach the bottom of a joint.
+    h.albedo=c*(.55+.45*smoothstep(0.,.5,height));
+    h.reflectivity=shine;
+}
+// How tight the highlight of a material is.
+float shininess(uint m){return m==kMarble?140.:m==kWood?70.:m==kCobble?48.:m==kRust?22.:m==kBrick||m==kPlaster||m==kSandstone||m==kMossy?9.:36.;}
 vec3 finish(HitPayload h,vec3 p) {
+    if(earthen(h.material))return h.albedo;
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);
     float stains=noise3(p*1.43)+.46*noise3(p*4.6);
