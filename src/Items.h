@@ -34,7 +34,7 @@ struct Pickup {
     Vec3 at; // on the floor
 };
 
-inline constexpr std::array<Pickup, 92> pickups{{
+inline constexpr std::array<Pickup, 151> pickups{{
     {Item::Health, {40.5f, floorY, 2.5f}},
     {Item::Health, {56.9f, floorY + .6f, -7}},
     {Item::Health, {14.5f, floorY, -40}},
@@ -90,6 +90,13 @@ inline constexpr std::array<Pickup, 92> pickups{{
     {Item::Health, {88.8f, floorY, 38}},
     {Item::Rockets, {108.8f, floorY, 38}},
     {Item::Cells, {88.8f, floorY, 58}},
+    {Item::Shells, {-9, floorY, 15}},
+    {Item::Shells, {41, floorY, -21}},
+    {Item::Shells, {77, floorY, -51}},
+    {Item::Nails, {77, floorY, -23}},
+    {Item::Shells, {111, floorY, -20}},
+    {Item::Nails, {81.5f, floorY, 34}},
+    {Item::Shells, {108.8f, floorY, 58}},
     // ---- The foundry ----
     {Item::Shells, {24, floorY, 112}},
     {Item::Health, {42, floorY, 108}},
@@ -112,6 +119,35 @@ inline constexpr std::array<Pickup, 92> pickups{{
     {Item::Health, {51.6f, floorY, 166}},
     {Item::Rockets, {51.5f, floorY, 186.6f}},
     {Item::Cells, {72.5f, floorY, 186.6f}},
+    {Item::Shells, {36.6f, floorY, 122.4f}},
+    {Item::Shells, {46, floorY, 126}},
+    {Item::Nails, {78, floorY, 162}},
+    {Item::Shells, {46, floorY, 162}},
+    {Item::Nails, {17.5f, floorY, 150}},
+    {Item::Shells, {82, floorY, 98}},
+    // Rail yard
+    {Item::Shells, {125.5f, floorY, 126}},
+    {Item::Nails, {146, floorY, 158}},
+    {Item::Health, {118, floorY, 158}},
+    {Item::Rockets, {146, floorY, 141}},
+    {Item::Cells, {124, floorY, 137}},
+    {Item::Armour, {136.5f, floorY, 158}},
+    // Coal mine
+    {Item::Health, {146, floorY, 122}},
+    {Item::Shells, {130, floorY, 94}},
+    {Item::Nails, {146, floorY, 106.5f}},
+    {Item::Rockets, {114, floorY, 114}},
+    {Item::Health, {114, floorY, 106}},
+    {Item::Cells, {124, floorY, 94}},
+    {Item::Keycard, {115, floorY, 95}},
+    // Stables
+    {Item::Shells, {16, floorY, 174.5f}},
+    {Item::Nails, {48, floorY, 166}},
+    {Item::Health, {16, floorY, 185}},
+    {Item::Health, {48, floorY, 185}},
+    {Item::Rockets, {30, floorY, 189.5f}},
+    {Item::Armour, {42, floorY, 189.5f}},
+    {Item::Cells, {18, floorY, 189.5f}},
     // ---- The temple ----
     {Item::Shells, {54, floorY, 222}},
     {Item::Health, {74, floorY, 222}},
@@ -131,6 +167,35 @@ inline constexpr std::array<Pickup, 92> pickups{{
     {Item::Nails, {90, floorY, 283}},
     {Item::Health, {50, floorY, 278}},
     {Item::Health, {78, floorY, 278}},
+    {Item::Shells, {74, floorY, 238}},
+    {Item::Nails, {54, floorY, 238}},
+    {Item::Shells, {86, floorY, 262}},
+    {Item::Shells, {38, floorY, 274}},
+    {Item::Nails, {118, floorY, 262}},
+    // Tomb of kings
+    {Item::Health, {118, floorY, 280}},
+    {Item::Shells, {118, floorY, 288}},
+    {Item::Nails, {121.5f, floorY, 273.8f}},
+    {Item::Rockets, {121.5f, floorY, 298.2f}},
+    {Item::Cells, {138, floorY, 285}},
+    {Item::Keycard, {142.6f, floorY + .4f, 286}}, // on the dais of the king
+    // Catacombs
+    {Item::Shells, {10, floorY, 278}},
+    {Item::Health, {46, floorY, 278}},
+    {Item::Nails, {46, floorY, 288}},
+    {Item::Rockets, {10, floorY, 290}},
+    {Item::Health, {10, floorY, 302}},
+    {Item::Cells, {46, floorY, 302}},
+    {Item::Armour, {30, floorY, 290}},
+    // Library
+    {Item::Shells, {10, floorY, 306}},
+    {Item::Nails, {28, floorY, 321}},
+    {Item::Health, {10, floorY, 330}},
+    {Item::Health, {46, floorY, 330}},
+    {Item::Rockets, {24, floorY, 330}},
+    {Item::Cells, {46, floorY, 316}},
+    {Item::Armour, {28, floorY, 306}},
+    {Item::Shells, {44, floorY, 306}},
     {Item::Keycard, {27.15f, floorY + .4f, -33.4f}}, // on the dais of the command deck
 }};
 
@@ -188,14 +253,26 @@ inline constexpr float kRocketSpeed = 26, kRocketRadius = 4.5f;                 
 inline constexpr float kBarrelHealth = 50, kBarrelRadius = 4.f, kBarrelDamage = 90; // a barrel takes two shells
 inline constexpr float kGrenadeRadius = 3.f;
 
-// These doors stay locked until the keycard is found: both ways into the hangar, and the gateway.
-inline constexpr unsigned kLockedDoors = 1u << 5 | 1u << 8 | 1u << 12;
+// Every level has a key, and doors that stay locked until it is found.
+struct Lock {
+    unsigned doors;                  // one bit per door
+    std::string_view found, missing; // what the player is told with the key, and at a locked door
+};
+inline constexpr std::array<Lock, 3> kLocks{{
+    // Both ways into the hangar, and the gateway.
+    {1u << 5 | 1u << 8 | 1u << 12, "KEYCARD - THE HANGAR AND THE GATEWAY ARE UNLOCKED", "KEYCARD REQUIRED"},
+    // The short cut from the mine to the boiler house, and the stables on the way to the crypt.
+    {1u << 25 | 1u << 26, "SILVER KEY - THE STABLES ARE UNLOCKED", "SILVER KEY REQUIRED"},
+    // The fire pit, through which the way round to the sanctum leads.
+    {1u << 22, "GOLD KEY - THE FIRE PIT IS UNLOCKED", "GOLD KEY REQUIRED"},
+}};
 // The level ends for whoever steps into the portal of the gateway.
 inline constexpr Vec3 kPortal{gpu::kPortalX, floorY + .5f, gpu::kPortalZ};
 inline constexpr float kPortalRadius = 2.f;
 // The game has three levels: the base, the foundry and the temple. Each ends in the middle of a portal,
 // which sets the player down where the next one begins; the last portal ends the game.
 inline constexpr int kLevels = 3;
+static_assert(kLocks.size() == kLevels);
 inline constexpr std::array<Vec3, kLevels> kGoals{{
     kPortal,
     {gpu::kExitX, floorY + .5f, gpu::kExitZ},
@@ -208,7 +285,12 @@ struct Arrival {
 };
 inline constexpr std::array<Arrival, kLevels> kArrivals{{
     {{-4.9f, floorY, 13.18f}, .18f, "FIND THE KEYCARD AND REACH THE PORTAL"},
-    {{30, floorY, 112}, 1.5708f, "THE FOUNDRY - FIND THE WAY OUT"},
-    {{64, floorY, 226}, 3.14159f, "THE TEMPLE - REACH THE SANCTUM"},
+    {{30, floorY, 112}, 1.5708f, "THE FOUNDRY - FIND THE SILVER KEY"},
+    {{64, floorY, 226}, 3.14159f, "THE TEMPLE - FIND THE GOLD KEY"},
 }};
 inline constexpr float kLavaBurn = 12, kLavaEvery = .3f; // health lost in lava, and how often, seconds
+
+// A fallen enemy leaves a backpack with rounds; the oldest one goes when there are too many.
+inline constexpr unsigned kPacks = 12;
+// With every weapon empty, a shell turns up in the player's pockets this often, seconds.
+inline constexpr float kSpareShell = 2.5f;

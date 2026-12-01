@@ -1,8 +1,10 @@
-// The third level: a temple of sandstone and marble, with a hall of pillars, an atrium open to the sky, a pit
-// of lava and the sanctum where the last portal stands.
+// The third level: a temple of sandstone and marble, with a hall of pillars, an atrium open to the sky, a
+// treasury and the tomb behind it, a pit of lava, and beyond that the catacombs and the library through
+// which the sanctum with the last portal is reached.
 #include "Builder.h"
 #include "Items.h"
 
+#include <array>
 #include <cmath>
 
 namespace {
@@ -64,6 +66,54 @@ void chest(Builder &b, Vec3 base, bool alongX) {
               alongX ? Vec3{.09f, .86f, size.z + .04f} : Vec3{size.x + .04f, .86f, .09f});
 }
 
+// A coffin of marble with a gilded lid on a plinth, lying along X or Z.
+void sarcophagus(Builder &b, Vec3 base, bool alongX, float length = 2.6f) {
+    const auto size = [&](float along, float height, float across) {
+        return alongX ? Vec3{along, height, across} : Vec3{across, height, along};
+    };
+    b.box(Sandstone, base + Vec3{0, .15f, 0}, size(length + .5f, .3f, 1.7f), true);
+    b.box(Marble, base + Vec3{0, .75f, 0}, size(length, .9f, 1.2f), true);
+    b.box(Gold, base + Vec3{0, 1.26f, 0}, size(length + .1f, .12f, 1.3f));
+    b.box(Gold, base + Vec3{0, 1.36f, 0}, size(length * .5f, .08f, .5f));
+}
+
+// A bookcase along X with books on both faces.
+void bookcase(Builder &b, Vec3 base, float length) {
+    constexpr float height = 3.2f, depth = .8f;
+    constexpr std::array<Finish, 5> bindings{Crimson, Slate, Olive, Copper, Mark};
+    b.box(Timber, base + Vec3{0, height * .5f, 0}, {length, height, depth}, true);
+    const int columns = static_cast<int>(length / .9f);
+    for (int row = 0; row < 4; ++row)
+        for (int k = 0; k < columns; ++k) {
+            const float x = (float(k) + .5f) * length / float(columns) - length * .5f;
+            const Finish binding = bindings[static_cast<std::size_t>((k * 3 + row * 2) % 5)];
+            for (const float side : {-1.f, 1.f})
+                b.box(binding, base + Vec3{x, .5f + .72f * float(row), side * (depth * .5f + .01f)}, {.76f, .5f, .02f});
+        }
+}
+
+// A reading table with an open book and a candle.
+void table(Builder &b, Vec3 base) {
+    b.box(Planks, base + Vec3{0, .8f, 0}, {2.6f, .1f, 1.2f});
+    for (const float x : {-1.15f, 1.15f})
+        for (const float z : {-.45f, .45f})
+            b.box(Timber, base + Vec3{x, .375f, z}, {.12f, .75f, .12f});
+    b.box(Mark, base + Vec3{-.3f, .87f, 0}, {.6f, .04f, .42f});
+    b.box(Crimson, base + Vec3{-.3f, .86f, 0}, {.66f, .02f, .46f});
+    b.tube(Gold, base + Vec3{.8f, .85f, .2f}, base + Vec3{.8f, 1.f, .2f}, .05f, 8);
+    b.box(Amber, base + Vec3{.8f, 1.06f, .2f}, {.04f, .1f, .04f});
+    b.block(base - Vec3{1.3f, 0, .6f}, base + Vec3{1.3f, .85f, .6f});
+    b.light(base + Vec3{.8f, 1.5f, .2f}, kFlame * .25f, .2f, true);
+}
+
+// A lamp of gold hung from a roof at `roof`.
+void chandelier(Builder &b, Vec3 under, float roof, Vec3 rgb) {
+    b.box(Gold, {under.x, roof - 1.6f, under.z}, {1.1f, .5f, 1.1f});
+    b.box(Amber, {under.x, roof - 1.95f, under.z}, {.8f, .2f, .8f});
+    b.tube(Iron, {under.x, roof - 1.35f, under.z}, {under.x, roof, under.z}, .03f, 6);
+    b.light({under.x, roof - 2.4f, under.z}, rgb, .6f);
+}
+
 void buildAntechamber(Builder &b) {
     constexpr int id = sector::antechamber;
     b.group(id);
@@ -104,12 +154,16 @@ void buildPillars(Builder &b) {
     b.box(Crimson, {64, F + .006f, 258}, {3.f, .012f, 34.4f});
     for (const float x : {62.4f, 65.6f})
         b.box(Gold, {x, F + .008f, 258}, {.12f, .012f, 34.4f});
-    for (const float z : {249.f, 267.f}) {
-        b.box(Gold, {64, s.roof - 1.6f, z}, {1.1f, .5f, 1.1f});
-        b.box(Amber, {64, s.roof - 1.95f, z}, {.8f, .2f, .8f});
-        b.tube(Iron, {64, s.roof - 1.35f, z}, {64, s.roof, z}, .03f, 6);
-        b.light({64, s.roof - 2.4f, z}, {34, 24, 12}, .6f);
-    }
+    for (const float z : {249.f, 267.f})
+        chandelier(b, {64, 0, z}, s.roof, {34, 24, 12});
+    // The great door of the sanctum has been walled up and sealed with gold: the way there leads round
+    // through the fire.
+    const Frame south = wallFrame(id, Side::zHi);
+    b.box(Gold, south.at(0, F + 2.3f, .03f), south.size(5.f, 4.6f, .06f));
+    b.box(Sandstone, south.at(0, F + 2.1f, .08f), south.size(4.2f, 4.2f, .06f));
+    b.box(Gold, south.at(0, F + 2.1f, .12f), south.size(.16f, 4.2f, .04f));
+    b.box(Gold, south.at(0, F + 2.4f, .13f), south.size(1.3f, 1.3f, .04f));
+    label(b, "SEALED", south.at(0, F + 4.9f, .08f), south.n, .09f);
     guardian(b, {43.f, F, 246.5f}, {1, 0, 0});
     guardian(b, {85.f, F, 269.5f}, {-1, 0, 0});
     for (const float x : {42.f, 86.f})
@@ -199,7 +253,8 @@ void buildTreasury(Builder &b) {
     }
     for (int i = 0; i < 4; ++i) {
         chest(b, {s.x0 + 1.f, F, 276.f + float(i) * 3.4f}, false);
-        chest(b, {s.x1 - 1.f, F, 278.f + float(i) * 3.4f}, false);
+        if (i == 0 || i == 3) // the door of the tomb is between them
+            chest(b, {s.x1 - 1.f, F, 278.f + float(i) * 3.4f}, false);
     }
     column(b, {96.f, F, 282.f}, .6f, s.roof, Sandstone);
     column(b, {110.f, F, 282.f}, .6f, s.roof, Sandstone);
@@ -232,12 +287,105 @@ void buildSanctum(Builder &b) {
         for (const float z : {288.f, 297.f})
             brazier(b, {x, F, z});
     b.box(Crimson, {cx, F + .006f, 287.f}, {3.f, .012f, 21.f});
-    b.box(Gold, {cx, s.roof - 1.5f, 290.f}, {1.3f, .5f, 1.3f});
-    b.box(Amber, {cx, s.roof - 1.85f, 290.f}, {1.f, .2f, 1.f});
-    b.light({cx, s.roof - 2.4f, 290.f}, {36, 26, 13}, .6f);
+    chandelier(b, {cx, 0, 290.f}, s.roof, {36, 26, 13});
     barrel(b, {50.f, F, 300.f});
     barrel(b, {78.f, F, 296.f});
     plaque(b, "SANCTUM", wallFrame(id, Side::zLo), -9.f, 9.4f, .2f);
+}
+
+void buildTomb(Builder &b) {
+    constexpr int id = sector::tomb;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Marble, false, kStone);
+    // The lesser kings lie in two rows; the greatest on a dais at the far end, with the key at his feet.
+    for (const float x : {123.5f, 130.f, 136.5f})
+        for (const float z : {277.f, 295.f})
+            sarcophagus(b, {x, F, z}, false);
+    b.box(Sandstone, {144, F + .2f, 286}, {7.4f, .4f, 10.f}, true);
+    sarcophagus(b, {145.6f, F + .4f, 286}, false, 3.4f);
+    b.box(Crimson, {128.3f, F + .006f, 286}, {24.f, .012f, 2.4f});
+    for (const float z : {284.9f, 287.1f})
+        b.box(Gold, {128.3f, F + .008f, z}, {24.f, .012f, .1f});
+    guardian(b, {144.6f, F, 277.4f}, {-1, 0, 0});
+    guardian(b, {144.6f, F, 294.6f}, {-1, 0, 0});
+    for (const float z : {276.f, 296.f})
+        column(b, {119.6f, F, z}, .6f, s.roof);
+    for (const float z : {281.6f, 290.4f})
+        brazier(b, {139.f, F, z});
+    brazier(b, {117.4f, F, 273.6f});
+    brazier(b, {117.4f, F, 298.4f});
+    chandelier(b, {130, 0, 286}, s.roof, {26, 18, 9});
+    for (const float x : {127.f, 133.2f}) {
+        urn(b, {x, F, 273.2f});
+        urn(b, {x, F, 298.8f}, Mossy);
+    }
+    chest(b, {146.6f, F, 298.4f}, true);
+    chest(b, {146.6f, F, 273.6f}, true);
+    barrel(b, {140.f, F, 298.6f});
+    plaque(b, "TOMB OF KINGS", wallFrame(id, Side::xHi), 0, 6.5f, .13f);
+}
+
+void buildCatacombs(Builder &b) {
+    constexpr int id = sector::catacombs;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Sandstone, false, {Mossy, Sandstone, Sandstone, false});
+    // Two walls turn the vault into one passage that doubles back twice; the dead lie along them.
+    const float height = s.roof - F;
+    b.box(Mossy, {22.3f, F + height * .5f, 285.3f}, {28.f, height, 1.f}, true);
+    b.box(Mossy, {33.7f, F + height * .5f, 294.7f}, {28.f, height, 1.f}, true);
+    column(b, {37.f, F, 285.3f}, .6f, s.roof, Mossy);
+    column(b, {19.f, F, 294.7f}, .6f, s.roof, Mossy);
+    for (const float x : {12.f, 18.f, 30.f})
+        sarcophagus(b, {x, F, 283.95f}, true, 2.2f);
+    for (const float x : {14.f, 22.f})
+        sarcophagus(b, {x, F, 286.65f}, true, 2.2f);
+    for (const float x : {28.f, 36.f, 44.f}) {
+        sarcophagus(b, {x, F, 293.35f}, true, 2.2f);
+        sarcophagus(b, {x - 2, F, 296.05f}, true, 2.2f);
+    }
+    for (const float x : {13.f, 16.f, 33.f, 36.f, 40.f, 43.f})
+        urn(b, {x, F, 277.f}, x < 30 ? Mossy : Sandstone);
+    for (const float x : {30.f, 34.f, 38.f, 42.f})
+        urn(b, {x, F, 303.f}, Mossy);
+    brazier(b, {10.f, F, 281.5f});
+    brazier(b, {40.f, F, 280.f});
+    brazier(b, {46.f, F, 291.f});
+    brazier(b, {12.f, F, 293.f});
+    brazier(b, {45.f, F, 299.5f});
+    brazier(b, {27.f, F, 302.6f});
+    b.light({28, F + 3.6f, 290}, kGlow * .5f, .3f);
+    plaque(b, "CATACOMBS", wallFrame(id, Side::zLo), 12.f, 4.5f, .12f);
+}
+
+void buildLibrary(Builder &b) {
+    constexpr int id = sector::library;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Planks, false, {Sandstone, Planks, Timber});
+    // Three rows of bookcases either side of the middle aisle, and tables to read at.
+    for (const float z : {315.f, 321.f, 327.f})
+        for (const float x : {17.f, 39.f})
+            bookcase(b, {x, F, z}, 12.f);
+    table(b, {28.f, F, 315.f});
+    table(b, {28.f, F, 327.f});
+    table(b, {32.f, F, 310.f});
+    table(b, {38.f, F, 310.f});
+    chandelier(b, {28, 0, 310}, s.roof, {30, 22, 11});
+    chandelier(b, {28, 0, 321}, s.roof, {30, 22, 11});
+    // A globe of gold on a stand of timber against the far wall.
+    b.box(Timber, {28, F + .5f, 330.6f}, {1.1f, 1.f, 1.1f}, true);
+    ball(b, Gold, {28, F + 1.65f, 330.6f}, .7f);
+    b.tube(Iron, {28, F + .9f, 330.6f}, {28, F + 2.5f, 330.6f}, .03f, 6);
+    brazier(b, {12.6f, F, 305.2f});
+    brazier(b, {9.4f, F, 331.f});
+    brazier(b, {46.6f, F, 331.f});
+    urn(b, {46.8f, F, 312.6f});
+    urn(b, {9.2f, F, 312.6f}, Mossy);
+    looseCrate(b, {24.6f, F, 309.f}, .9f, .9f);
+    barrel(b, {42.f, F, 330.6f}, Olive);
+    plaque(b, "LIBRARY", wallFrame(id, Side::zLo), 14.f, 7.f, .16f);
 }
 
 } // namespace
@@ -249,4 +397,7 @@ void buildTemple(Builder &b) {
     buildFirePit(b);
     buildTreasury(b);
     buildSanctum(b);
+    buildTomb(b);
+    buildCatacombs(b);
+    buildLibrary(b);
 }

@@ -183,7 +183,8 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     const Cast::Loaded armour = cast.load("armor.mdl"), superShotgun = cast.load("g_shot.mdl"),
                        nailgun = cast.load("g_nail.mdl"), superNailgun = cast.load("g_nail2.mdl"),
                        grenades = cast.load("g_rock.mdl"), launcher = cast.load("g_rock2.mdl"),
-                       thunderbolt = cast.load("g_light.mdl");
+                       thunderbolt = cast.load("g_light.mdl"), silverKey = cast.load("m_s_key.mdl"),
+                       goldKey = cast.load("m_g_key.mdl");
     scene.slots.items = static_cast<unsigned>(scene.placements.size());
     for (const Pickup &pickup : pickups) {
         const unsigned slot = cast.slot();
@@ -225,12 +226,22 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
             cast.show(launcher, slot);
             break;
         case Item::Keycard:
-            cast.show(keycard, slot);
+            // A card on the base, a silver key in the foundry and a gold one in the temple.
+            if (const int level = sectors[static_cast<std::size_t>(sectorAt(pickup.at))].level; level == 0)
+                cast.show(keycard, slot);
+            else
+                cast.show(level == 1 ? silverKey : goldKey, slot);
             break;
         case Item::Count:
             break;
         }
     }
+
+    // ---- The backpacks that fallen enemies leave ----
+    const Cast::Loaded pack = cast.load("backpack.mdl");
+    scene.slots.packs = static_cast<unsigned>(scene.placements.size());
+    for (unsigned i = 0; i < kPacks; ++i)
+        cast.show(pack, cast.slot());
 
     // ---- The weapons in the player's hands share one placement; their shot runs back into the rest ----
     scene.slots.weapon = cast.slot();

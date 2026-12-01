@@ -95,7 +95,7 @@ struct PoolSurface {
 // Groups of Scene::placements; each number is the first placement of its group.
 struct Slots {
     unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, props{}, rockets{}, puffs{}, sparks{}, debris{}, beam{},
-        body{};
+        body{}, packs{};
 };
 inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = 40, kSparks = 32, kDebris = 16;
 // A puff of fire is drawn in this many stages from white heat to thin smoke.

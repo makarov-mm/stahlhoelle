@@ -85,7 +85,7 @@ struct Spawn {
     Vec3 post, beat;
 };
 
-inline constexpr std::array<Spawn, 79> spawns{{
+inline constexpr std::array<Spawn, 114> spawns{{
     {Kind::Enforcer, {21, floorY, -14.5f}, {31, floorY, -14.5f}},
     {Kind::Enforcer, {48.5f, floorY + 4.2f, 8.55f}, {73.8f, floorY + 4.2f, 8.55f}}, // along the gallery rail
     {Kind::Enforcer, {29.7f, floorY + .4f, -35.2f}, {29.7f, floorY + .4f, -35.2f}},
@@ -156,6 +156,28 @@ inline constexpr std::array<Spawn, 79> spawns{{
     {Kind::Shambler, {62, floorY, 173.5f}, {62, floorY, 173.5f}},
     {Kind::HellKnight, {56.5f, floorY, 170.5f}, {56.5f, floorY, 170.5f}},
     {Kind::HellKnight, {67.5f, floorY, 170.5f}, {67.5f, floorY, 170.5f}},
+    // Rail yard
+    {Kind::Ogre, {136.5f, floorY, 143}, {136.5f, floorY, 143}},
+    {Kind::Grunt, {124, floorY, 139}, {124, floorY, 150}},
+    {Kind::Grunt, {136.5f, floorY, 131}, {136.5f, floorY, 155}},
+    {Kind::Enforcer, {145, floorY, 139}, {145, floorY, 139}},
+    {Kind::Fiend, {128, floorY, 128}, {128, floorY, 128}},
+    {Kind::Dog, {119, floorY, 147}, {119, floorY, 147}},
+    // Coal mine
+    {Kind::Knight, {130, floorY, 118}, {130, floorY, 118}},
+    {Kind::Knight, {134, floorY, 112}, {134, floorY, 112}},
+    {Kind::Dog, {140, floorY, 110}, {140, floorY, 110}},
+    {Kind::Dog, {120, floorY, 119}, {120, floorY, 119}},
+    {Kind::Fiend, {135, floorY, 96.5f}, {135, floorY, 96.5f}},
+    {Kind::HellKnight, {117, floorY, 100}, {117, floorY, 100}},
+    {Kind::Ogre, {142, floorY, 99}, {142, floorY, 99}},
+    // Stables
+    {Kind::Dog, {26, floorY, 174}, {26, floorY, 174}},
+    {Kind::Dog, {33, floorY, 181}, {33, floorY, 181}},
+    {Kind::Dog, {44, floorY, 174}, {44, floorY, 174}},
+    {Kind::Knight, {22, floorY, 186}, {46, floorY, 186}},
+    {Kind::Knight, {38, floorY, 170}, {38, floorY, 170}},
+    {Kind::Ogre, {30, floorY, 180}, {30, floorY, 180}},
     // ---- The temple: antechamber ----
     {Kind::Knight, {58, floorY, 236}, {58, floorY, 236}},
     {Kind::Knight, {70, floorY, 236}, {70, floorY, 236}},
@@ -184,13 +206,37 @@ inline constexpr std::array<Spawn, 79> spawns{{
     {Kind::HellKnight, {54, floorY, 284}, {54, floorY, 284}},
     {Kind::HellKnight, {74, floorY, 284}, {74, floorY, 284}},
     {Kind::Fiend, {64, floorY, 283}, {64, floorY, 283}},
+    // Tomb of kings
+    {Kind::Shambler, {136.5f, floorY, 286}, {136.5f, floorY, 286}},
+    {Kind::HellKnight, {127, floorY, 281.5f}, {127, floorY, 281.5f}},
+    {Kind::HellKnight, {127, floorY, 290.5f}, {127, floorY, 290.5f}},
+    {Kind::Knight, {133.2f, floorY, 281}, {133.2f, floorY, 291}},
+    // Catacombs
+    {Kind::Knight, {36, floorY, 280}, {12, floorY, 280}},
+    {Kind::Knight, {44, floorY, 282.5f}, {44, floorY, 282.5f}},
+    {Kind::Fiend, {40, floorY, 290}, {40, floorY, 290}},
+    {Kind::HellKnight, {16, floorY, 290.5f}, {16, floorY, 290.5f}},
+    {Kind::Fiend, {40, floorY, 299.8f}, {40, floorY, 299.8f}},
+    {Kind::Knight, {12, floorY, 299.5f}, {12, floorY, 299.5f}},
+    // Library
+    {Kind::Enforcer, {44, floorY, 312.6f}, {12, floorY, 312.6f}},
+    {Kind::HellKnight, {28, floorY, 318}, {28, floorY, 318}},
+    {Kind::Ogre, {28, floorY, 323.6f}, {28, floorY, 323.6f}},
+    {Kind::Grunt, {46.4f, floorY, 316}, {46.4f, floorY, 329}},
+    {Kind::Knight, {9.6f, floorY, 320}, {9.6f, floorY, 320}},
+    {Kind::Fiend, {17, floorY, 318}, {17, floorY, 318}},
 }};
 
 // What a tick or a shot did, for the sound and for the player.
 struct Combat {
+    struct Fall {
+        Kind kind;
+        Vec3 at;
+    };
     unsigned lasers{}, shots{}, bites{}, pains{}, deaths{}, alerts{}, blasts{};
     float damage{};             // dealt to the player
     std::vector<Vec3> grenades; // where grenades have landed
+    std::vector<Fall> falls;    // who has fallen, and where
 };
 
 class Garrison {

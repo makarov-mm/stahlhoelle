@@ -199,7 +199,7 @@ void buildDepot(Builder &);
 void buildLaboratory(Builder &);
 void buildPumps(Builder &);
 void buildGateway(Builder &);
-void buildFoundry(Builder &); // the seven sectors of the second level
-void buildTemple(Builder &);  // the six sectors of the third level
+void buildFoundry(Builder &); // the ten sectors of the second level
+void buildTemple(Builder &);  // the nine sectors of the third level
 // The ring of iron blocks around a rift whose middle is `hub`; it stands across Z.
 void riftGate(Builder &, Vec3 hub);

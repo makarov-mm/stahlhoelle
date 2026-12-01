@@ -189,6 +189,7 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     if (enemy.health <= 0) {
         enemy.mode = Mode::Dying;
         ++combat.deaths;
+        combat.falls.push_back({spawns[i].kind, enemy.position});
     } else {
         enemy.mode = Mode::Pain;
         ++combat.pains;

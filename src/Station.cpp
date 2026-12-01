@@ -27,6 +27,18 @@ constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{11
     kArcFlash{6, 12, 26};
 constexpr Vec3 kChest{0, .9f, 0};
 
+// The rounds in the backpack of each kind of enemy, by Ammo; a dog carries nothing.
+constexpr std::array<std::array<int, static_cast<std::size_t>(Ammo::Count)>, breeds.size()> kPackRounds{{
+    {4, 0, 0, 6},    // Enforcer
+    {},              // Dog
+    {6, 0, 0, 0},    // Grunt
+    {4, 10, 0, 0},   // Knight
+    {4, 0, 2, 0},    // Ogre
+    {6, 15, 0, 0},   // Fiend
+    {6, 15, 0, 0},   // HellKnight
+    {10, 25, 3, 12}, // Shambler
+}};
+
 } // namespace
 
 unsigned Station::openDoors() const {
@@ -34,6 +46,22 @@ unsigned Station::openDoors() const {
     for (std::size_t i = 0; i < phase_.size(); ++i)
         mask |= unsigned(phase_[i] > 0) << i;
     return mask;
+}
+
+unsigned Station::lockedDoors() const {
+    unsigned mask = 0;
+    for (std::size_t level = 0; level < kLocks.size(); ++level)
+        if (!((loadout.keys >> level) & 1u))
+            mask |= kLocks[level].doors;
+    return mask;
+}
+
+void Station::drop(std::vector<Combat::Fall> &falls) {
+    for (const Combat::Fall &fall : falls)
+        if (std::ranges::any_of(kPackRounds[static_cast<std::size_t>(fall.kind)],
+                                [](int rounds) { return rounds > 0; }))
+            packs_[packHead_++ % packs_.size()] = {fall.at, fall.kind, true};
+    falls.clear();
 }
 
 void Station::notify(std::string_view text) {
@@ -118,8 +146,8 @@ void Station::collect(Scene &scene, Vec3 feet) {
                 take = arm(Weapon::Thunderbolt);
                 break;
             case Item::Keycard:
-                loadout.keycard = true;
-                notify("KEYCARD - THE HANGAR AND THE GATEWAY ARE UNLOCKED");
+                loadout.keys |= 1u << level();
+                notify(kLocks[static_cast<std::size_t>(level())].found);
                 break;
             case Item::Count:
                 break;
@@ -134,11 +162,32 @@ void Station::collect(Scene &scene, Vec3 feet) {
             placement.stand(pickup.at + Vec3{0, .12f + .06f * std::sin(spin_ * 1.7f + float(i)), 0}, spin_ + float(i));
         scene.place(scene.slots.items + static_cast<unsigned>(i), placement);
     }
+    // A backpack is taken if any of its rounds can still be carried.
+    for (std::size_t i = 0; i < packs_.size(); ++i) {
+        Pack &pack = packs_[i];
+        if (const Vec3 d = feet - pack.at; pack.lies && std::hypot(d.x, d.z) < kGrab && std::abs(d.y) < 1.2f) {
+            const auto &rounds = kPackRounds[static_cast<std::size_t>(pack.kind)];
+            for (std::size_t kind = 0; kind < rounds.size(); ++kind)
+                if (int &carried = loadout.ammo[kind]; rounds[kind] > 0 && carried < supplies[kind].most) {
+                    carried = std::min(supplies[kind].most, carried + rounds[kind]);
+                    pack.lies = false;
+                }
+            if (!pack.lies) {
+                notify("BACKPACK");
+                ++pickedUp;
+            }
+        }
+        Placement placement{.shown = pack.lies, .room = sectorAt(pack.at)};
+        if (placement.shown)
+            placement.stand(pack.at + Vec3{0, .1f, 0}, spin_ + float(i));
+        scene.place(scene.slots.packs + static_cast<unsigned>(i), placement);
+    }
 }
 
 void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share) {
     ++combat.blasts;
     garrison_.blast(centre, radius, damage, combat);
+    drop(combat.falls);
     props_.blast(centre, radius, damage);
     if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0) {
         hurt(damage * share * part);
@@ -228,10 +277,20 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
     if (!scene.freezeFx && !complete && !dead) {
         elapsed += dt;
+        // Nobody is left without a single round: shells turn up one by one.
+        spare_ = std::ranges::any_of(
+                     guns, [&](const Gun &gun) { return loadout.ready(static_cast<Weapon>(&gun - guns.data())); })
+                     ? 0
+                     : spare_ + dt;
+        if (spare_ >= kSpareShell) {
+            ++loadout.rounds(Ammo::Shells);
+            spare_ = 0;
+        }
         spin_ = std::fmod(spin_ + dt, 2000.f);
         scene.rippleClock = std::fmod(scene.rippleClock + dt, 7200.f);
         Combat round;
         garrison_.tick(scene, feet, dt, round);
+        drop(round.falls);
         combat.lasers += round.lasers;
         combat.shots += round.shots;
         combat.bites += round.bites;
@@ -314,7 +373,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         const bool player = std::abs(feet.y - floorY) < kStorey && doors[i].distance(feet) < within;
         const bool locked = (lockedDoors() >> i) & 1u;
         if (player && locked && !opening_[i] && messageLife_ <= 0)
-            notify("KEYCARD REQUIRED");
+            notify(kLocks[static_cast<std::size_t>(level())].missing);
         opening_[i] = !locked && (player || garrison_.hunting(doors[i], within));
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
@@ -344,6 +403,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     const float limit = props_.nearest(eye, direction, wall.distance, &prop);
     if (const float enemy = garrison_.nearest(scene, eye, direction, limit); enemy < limit) {
         garrison_.shoot(scene, eye, direction, limit, damage, combat);
+        drop(combat.falls);
         return enemy;
     }
     if (limit >= reach)

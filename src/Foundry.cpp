@@ -1,4 +1,5 @@
-// The second level: an old foundry of brick, timber and rusty plate around a cobbled yard.
+// The second level: an old foundry of brick, timber and rusty plate around a cobbled yard, with the railway
+// that feeds it, the mine that the coal comes from and the stables on the way out.
 #include "Builder.h"
 #include "Items.h"
 
@@ -122,6 +123,45 @@ void boiler(Builder &b, Vec3 base, float roof) {
     b.light(axis + Vec3{-length * .5f - 1.8f, -1.2f, 0}, kFire * .3f, .35f, true);
 }
 
+// A farm cart with its shafts along X.
+void cart(Builder &b, Vec3 base) {
+    b.box(Planks, base + Vec3{0, .95f, 0}, {3.2f, .12f, 1.7f});
+    for (const float side : {-1.f, 1.f}) {
+        b.box(Planks, base + Vec3{0, 1.3f, side * .8f}, {3.2f, .6f, .08f});
+        for (const float x : {-.9f, .9f})
+            b.tube(Timber, base + Vec3{x, .55f, side * .84f}, base + Vec3{x, .55f, side * .92f}, .55f, 14);
+    }
+    b.block(base - Vec3{1.6f, 0, 1.f}, base + Vec3{1.6f, 1.6f, 1.f});
+}
+
+// A railway track along Z.
+void track(Builder &b, float x, float z0, float z1) {
+    for (const float side : {-.7f, .7f})
+        b.box(Iron, {x + side, F + .09f, (z0 + z1) * .5f}, {.09f, .1f, z1 - z0});
+    const int sleepers = static_cast<int>((z1 - z0) / 1.1f);
+    for (int k = 0; k < sleepers; ++k)
+        b.box(Timber, {x, F + .025f, z0 + .5f + 1.1f * float(k)}, {2.f, .05f, .24f});
+}
+
+// An ore wagon on a track along Z, filled with `load`.
+void wagon(Builder &b, Vec3 base, Finish load) {
+    b.box(Iron, base + Vec3{0, .42f, 0}, {1.3f, .16f, 3.f});
+    b.box(Rust, base + Vec3{0, 1.f, 0}, {1.7f, 1.f, 2.8f});
+    b.box(load, base + Vec3{0, 1.54f, 0}, {1.4f, .12f, 2.5f});
+    for (const float z : {-.9f, .9f})
+        for (const float x : {-.72f, .72f})
+            b.tube(Iron, base + Vec3{x - .05f, .32f, z}, base + Vec3{x + .05f, .32f, z}, .32f, 12);
+    b.block(base - Vec3{.85f, 0, 1.5f}, base + Vec3{.85f, 1.6f, 1.5f});
+}
+
+// A heap of coal against a wall, `size` across at the floor.
+void coal(Builder &b, Vec3 base, Vec3 size) {
+    for (int k = 0; k < 3; ++k)
+        b.box(Black, base + Vec3{0, size.y * (float(k) + .5f) / 3, 0},
+              {size.x * (1 - .28f * float(k)), size.y / 3, size.z * (1 - .28f * float(k))});
+    b.block(base - Vec3{size.x * .5f, 0, size.z * .5f}, base + Vec3{size.x * .5f, size.y * .67f, size.z * .5f});
+}
+
 void buildCellar(Builder &b) {
     constexpr int id = sector::cellar;
     const Sector &s = sectors[id];
@@ -210,14 +250,7 @@ void buildYard(Builder &b) {
     b.tube(Timber, {60.9f, F + 2.6f, 146}, {63.1f, F + 2.6f, 146}, .13f, 10);
     b.block({60.5f, F, 144.5f}, {63.5f, F + .96f, 147.5f});
     // A cart, timber and what the foundry has thrown out.
-    b.box(Planks, {52.f, F + .95f, 152.f}, {3.2f, .12f, 1.7f});
-    for (const float z : {151.2f, 152.8f}) {
-        b.box(Planks, {52.f, F + 1.3f, z}, {3.2f, .6f, .08f});
-        for (const float x : {51.1f, 52.9f})
-            b.tube(Timber, {x, F + .55f, z + (z < 152 ? -.12f : .04f)}, {x, F + .55f, z + (z < 152 ? -.04f : .12f)},
-                   .55f, 14);
-    }
-    b.block({50.4f, F, 151.f}, {53.6f, F + 1.6f, 153.f});
+    cart(b, {52.f, F, 152.f});
     for (int k = 0; k < 6; ++k)
         b.tube(Timber, {68.f, F + .22f + .4f * float(k / 3), 153.6f + .45f * float(k % 3) + .22f * float(k / 3)},
                {74.f, F + .22f + .4f * float(k / 3), 153.6f + .45f * float(k % 3) + .22f * float(k / 3)}, .21f, 10);
@@ -279,17 +312,18 @@ void buildWorkshop(Builder &b) {
     const Sector &s = sectors[id];
     b.group(id);
     shell(b, id, Planks, false, {Plaster, Planks, Timber});
-    for (const float x : {19.f, 26.f, 33.f}) {
-        bench(b, {x, F, s.z0 + .75f}, {0, 0, 1}, 4.4f);
-        bench(b, {x, F, s.z1 - .75f}, {0, 0, -1}, 4.4f);
-        // A board of tools above each bench.
-        for (const float z : {s.z0 + .3f, s.z1 - .3f}) {
-            b.box(Timber, {x, F + 2.3f, z}, {3.4f, 1.3f, .06f});
-            for (int k = -3; k <= 3; ++k)
-                b.box(Iron, {x + float(k) * .45f, F + 2.3f + .12f * float(k % 2), z + (z < 146 ? .05f : -.05f)},
-                      {.07f, .5f + .1f * float((k + 3) % 3), .03f});
-        }
-    }
+    // Benches along both walls, a board of tools above each; the far wall leaves room for the door.
+    const auto place = [&](float x, float z, float out) {
+        bench(b, {x, F, z + out * .75f}, {0, 0, out}, 4.4f);
+        b.box(Timber, {x, F + 2.3f, z + out * .3f}, {3.4f, 1.3f, .06f});
+        for (int k = -3; k <= 3; ++k)
+            b.box(Iron, {x + float(k) * .45f, F + 2.3f + .12f * float(k % 2), z + out * .35f},
+                  {.07f, .5f + .1f * float((k + 3) % 3), .03f});
+    };
+    for (const float x : {19.f, 26.f, 33.f})
+        place(x, s.z0, 1);
+    for (const float x : {18.f, 23.4f, 35.6f})
+        place(x, s.z1, -1);
     // Two lathes and a saw bench in the middle of the floor.
     for (const float x : {22.f, 32.f}) {
         b.box(Rust, {x, F + .5f, 146}, {3.f, 1.f, .9f}, true);
@@ -370,6 +404,146 @@ void buildCrypt(Builder &b) {
 
 } // namespace
 
+void buildRailYard(Builder &b) {
+    constexpr int id = sector::railyard;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Cobble, false, {Brick, Rust, Rust});
+    b.light({132, s.roof - 1.5f, 142}, {22, 16, 9}, .9f);
+    // The main line runs north into the mine; the siding holds what has come out of it.
+    track(b, 132, s.z0 + .4f, 157.f);
+    track(b, 141, 131.f, 157.f);
+    for (const float x : {132.f, 141.f}) {
+        b.box(Timber, {x, F + .6f, 157.6f}, {2.2f, 1.2f, .5f}, true); // buffer stops
+        b.box(Crimson, {x, F + .9f, 157.3f}, {1.8f, .3f, .06f});
+    }
+    wagon(b, {132, F, 151}, Black);
+    wagon(b, {141, F, 137}, Black);
+    wagon(b, {141, F, 141.2f}, Black);
+    wagon(b, {141, F, 150}, Rust);
+    // The water tower for the engines, on its timber legs.
+    for (const float x : {120.2f, 123.8f})
+        for (const float z : {152.2f, 155.8f})
+            b.box(Timber, {x, F + 1.8f, z}, {.34f, 3.6f, .34f}, true);
+    b.tube(Rust, {122, F + 3.6f, 154}, {122, F + 7.f, 154}, 2.6f, 22);
+    for (const float y : {4.f, 5.3f, 6.6f})
+        b.tube(Iron, {122, F + y, 154}, {122, F + y + .1f, 154}, 2.66f, 22);
+    b.tube(Copper, {124.4f, F + 3.9f, 154}, {127.f, F + 3.9f, 154}, .16f, 10);
+    // Coal for the furnaces along the east wall, and goods waiting for a train.
+    coal(b, {s.x1 - 2.2f, F, 129.5f}, {3.8f, 2.4f, 9.f});
+    coal(b, {s.x1 - 1.8f, F, 147.f}, {3.f, 1.8f, 6.f});
+    for (int i = 0; i < 3; ++i) {
+        stack(b, {119.f + float(i) * 1.8f, F, 127.f}, 1.5f, 1 + (i + 1) % 3);
+        cask(b, {119.f, F, 131.6f + float(i) * 2.2f}, {1, 0, 0}, .7f, 1.9f);
+    }
+    stack(b, {127.4f, F, 158.f}, 1.5f, 2);
+    barrier(b, {126.f, F, 143}, false, 4.f);
+    looseCrate(b, {136.f, F, 140.f}, 1.f, 1.f);
+    looseCrate(b, {136.8f, F, 146.6f}, .9f, .9f);
+    barrel(b, {127.f, F, 147.6f});
+    barrel(b, {127.9f, F, 148.3f});
+    barrel(b, {136.5f, F, 128.f});
+    barrel(b, {145.f, F, 155.f}, Olive);
+    plaque(b, "RAIL YARD", wallFrame(id, Side::zHi), -6.f, 8.4f, .2f);
+    for (const float z : {131.f, 155.f}) {
+        lantern(b, {s.x0 + .7f, F + 3.2f, z + (z < 142 ? 4.f : -3.f)}, {1, 0, 0});
+        lantern(b, {s.x1 - .7f, F + 3.6f, z + (z < 142 ? 8.f : 0.f)}, {-1, 0, 0});
+    }
+    lantern(b, {136.5f, F + 3.4f, 134.f});
+    lantern(b, {136.5f, F + 3.4f, 153.f});
+}
+
+void buildMine(Builder &b) {
+    constexpr int id = sector::mine;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Cobble, false, {Soot, Soot, Timber});
+    // Pit props hold the roof up; the track from the yard ends at the coal face.
+    for (const float x : {120.f, 128.f, 136.f, 144.f})
+        for (const float z : {99.f, 107.f, 116.5f})
+            if (!(x == 120 && z == 107) && !(x == 144 && z == 99))
+                post(b, {x, F, z}, s.roof - .36f, false);
+    track(b, 132, 95.f, s.z1 - .4f);
+    wagon(b, {132, F, 97.4f}, Black);
+    wagon(b, {132, F, 102.f}, Black);
+    // Ribs of rock left standing: one closes off the corner where the foreman kept his key, the other
+    // hides the far end of the face.
+    b.box(Soot, {119.4f, (F + s.roof) * .5f, 110.6f}, {14.2f, s.roof - F, 2.2f}, true);
+    b.box(Cobble, {124.f, (F + s.roof) * .5f, 105.5f}, {2.2f, s.roof - F, 8.f}, true);
+    b.box(Soot, {142.4f, (F + s.roof) * .5f, 103.f}, {10.6f, s.roof - F, 2.f}, true);
+    coal(b, {s.x1 - 2.f, F, 96.f}, {3.4f, 2.f, 6.f});
+    coal(b, {138.f, F, s.z0 + 1.6f}, {7.f, 1.8f, 2.6f});
+    coal(b, {118.f, F, s.z0 + 1.4f}, {5.f, 1.5f, 2.2f});
+    // Tools and timber by the way in.
+    for (int k = 0; k < 5; ++k)
+        b.tube(Timber, {138.f, F + .2f + .36f * float(k / 3), 120.6f + .42f * float(k % 3) + .2f * float(k / 3)},
+               {144.f, F + .2f + .36f * float(k / 3), 120.6f + .42f * float(k % 3) + .2f * float(k / 3)}, .19f, 10);
+    b.block({138.f, F, 120.3f}, {144.f, F + .78f, 121.9f});
+    stack(b, {146.4f, F, 113.f}, 1.3f, 2);
+    looseCrate(b, {136.f, F, 119.f}, .9f, .9f);
+    looseCrate(b, {126.6f, F, 122.f}, 1.f, 1.f);
+    barrel(b, {117.f, F, 122.4f});
+    barrel(b, {117.9f, F, 121.6f});
+    barrel(b, {140.f, F, 106.f});
+    barrel(b, {128.6f, F, 95.f}, Olive);
+    plaque(b, "PIT 2", wallFrame(id, Side::zHi), -9.f, 5.f, .14f);
+    lantern(b, {s.x0 + .7f, F + 2.8f, 116.f}, {1, 0, 0});
+    lantern(b, {s.x0 + .7f, F + 2.8f, 100.f}, {1, 0, 0});
+    lantern(b, {s.x1 - .7f, F + 2.8f, 110.f}, {-1, 0, 0});
+    lantern(b, {128.f, F + 2.6f, 116.9f}, {0, 0, 1});
+    lantern(b, {136.f, F + 2.6f, 99.4f}, {0, 0, 1});
+    lantern(b, {144.f, F + 2.6f, 116.9f}, {0, 0, 1});
+}
+
+void buildStables(Builder &b) {
+    constexpr int id = sector::stables;
+    const Sector &s = sectors[id];
+    b.group(id);
+    shell(b, id, Cobble, false, {Plaster, Planks, Timber});
+    // Stalls along the far wall, each with its manger; sacks of oats in the last of them.
+    for (int i = 0; i <= 8; ++i) {
+        const float x = 16.f + float(i) * 4;
+        b.box(Planks, {x, F + .8f, s.z1 - 2.4f}, {.14f, 1.6f, 4.2f}, true);
+        b.box(Timber, {x, F + 1.f, s.z1 - 4.5f}, {.26f, 2.f, .26f});
+        if (i == 8)
+            break;
+        b.box(Timber, {x + 2, F + .75f, s.z1 - .8f}, {2.6f, .3f, .7f});
+        b.box(Timber, {x + 2, F + .3f, s.z1 - .8f}, {.3f, .6f, .5f});
+        b.block({x + .7f, F, s.z1 - 1.2f}, {x + 3.3f, F + .9f, s.z1 - .3f});
+    }
+    for (int k = 0; k < 5; ++k)
+        b.box(Plaster, {46.8f + .5f * float(k % 2), F + .2f + .4f * float(k / 2), 189.2f + .8f * float(k % 2)},
+              {.9f, .4f, .6f});
+    b.block({46.3f, F, 188.8f}, {47.9f, F + 1.2f, 190.4f});
+    for (const float x : {23.f, 35.f, 44.f})
+        post(b, {x, F, 177.f}, s.roof - .36f, true);
+    b.box(Timber, {32, s.roof - .5f, 177.f}, {s.x1 - s.x0 - .6f, .32f, .3f});
+    cart(b, {20.f, F, 170.f});
+    cart(b, {40.f, F, 182.6f});
+    // Fodder, harness and water.
+    for (int i = 0; i < 4; ++i)
+        cask(b, {36.f + float(i) * 2.f, F, s.z0 + 1.4f}, {0, 0, 1}, .7f, 1.9f);
+    b.box(Brick, {16.2f, F + .4f, 180.f}, {2.6f, .8f, 5.f}, true); // the trough
+    b.box(Enamel, {16.2f, F + .81f, 180.f}, {2.f, .02f, 4.4f});
+    const Frame west = wallFrame(id, Side::xLo);
+    for (int k = -3; k <= 3; ++k) {
+        b.box(Iron, west.at(float(k) * .9f - 8.f, F + 2.3f, .1f), west.size(.08f, .08f, .2f));
+        b.box(Timber, west.at(float(k) * .9f - 8.f, F + 1.9f, .16f), west.size(.5f, .7f, .08f));
+    }
+    stack(b, {17.f, F, 166.4f}, 1.4f, 2);
+    stack(b, {19.f, F, 166.2f}, 1.2f, 1);
+    looseCrate(b, {30.f, F, 172.f}, 1.f, 1.f);
+    looseCrate(b, {43.f, F, 171.f}, .9f, .9f);
+    barrel(b, {24.6f, F, 166.f}, Olive);
+    barrel(b, {46.f, F, 181.f});
+    barrel(b, {46.9f, F, 181.7f});
+    plaque(b, "STABLES", wallFrame(id, Side::xLo), 6.f, 5.4f, .16f);
+    for (const float x : {20.f, 32.f, 44.f}) {
+        lantern(b, {x, F + 3.4f, 171.f});
+        lantern(b, {x - 2, F + 3.4f, 184.f});
+    }
+}
+
 void buildFoundry(Builder &b) {
     buildCellar(b);
     buildWarehouse(b);
@@ -378,4 +552,7 @@ void buildFoundry(Builder &b) {
     buildWorkshop(b);
     buildBoilers(b);
     buildCrypt(b);
+    buildRailYard(b);
+    buildMine(b);
+    buildStables(b);
 }

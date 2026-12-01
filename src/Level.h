@@ -40,12 +40,18 @@ enum : int {
     workshop,
     boilers,
     crypt,
+    railyard,
+    mine,
+    stables,
     antechamber,
     pillars,
     atrium,
     firepit,
     treasury,
     sanctum,
+    tomb,
+    catacombs,
+    library,
     count
 };
 }
@@ -68,16 +74,22 @@ inline constexpr std::array<Sector, sector::count> sectors{{
     {"WAREHOUSE", 44.f, 80.f, 96.f, 128.f, 9.f, 1},
     {"COURTYARD", 44.f, 80.f, 128.f, 164.f, 15.f, 1},
     {"FOUNDRY", 80.f, 116.f, 124.f, 160.f, 12.f, 1},
-    {"WORKSHOP", 14.f, 44.f, 132.f, 160.f, 7.f, 1},
+    {"WORKSHOP", 14.f, 44.f, 132.f, 164.f, 7.f, 1},
     {"BOILER HOUSE", 80.f, 112.f, 96.f, 124.f, 10.f, 1},
     {"CRYPT", 50.f, 74.f, 164.f, 188.f, 9.f, 1},
+    {"RAIL YARD", 116.f, 148.f, 124.f, 160.f, 11.f, 1},
+    {"COAL MINE", 112.f, 148.f, 92.f, 124.f, 6.2f, 1},
+    {"STABLES", 14.f, 50.f, 164.f, 192.f, 7.2f, 1},
     // The third level, a temple of sandstone and marble, lies further south.
     {"ANTECHAMBER", 52.f, 76.f, 220.f, 240.f, 7.f, 2},
     {"HALL OF PILLARS", 40.f, 88.f, 240.f, 276.f, 12.f, 2},
     {"ATRIUM", 88.f, 120.f, 244.f, 272.f, 14.f, 2},
-    {"FIRE PIT", 8.f, 40.f, 244.f, 272.f, 10.f, 2},
+    {"FIRE PIT", 8.f, 40.f, 244.f, 276.f, 10.f, 2},
     {"TREASURY", 88.f, 116.f, 272.f, 296.f, 7.f, 2},
     {"SANCTUM", 48.f, 80.f, 276.f, 312.f, 13.f, 2},
+    {"TOMB OF KINGS", 116.f, 148.f, 272.f, 300.f, 8.f, 2},
+    {"CATACOMBS", 8.f, 48.f, 276.f, 304.f, 6.f, 2},
+    {"LIBRARY", 8.f, 48.f, 304.f, 332.f, 9.f, 2},
 }};
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
@@ -90,7 +102,7 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::array<Door, 25> doors{{
+inline constexpr std::array<Door, 32> doors{{
     {sector::intake, sector::loadingBay, 11.15f, -7.f, false},
     {sector::loadingBay, sector::reactor, 43.15f, -6.f, false},
     {sector::loadingBay, sector::command, 27.15f, -23.f, true},
@@ -110,12 +122,19 @@ inline constexpr std::array<Door, 25> doors{{
     {sector::yard, sector::workshop, 44.f, 146.f, false},
     {sector::warehouse, sector::boilers, 80.f, 110.f, false},
     {sector::boilers, sector::foundry, 96.f, 124.f, true},
-    {sector::yard, sector::crypt, 62.f, 164.f, true},
+    {sector::foundry, sector::railyard, 116.f, 143.f, false},
     {sector::antechamber, sector::pillars, 64.f, 240.f, true},
     {sector::pillars, sector::atrium, 88.f, 258.f, false},
     {sector::pillars, sector::firepit, 40.f, 258.f, false},
     {sector::atrium, sector::treasury, 104.f, 272.f, true},
-    {sector::pillars, sector::sanctum, 64.f, 276.f, true},
+    {sector::railyard, sector::mine, 132.f, 124.f, true},
+    {sector::mine, sector::boilers, 112.f, 120.f, false},
+    {sector::workshop, sector::stables, 29.f, 164.f, true},
+    {sector::stables, sector::crypt, 50.f, 176.f, false},
+    {sector::treasury, sector::tomb, 116.f, 284.f, false},
+    {sector::firepit, sector::catacombs, 24.f, 276.f, true},
+    {sector::catacombs, sector::library, 20.f, 304.f, true},
+    {sector::library, sector::sanctum, 48.f, 308.f, false},
 }};
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector

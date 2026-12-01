@@ -20,7 +20,7 @@ struct Loadout {
     float health = kMaxHealth, armour = 0;
     std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{25, 0, 0, 0}; // by Ammo
     std::array<bool, static_cast<std::size_t>(Weapon::Count)> owned{true};    // by Weapon
-    bool keycard{};
+    unsigned keys{}; // one bit per level whose key has been found
     Weapon weapon = Weapon::Shotgun;
 
     [[nodiscard]] int &rounds(Ammo kind) { return ammo[static_cast<std::size_t>(kind)]; }
@@ -48,7 +48,7 @@ class Station {
 
     // One bit per door that is not shut, and per door that is locked.
     [[nodiscard]] unsigned openDoors() const;
-    [[nodiscard]] unsigned lockedDoors() const { return loadout.keycard ? 0u : kLockedDoors; }
+    [[nodiscard]] unsigned lockedDoors() const;
     [[nodiscard]] unsigned fallen() const { return garrison_.fallen(); }
     // 0 while the player is in the base, 1 in the foundry, 2 in the temple.
     [[nodiscard]] int level() const { return sectors[static_cast<std::size_t>(sectorAt(feet_))].level; }
@@ -76,8 +76,15 @@ class Station {
         float trail{}; // seconds until the next wisp of smoke
         bool grenade{};
     };
+    struct Pack { // what a fallen enemy has left
+        Vec3 at;
+        Kind kind{};
+        bool lies{};
+    };
     void notify(std::string_view text);
     void collect(Scene &scene, Vec3 feet);
+    // Leaves a backpack where each of `falls` fell, and empties the list.
+    void drop(std::vector<Combat::Fall> &falls);
     void flash(Vec3 at, Vec3 rgb, float span);
     void hurt(float damage);
     // One shot along `direction` as far as `reach`: it wounds an enemy, knocks a prop or leaves a mark.
@@ -95,11 +102,13 @@ class Station {
     std::array<bool, pickups.size()> taken_{};
     std::array<Flash, 6> flashes_{};
     std::array<Missile, kRockets> missiles_{};
+    std::array<Pack, kPacks> packs_{};
     std::vector<Vec3> trodden_; // where the enemies stood a tick ago
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
-    unsigned marks_{}, shots_{}, flashHead_{};
+    unsigned marks_{}, shots_{}, flashHead_{}, packHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians
     float speed_{};                                 // of the player over the ground, m/s
     float scald_{};                                 // seconds until lava burns again
+    float spare_{};                                 // seconds without a round for any weapon
     bool briefed_{}, placed_{};
 };

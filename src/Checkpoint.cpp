@@ -28,7 +28,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 5; // of the field list in Checkpoint::fields
+constexpr int kVersion = 6; // of the field list in Checkpoint::fields
 constexpr std::size_t max_save_bytes = 16 * 1024;
 
 // FNV-1a.
@@ -179,7 +179,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     values >> std::ws;
     if (!values.eof())
         return false;
-    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || (s.visited >> sector::count) != 0 ||
+    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || (std::uint64_t{s.visited} >> sector::count) != 0 ||
         std::ranges::any_of(s.phase_, [](float phase) { return phase < 0 || phase > 1; }))
         return false;
     // The level changes between builds: a position that now lies inside something goes back to the start.
