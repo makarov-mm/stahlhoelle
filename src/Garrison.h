@@ -329,14 +329,23 @@ inline constexpr std::array<Spawn, 213> spawns{{
     {Kind::Fiend, {64, floorY, 776}, {64, floorY, 776}},
 }};
 
+// Something that can be heard in a fight.
+enum class Noise { Attack, Pain, Death, Alert, Blast, Bounce, Ricochet, Count };
+
 // What a tick or a shot did, for the sound and for the player.
 struct Combat {
     struct Fall {
         Kind kind;
         Vec3 at;
     };
-    unsigned lasers{}, shots{}, bites{}, pains{}, deaths{}, alerts{}, blasts{};
+    struct Heard {
+        Noise noise;
+        Vec3 at;
+        Kind kind{}; // whose voice it is, if an enemy's
+    };
     float damage{};             // dealt to the player
+    bool scalded{};             // some of it by lava
+    std::vector<Heard> heard;   // what made a noise, and where
     std::vector<Vec3> grenades; // where grenades have landed
     std::vector<Fall> falls;    // who has fallen, and where
 };

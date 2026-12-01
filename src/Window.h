@@ -24,7 +24,8 @@ struct Input {
 
 class Window {
   public:
-    // Client size in physical pixels, excluding the caption and borders.
+    // Client size in physical pixels, excluding the caption and borders. A window that is not hidden opens
+    // over the whole screen; F11 or Alt+Enter changes between that and a window of this size.
     Window(std::wstring_view title, int width, int height, bool hidden = false);
     ~Window();
     Window(const Window &) = delete;
@@ -50,6 +51,8 @@ class Window {
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
     bool confirmRestart();
+    // Covers the whole monitor without a frame, or goes back to the window it was.
+    void setFullscreen(bool on);
     // Makes processMessages() return false from now on.
     void close() { open_ = false; }
     void setTitle(const std::wstring &title) const;
@@ -66,6 +69,8 @@ class Window {
     HWND hwnd_ = nullptr;
     bool open_ = true;
     bool grabbed_ = false;
+    bool fullscreen_ = false;
+    WINDOWPLACEMENT windowed_{.length = sizeof(WINDOWPLACEMENT)}; // where the window was before it filled the screen
     void paintProgress(HDC dc) const;
     float loading_ = -1; // 0 .. 1 while the bar is shown
     std::wstring loadingText_;

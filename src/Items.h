@@ -30,6 +30,9 @@ enum class Item {
     Count
 };
 
+// What picking something up sounds like.
+enum class Take { Health, Armour, Ammo, Weapon, Key };
+
 struct Pickup {
     Item item;
     Vec3 at; // on the floor

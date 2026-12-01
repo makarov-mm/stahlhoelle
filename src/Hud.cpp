@@ -102,7 +102,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                                         "SPACE - JUMP          W, S - CLIMB",
                                         "LEFT BUTTON - FIRE    1 TO 7 - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",
-                                        "M - MUSIC AND SOUND",
+                                        "F11 - FULL SCREEN     M - SOUND",
                                         "R - RESTART"};
     static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
     for (std::size_t i = 0; i < std::size(manual); i++)

@@ -56,8 +56,10 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden) : in
         destroy();
         throw;
     }
-    if (!hidden)
-        ShowWindow(hwnd_, SW_SHOWDEFAULT);
+    if (!hidden) {
+        setFullscreen(true);
+        ShowWindow(hwnd_, SW_SHOW);
+    }
 }
 
 Window::~Window() { destroy(); }
@@ -124,6 +126,30 @@ LRESULT CALLBACK Window::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     return result;
 }
 
+void Window::setFullscreen(bool on) {
+    if (on == fullscreen_)
+        return;
+    fullscreen_ = on;
+    const LONG_PTR shown = GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE;
+    if (on) {
+        GetWindowPlacement(hwnd_, &windowed_);
+        MONITORINFO monitor{.cbSize = sizeof(MONITORINFO)};
+        GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
+        const RECT &area = monitor.rcMonitor;
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, WS_POPUP | shown);
+        SetWindowPos(hwnd_, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    } else {
+        SetWindowLongPtrW(hwnd_, GWL_STYLE, kStyle | shown);
+        SetWindowPlacement(hwnd_, &windowed_);
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    }
+    // The mouse is confined to the client area, which has just changed.
+    if (std::exchange(grabbed_, false))
+        grabMouse(true);
+}
+
 void Window::grabMouse(bool on) {
     if (on == grabbed_)
         return;
@@ -179,6 +205,9 @@ void Window::onKeyDown(WPARAM key) {
         break;
     case VK_F3:
         input_.hud = true;
+        break;
+    case VK_F11:
+        setFullscreen(!fullscreen_);
         break;
     case 'R':
         input_.reset = true;
@@ -254,6 +283,12 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (!(lParam & kKeyRepeat))
             onKeyDown(wParam);
         return 0;
+    case WM_SYSKEYDOWN:
+        if (wParam == VK_RETURN && !(lParam & kKeyRepeat)) { // Alt+Enter
+            setFullscreen(!fullscreen_);
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN:
         if (grabbed_)
             input_.fire = true;

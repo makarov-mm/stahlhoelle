@@ -155,8 +155,12 @@ void Station::collect(Scene &scene, Vec3 feet) {
             }
         if (take) {
             taken_[i] = true;
-            ++pickedUp;
             ++score.items;
+            taken.push_back(pickup.item == Item::Health    ? Take::Health
+                            : pickup.item == Item::Armour  ? Take::Armour
+                            : pickup.item == Item::Keycard ? Take::Key
+                            : pickup.item <= Item::Cells   ? Take::Ammo
+                                                           : Take::Weapon);
         }
         // What is left turns slowly and bobs above the floor.
         Placement placement{.shown = !taken_[i], .room = sectorAt(pickup.at)};
@@ -176,7 +180,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
                 }
             if (!pack.lies) {
                 notify("BACKPACK");
-                ++pickedUp;
+                taken.push_back(Take::Ammo);
             }
         }
         Placement placement{.shown = pack.lies, .room = sectorAt(pack.at)};
@@ -187,7 +191,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
 }
 
 void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share) {
-    ++combat.blasts;
+    combat.heard.push_back({Noise::Blast, centre});
     garrison_.blast(centre, radius, damage, combat);
     drop(combat.falls);
     props_.blast(centre, radius, damage);
@@ -227,6 +231,7 @@ void Station::fly(Scene &scene, float dt) {
                 missile.position = missile.position + direction * std::max(0.f, wall.distance - .02f);
                 missile.velocity =
                     (missile.velocity - wall.normal * (2 * dot(missile.velocity, wall.normal))) * kGrenadeBounce;
+                combat.heard.push_back({Noise::Bounce, missile.position});
                 if (length(missile.velocity) < .6f)
                     missile.velocity = {};
             } else
@@ -293,12 +298,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         Combat round;
         garrison_.tick(scene, feet, dt, round);
         drop(round.falls);
-        combat.lasers += round.lasers;
-        combat.shots += round.shots;
-        combat.bites += round.bites;
-        combat.pains += round.pains;
-        combat.deaths += round.deaths;
-        combat.alerts += round.alerts;
+        combat.heard.append_range(round.heard);
         if (round.damage > 0)
             hurt(round.damage);
         for (const Vec3 at : round.grenades)
@@ -328,6 +328,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                        feet.y < pool.hi.y;
             })) {
             hurt(kLavaBurn);
+            combat.scalded = true;
             scald_ = kLavaEvery;
         }
         if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
@@ -374,8 +375,10 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         const float within = opening_[i] ? kStayOpenWithin : kOpenWithin;
         const bool player = std::abs(feet.y - floorY) < kStorey && doors[i].distance(feet) < within;
         const bool locked = (lockedDoors() >> i) & 1u;
-        if (player && locked && !opening_[i] && messageLife_ <= 0)
+        if (player && locked && !opening_[i] && messageLife_ <= 0) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
+            refused = static_cast<int>(i);
+        }
         opening_[i] = !locked && (player || garrison_.hunting(doors[i], within));
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
@@ -414,6 +417,8 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     const Vec3 at = eye + direction * limit + normal * .012f;
     flash(at + normal * .1f, kImpactFlash, kFlashLife);
     effects_.sparks(at, normal, 3);
+    if (marks_ % 3 == 0) // not every round sings as it glances off
+        combat.heard.push_back({Noise::Ricochet, at});
     if (prop != Props::kNone) {
         props_.hit(prop, direction, damage);
         return limit;

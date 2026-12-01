@@ -115,6 +115,10 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
     <ClCompile Include="src\Sectors.cpp" />
     <ClCompile Include="src\Skin.cpp" />
     <ClCompile Include="src\Sound.cpp" />
+    <ClCompile Include="third_party\stb_vorbis.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
     <ClCompile Include="src\Station.cpp" />
     <ClCompile Include="src\Temple.cpp" />
     <ClCompile Include="src\Glacier.cpp" />

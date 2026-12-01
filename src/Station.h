@@ -38,14 +38,15 @@ class Station {
     std::array<float, doors.size()> lift{}; // how far each door has risen
     std::uint64_t visited = 1;              // one bit per sector
     Loadout loadout;
-    Combat combat;       // what has happened since the caller last cleared it
-    unsigned pickedUp{}; // items taken since the caller last cleared it
-    float recoil{};      // radians of kick since the caller last cleared it
-    std::string message; // the latest notice for the player; empty when it has faded
-    bool complete{};     // a portal has been entered
-    bool dead{};         // the player has been killed
-    float fade{};        // 0 .. 1: how far the picture has gone dark after either
-    float elapsed{};     // seconds of play
+    Combat combat;           // what has happened since the caller last cleared it
+    std::vector<Take> taken; // what has been picked up since the caller last cleared it
+    int refused = -1;        // a door that stayed locked before the player since the caller last cleared it
+    float recoil{};          // radians of kick since the caller last cleared it
+    std::string message;     // the latest notice for the player; empty when it has faded
+    bool complete{};         // a portal has been entered
+    bool dead{};             // the player has been killed
+    float fade{};            // 0 .. 1: how far the picture has gone dark after either
+    float elapsed{};         // seconds of play
 
     // One bit per door that is not shut, and per door that is locked.
     [[nodiscard]] std::uint64_t openDoors() const;

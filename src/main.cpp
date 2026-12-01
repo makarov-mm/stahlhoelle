@@ -32,6 +32,14 @@ namespace {
 constexpr float tau = 2 * std::numbers::pi_v<float>;
 constexpr float kPhysicsStep = 1.f / 120; // seconds
 constexpr float kTurbineSpeed = 2.25f;    // radians per second
+constexpr float kEarshot = 10;            // metres at which a noise is half as loud
+constexpr float kPainEvery = .45f;        // seconds between two cries of the player
+constexpr float kArcHum = .55f;           // seconds that the hum of the thunderbolt lasts
+// The sound of the doors of every level (Cue::Gate), and of its locks and keys (Cue::Locked, Cue::Key).
+constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2}, kLockKinds{0, 1, 1, 0, 0, 1};
+
+// Where a door is heard from.
+constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
 constexpr char kUsage[] = "Use --capture FILE.bmp [--pt] [--frames N] [--clean]";
 
 struct Options {
@@ -129,7 +137,7 @@ void run(const Options &opt) {
     Renderer render{context, scene, executableDirectory() / "shaders",
                     [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); }};
     window.endProgress();
-    Sound sound(!capture);
+    Sound sound(!capture, executableDirectory() / "assets");
     Player player;
     Station station;
     std::array<int, doors.size()> doorDirection{};
@@ -139,7 +147,8 @@ void run(const Options &opt) {
     auto last = Clock::now(), report = last;
     unsigned count = 0, displayFrames = 0;
     float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
-    bool jumping = false;
+    bool jumping = false, wasDead = false, wasComplete = false;
+    float sinceArc = 10, sincePain = 10; // seconds
     float hurt = 0;
     gpu::vec4 pendingSplash{};
 
@@ -231,12 +240,12 @@ void run(const Options &opt) {
             const int count = static_cast<int>(lines.size());
             chosen = (chosen + input.step + count) % count;
             if (input.step)
-                sound.play(Cue::Step);
+                sound.play(Cue::MenuMove);
             const std::string_view choice = lines[static_cast<std::size_t>(chosen)];
             if (input.back && begun)
                 mode = Mode::Playing;
             else if (input.accept) {
-                sound.play(Cue::Pickup);
+                sound.play(Cue::MenuChoose);
                 if (choice == "RESUME")
                     mode = Mode::Playing;
                 else if (choice == "NEW GAME") {
@@ -350,39 +359,74 @@ void run(const Options &opt) {
             playing &&
             (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON)));
         const bool fired = trigger && station.fire(scene, v);
+        sinceArc += dt;
         if (fired) {
-            constexpr std::array report{Cue::Shot,   Cue::Boom,   Cue::Nail, Cue::Nail,
-                                        Cue::Launch, Cue::Launch, Cue::Arc}; // by Weapon
-            sound.play(report[static_cast<std::size_t>(station.loadout.weapon)]);
+            constexpr std::array report{Cue::Shot, Cue::Boom,   Cue::Nail, Cue::Nail,
+                                        Cue::Lob,  Cue::Launch, Cue::Arc}; // by Weapon
+            // The thunderbolt strikes up once and then hums on, instead of sounding for every discharge.
+            if (const Cue cue = report[static_cast<std::size_t>(station.loadout.weapon)]; cue != Cue::Arc)
+                sound.play(cue);
+            else if (sinceArc > kArcHum)
+                sound.play(cue, 0, 1, std::exchange(sinceArc, 0.f) > 3 * kArcHum ? 0 : 1);
             player.punch(std::exchange(station.recoil, 0.f));
         }
         station.hold(scene, v);
-        const Combat combat = std::exchange(station.combat, {});
-        for (unsigned i = 0; i < combat.lasers; i++)
-            sound.play(Cue::Laser);
-        for (unsigned i = 0; i < combat.shots; i++)
-            sound.play(Cue::Shot);
-        if (combat.blasts)
-            sound.play(Cue::Blast);
-        if (combat.bites)
-            sound.play(Cue::Bite);
-        if (combat.alerts)
-            sound.play(Cue::Alert);
-        if (combat.pains)
-            sound.play(Cue::Grunt);
-        if (combat.deaths)
-            sound.play(Cue::Fall);
-        if (std::exchange(station.pickedUp, 0u))
-            sound.play(Cue::Pickup);
+        // What happens somewhere is heard from there: to the side it lies on, fainter with the distance and
+        // through a wall, fainter still through a shut door, and not at all from another level.
+        const int room = sectorAt(v.eye);
+        const auto hear = [&](Cue cue, Vec3 at, int variant = 0) {
+            const Vec3 to = at - v.eye;
+            const float distance = length(to);
+            const int from = sectorAt(at);
+            if (sectors[static_cast<std::size_t>(from)].level != sectors[static_cast<std::size_t>(room)].level)
+                return;
+            float gain = 1 / (1 + distance * distance / (kEarshot * kEarshot));
+            if (from != room) {
+                float through = .2f;
+                for (std::size_t i = 0; i < doors.size(); i++)
+                    if ((doors[i].a == room && doors[i].b == from) || (doors[i].a == from && doors[i].b == room))
+                        through = std::max(through, station.lift[i] > .5f ? .7f : .4f);
+                gain *= through;
+            }
+            if (gain > .015f)
+                sound.play(cue, distance > .5f ? dot(to, normalize(v.right)) / distance : 0, gain, variant);
+        };
+        Combat combat = std::exchange(station.combat, {});
+        // Of several noises of one kind in a frame only the nearest is played, except for attacks.
+        std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
+        std::array<bool, static_cast<std::size_t>(Noise::Count)> played{};
+        for (const Combat::Heard &heard : combat.heard) {
+            constexpr std::array cues{Cue::Attack, Cue::Pain,   Cue::Fall,    Cue::Sight,
+                                      Cue::Blast,  Cue::Bounce, Cue::Ricochet}; // by Noise
+            const auto noise = static_cast<std::size_t>(heard.noise);
+            if (!std::exchange(played[noise], heard.noise != Noise::Attack))
+                hear(cues[noise], heard.at, static_cast<int>(heard.kind));
+        }
+        const auto level = static_cast<std::size_t>(station.level());
+        for (const Take take : std::exchange(station.taken, {})) {
+            constexpr std::array cues{Cue::Health, Cue::Armour, Cue::Ammo, Cue::Weapon, Cue::Key}; // by Take
+            sound.play(cues[static_cast<std::size_t>(take)], 0, 1, kLockKinds[level]);
+        }
+        if (const int door = std::exchange(station.refused, -1); door >= 0)
+            hear(Cue::Locked, doorway(doors[static_cast<std::size_t>(door)]), kLockKinds[level]);
+        // A wound is cried out at, but not more often than a cry lasts.
         hurt = std::max(0.f, hurt - dt * 2.2f);
+        sincePain += dt;
         if (combat.damage > 0) {
             hurt = 1;
-            sound.play(Cue::Hurt);
+            if (sincePain > kPainEvery && !station.dead) {
+                sound.play(combat.scalded ? Cue::Burn : Cue::Hurt);
+                sincePain = 0;
+            }
         }
+        // Death and the rift are heard once, as they happen.
+        if (std::exchange(wasDead, station.dead) != station.dead && station.dead)
+            sound.play(Cue::Death);
+        if (std::exchange(wasComplete, station.complete) != station.complete && playing)
+            sound.play(Cue::Teleport);
 
         // ---- Frame state ---------------------------------------------------------
         // Anything that changes the picture restarts the path tracer's accumulation.
-        const int room = sectorAt(v.eye);
         if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
             room != state.room || state.revision != scene.revision || hurt > 0)
             render.resetAccumulation();
@@ -446,8 +490,9 @@ void run(const Options &opt) {
 
         // ---- Sound --------------------------------------------------------------------
         sound.ambience(room);
-        if (input.jump && playing)
-            sound.play(Cue::Step);
+        sound.music(playing ? 1 + station.level() : 0);
+        if (input.jump && playing && !station.dead && !station.complete)
+            sound.play(Cue::Jump);
         pace += std::hypot(p.x - old.x, p.z - old.z);
         const bool footstep = pace > .95f; // one step per 0.95 m walked
         if (footstep) {
@@ -461,7 +506,7 @@ void run(const Options &opt) {
             const float delta = station.lift[i] - beforeLifts[i];
             const int direction = (delta > 0) - (delta < 0);
             if (direction && direction != doorDirection[i])
-                sound.play(Cue::Gate);
+                hear(Cue::Gate, doorway(doors[i]), kDoorKinds[level]);
             doorDirection[i] = direction;
         }
         for (const PoolSurface &water : scene.pools) {

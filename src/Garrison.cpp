@@ -153,7 +153,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
     if (enemy.strikes < breed.release.size() && at >= breed.release[enemy.strikes]) {
         ++enemy.strikes;
         if (breed.strike == Strike::Bite) {
-            ++combat.bites;
+            combat.heard.push_back({Noise::Attack, enemy.position, spawns[i].kind});
             if (planar(toPlayer) < kBiteReach + .25f && std::abs(toPlayer.y) < 1.2f)
                 combat.damage += breed.damage;
         } else if (const auto free =
@@ -171,7 +171,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
                 velocity = {drop.x / time, drop.y / time + .5f * kGravity * time, drop.z / time};
             }
             *free = {muzzle, velocity, kProjectileLife, breed.damage, grenade};
-            ++(breed.speed > 25 ? combat.shots : combat.lasers);
+            combat.heard.push_back({Noise::Attack, muzzle, spawns[i].kind});
         }
     }
     // Between two key frames of the attack the blended pictures run on towards the next key frame.
@@ -184,15 +184,15 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     Enemy &enemy = enemies_[i];
     enemy.health -= damage;
     if (!std::exchange(enemy.aware, true))
-        ++combat.alerts;
+        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
     enemy.clock = 0;
     if (enemy.health <= 0) {
         enemy.mode = Mode::Dying;
-        ++combat.deaths;
+        combat.heard.push_back({Noise::Death, enemy.position, spawns[i].kind});
         combat.falls.push_back({spawns[i].kind, enemy.position});
     } else {
         enemy.mode = Mode::Pain;
-        ++combat.pains;
+        combat.heard.push_back({Noise::Pain, enemy.position, spawns[i].kind});
     }
 }
 
@@ -230,7 +230,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             }
             if (!enemy.aware && alive(enemy.mode) && (sees || hears)) {
                 enemy.aware = true;
-                ++combat.alerts;
+                combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
                 if (enemy.mode == Mode::Duty)
                     enemy.mode = Mode::Hunt;
             }
