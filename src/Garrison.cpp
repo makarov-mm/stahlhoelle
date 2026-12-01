@@ -109,12 +109,15 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
     if (closeEnough)
         face(enemy.yaw, toPlayer, dt);
     else {
-        // The route is looked up again when the player has left its end; the enemies take turns.
+        // With the player in plain view and nothing to walk round, straight at him. Otherwise the route is
+        // looked up again when the player has left its end; the enemies take turns.
         enemy.replan -= dt;
-        if (enemy.replan <= 0 && (enemy.way.empty() || planar(enemy.way.back() - player) > 1.f)) {
+        if (sees && scene.navigation->walkable(enemy.position, player))
+            enemy.way.assign(1, player);
+        else if (enemy.replan <= 0 && (enemy.way.empty() || planar(enemy.way.back() - player) > 1.f)) {
             enemy.way = scene.navigation->route(enemy.position, player);
             // If there is no way to him, there is no hurry to look for one again.
-            enemy.replan = (enemy.way.empty() ? 2.5f : kReplan) + .07f * float(i);
+            enemy.replan = (enemy.way.empty() ? 2.5f : kReplan) + .07f * float(i % 8);
         }
         // Head for the farthest of the next way points that can be reached in a straight line.
         while (enemy.way.size() > 1 && planar(enemy.way.front() - enemy.position) < .3f)
