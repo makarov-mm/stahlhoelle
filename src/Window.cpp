@@ -1,5 +1,6 @@
 #include "Window.h"
 
+#include <algorithm>
 #include <hidusage.h>
 
 #include <stdexcept>
@@ -27,6 +28,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden) : in
         .lpfnWndProc = windowProc,
         .hInstance = instance_,
         .hCursor = LoadCursorW(nullptr, IDC_ARROW),
+        .hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)), // not white while the game loads
         .lpszClassName = kClassName,
     };
     if (!RegisterClassExW(&windowClass))
@@ -186,8 +188,65 @@ void Window::onKeyDown(WPARAM key) {
     }
 }
 
+void Window::paintProgress(HDC dc) const {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const int width = client.right, height = client.bottom;
+    const auto fill = [&](RECT area, COLORREF colour) {
+        const HBRUSH brush = CreateSolidBrush(colour);
+        FillRect(dc, &area, brush);
+        DeleteObject(brush);
+    };
+    fill(client, RGB(10, 9, 8));
+    // The bar: a bronze frame a third of the window wide, filled from the left.
+    const int barWidth = width / 3, barHeight = std::max(10, height / 60), left = (width - barWidth) / 2,
+              top = height * 58 / 100;
+    fill({left - 3, top - 3, left + barWidth + 3, top + barHeight + 3}, RGB(120, 60, 18));
+    fill({left - 1, top - 1, left + barWidth + 1, top + barHeight + 1}, RGB(10, 9, 8));
+    fill({left, top, left + static_cast<int>(float(barWidth) * std::clamp(loading_, 0.f, 1.f)), top + barHeight},
+         RGB(255, 204, 107));
+
+    SetBkMode(dc, TRANSPARENT);
+    const auto write = [&](std::wstring_view text, int size, int y, COLORREF colour) {
+        const HFONT font = CreateFontW(size, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
+        const HGDIOBJ previous = SelectObject(dc, font);
+        SetTextColor(dc, colour);
+        RECT line{0, y, width, y + size * 2};
+        DrawTextW(dc, text.data(), static_cast<int>(text.size()), &line, DT_CENTER | DT_TOP | DT_SINGLELINE);
+        SelectObject(dc, previous);
+        DeleteObject(font);
+    };
+    write(L"UNDERTOW", height / 9, height * 36 / 100, RGB(255, 204, 107));
+    write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
+}
+
+void Window::showProgress(float fraction, std::wstring_view what) {
+    loading_ = fraction;
+    loadingText_ = what;
+    if (const HDC dc = GetDC(hwnd_)) {
+        paintProgress(dc);
+        ReleaseDC(hwnd_, dc);
+    }
+    processMessages();
+    input_ = {}; // keys pressed while loading are not meant for the game
+}
+
 LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+    case WM_PAINT:
+        // Until the game draws the window, Windows asks for the loading picture whenever it is uncovered.
+        if (loading_ >= 0) {
+            PAINTSTRUCT paint{};
+            paintProgress(BeginPaint(hwnd_, &paint));
+            EndPaint(hwnd_, &paint);
+            return 0;
+        }
+        break;
+    case WM_ERASEBKGND:
+        if (loading_ < 0)
+            return 1; // the game covers the whole window; erasing it would only flash
+        break;
     case WM_CLOSE:
         open_ = false; // the owner tears everything down, then destroys the window
         return 0;

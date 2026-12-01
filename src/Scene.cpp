@@ -141,12 +141,16 @@ Cast::Parts ammunition(Cast &cast, Finish body, Finish band, Finish round, int c
     });
 }
 
-void cast(Scene &scene, const std::filesystem::path &assets) {
+void cast(Scene &scene, const std::filesystem::path &assets, const std::function<void(float)> &progress) {
     Cast cast{scene, assets};
+    // Fifteen animated models take nearly all of the time: eight kinds of enemy and seven weapons.
+    constexpr float animated = float(breeds.size() + guns.size());
+    float loaded = 0;
 
     // ---- Enemies: a placement and a collision box each ----
     std::array<Cast::Loaded, breeds.size()> bodies;
     std::ranges::transform(breeds, bodies.begin(), [&](const Breed &breed) {
+        progress(loaded++ / animated);
         return cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
     });
     scene.slots.enemies = static_cast<unsigned>(scene.placements.size());
@@ -230,6 +234,7 @@ void cast(Scene &scene, const std::filesystem::path &assets) {
     // ---- The weapons in the player's hands share one placement; their shot runs back into the rest ----
     scene.slots.weapon = cast.slot();
     for (std::size_t i = 0; i < guns.size(); ++i) {
+        progress(loaded++ / animated);
         const Clip shot{0, guns[i].frames};
         cast.show(cast.load(guns[i].model, Stance::Held, {&shot, 1}, 1), scene.slots.weapon,
                   static_cast<unsigned>(i) * kGunPictures);
@@ -302,7 +307,12 @@ void cast(Scene &scene, const std::filesystem::path &assets) {
 
 } // namespace
 
-Scene buildBase(const std::filesystem::path &assets) {
+Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress) {
+    const auto report = [&](float done) {
+        if (progress)
+            progress(done);
+    };
+    report(0);
     Builder base;
     buildIntake(base);
     buildLoadingBay(base);
@@ -321,8 +331,11 @@ Scene buildBase(const std::filesystem::path &assets) {
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();
-    cast(scene, assets);
+    // Most of the time goes into the models: their skins are refined and their frames blended.
+    cast(scene, assets, [&](float done) { report(.06f + .84f * done); });
+    report(.9f);
     scene.navigation = std::make_shared<const Navigation>(scene);
+    report(1);
     return scene;
 }
 

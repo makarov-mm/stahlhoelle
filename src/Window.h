@@ -30,6 +30,11 @@ class Window {
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
 
+    // While the game loads: paints a dark picture with a bar filled to `fraction` (0 .. 1) and `what` under
+    // it, and dispatches pending messages so that the window stays alive.
+    void showProgress(float fraction, std::wstring_view what);
+    // The game draws the window itself from now on.
+    void endProgress() { loading_ = -1; }
     // Dispatches pending messages; returns false once the window should close.
     bool processMessages();
     // Blocks until a message arrives (used while idle).
@@ -61,6 +66,9 @@ class Window {
     HWND hwnd_ = nullptr;
     bool open_ = true;
     bool grabbed_ = false;
+    void paintProgress(HDC dc) const;
+    float loading_ = -1; // 0 .. 1 while the bar is shown
+    std::wstring loadingText_;
     Input input_;
 };
 

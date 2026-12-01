@@ -121,9 +121,14 @@ void run(const Options &opt) {
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
     Window window{L"Undertow | Intake 07", 1920, 1080, capture};
+    // Loading takes a while; the window shows how far it has got.
+    window.showProgress(0, L"STARTING VULKAN");
     VulkanContext context{window.instance(), window.handle()};
-    Scene scene = buildBase(executableDirectory() / "assets");
-    Renderer render{context, scene, executableDirectory() / "shaders"};
+    Scene scene = buildBase(executableDirectory() / "assets",
+                            [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
+    Renderer render{context, scene, executableDirectory() / "shaders",
+                    [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); }};
+    window.endProgress();
     Sound sound(!capture);
     Player player;
     Station station;

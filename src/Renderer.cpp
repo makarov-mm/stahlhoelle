@@ -142,12 +142,18 @@ class UploadBatch {
 
 } // namespace
 
-Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory)
-    : context_{context}, level_{scene}, swapchain_{context} {
+Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
+                   std::function<void(float)> progress)
+    : context_{context}, level_{scene}, progress_{progress ? std::move(progress) : [](float) {}}, swapchain_{context} {
+    progress_(0);
     createPipeline(shaderDirectory);
+    progress_(.1f);
     createSceneResources(scene);
+    progress_(.95f);
     createDescriptorSet();
     createFrames();
+    progress_(1);
+    progress_ = {};
 }
 
 Renderer::~Renderer() { vkDeviceWaitIdle(context_.device()); }
@@ -355,6 +361,8 @@ void Renderer::createSceneResources(const Scene &scene) {
     std::vector<VkDeviceAddress> blasAddresses(meshes.size());
     blasStorage_.resize(meshes.size());
     for (std::size_t i = 0; i < meshes.size(); ++i) {
+        if (i % 64 == 0)
+            progress_(.2f + .5f * float(i) / float(meshes.size()));
         const MeshRange &mesh = meshes[i];
         blasGeometries[i] = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,

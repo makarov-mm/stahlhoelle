@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,9 @@ class VulkanContext;
 
 class Renderer {
   public:
-    Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory);
+    // `progress`, if given, is called now and then with the share of the setup that is done, 0 .. 1.
+    Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
+             std::function<void(float)> progress = {});
     ~Renderer();
     Renderer(const Renderer &) = delete;
     Renderer &operator=(const Renderer &) = delete;
@@ -58,6 +61,7 @@ class Renderer {
     const VulkanContext &context_;
     Buffer waves_, lamps_, hudBuffer_; // hudBuffer_: gpu::HudPacket
     const Scene &level_;
+    std::function<void(float)> progress_; // only while the constructor runs
     // lamps_ holds, for every sector, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]).
     std::array<unsigned, sector::count + 1> lampOffsets_{};
     std::uint32_t waveTick_{};
