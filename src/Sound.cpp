@@ -47,6 +47,8 @@ Timbre timbre(Cue cue, double age) {
         return {.hz = 95 - 40 * age, .decay = 9, .rough = .9, .volume = .34};
     case Cue::Boom: // both barrels of the super shotgun
         return {.hz = 80 - 36 * age, .decay = 7, .rough = .94, .volume = .42};
+    case Cue::Arc: // the crackle of the thunderbolt
+        return {.hz = 210 + 90 * age, .decay = 16, .rough = .9, .volume = .16};
     case Cue::Blast:
         return {.hz = 52 - 14 * age, .decay = 3.2, .rough = .97, .volume = .5};
     case Cue::Launch:

@@ -171,7 +171,7 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             o=reflectionOrigin;d=reflectionDir;weight=reflectionWeight;wet=false;
             h=traceSurface(o,d,15u);
         }
-        for(int depth=0;depth<8;depth++) {
+        for(int depth=0;depth<12;depth++) {
             if(h.t<0.){sum+=weight*mist;break;}
             vec3 p=o+h.t*d,n=h.normal;
             if(wet) {
@@ -183,7 +183,11 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 sum+=weight*(1.-trans)*mist;weight*=trans;
             }
             if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
-            if(h.material==kWater || h.material==kGlass) {
+            if(h.material==kFire) {
+                // Fire and smoke hide part of what is behind them; the ray goes on.
+                if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
+                o=p+d*(2.*eps);
+            } else if(h.material==kWater || h.material==kGlass) {
                 bool water=h.material==kWater;
                 bool entering=h.frontFace!=0u;
                 bool topWater=water && abs(n.y)>.99;
@@ -211,11 +215,12 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 float reflectivity=0.;
                 if(branch==0 && depth==0 && h.reflectivity>.08 && h.t<42.)
                     reflectivity=h.reflectivity*(.31+.69*pow(1.-clamp(dot(-d,n),0.,1.),3.));
-                sum+=weight*(1.-reflectivity)*illuminate(h,p,d,finish(h,p),rng,branch==0 && depth==0);
+                vec3 surface=finish(h,p);
+                sum+=weight*(1.-reflectivity)*(illuminate(h,p,d,surface,rng,branch==0 && depth==0)+surface*h.glow*2.4);
                 if(reflectivity==0.)break;
                 weight*=reflectivity;o=p+n*eps;d=reflect(d,n);
             }
-            if(depth==7){sum+=weight*mist;break;}
+            if(depth==11){sum+=weight*mist;break;}
             h=traceSurface(o,d,15u);
         }
     }
@@ -233,7 +238,10 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             weight*=trans;
         }
         if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
-        if(h.material==kGlass || h.material==kMirror) {
+        if(h.material==kFire) {
+            if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
+            o=p+d*(2.*eps);
+        } else if(h.material==kGlass || h.material==kMirror) {
             if(h.material==kMirror){d=reflect(d,n);weight*=h.albedo;}
             else {
                 if(h.frontFace==0u)weight*=extinction(h.albedo,h.t);
@@ -251,7 +259,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             o=p+(topWater?vec3(0,submerged?-eps:eps,0):eps*d);
         } else {
             vec3 albedo=finish(h,p);
-            sum+=weight*(1.-h.reflectivity)*illuminate(h,p,d,albedo,rng,true);
+            sum+=weight*(1.-h.reflectivity)*(illuminate(h,p,d,albedo,rng,true)+albedo*h.glow*2.4);
             if(++diffuseHits>=4)break;
             if(rnd(rng)<h.reflectivity) {d=reflect(d,n);weight*=mix(vec3(1),albedo,.28);}
             else {d=cosineBounce(n,rng);weight*=albedo;}

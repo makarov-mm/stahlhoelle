@@ -13,6 +13,7 @@ struct HitPayload {
     float reflectivity;
     uint material;      // kMaterial*
     uint frontFace;     // 1 if the ray hit the outer surface, 0 from inside
+    float glow;         // share of the albedo that the surface gives off by itself (skins only)
 };
 
 #endif // COMMON_GLSL

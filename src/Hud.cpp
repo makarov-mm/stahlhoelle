@@ -1,0 +1,97 @@
+#include "Hud.h"
+
+#include "Scene.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <string_view>
+
+gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
+    gpu::HudPacket packet{};
+
+    // ---- Map: the shader draws the sectors as blocks; it gets them in metres and the scale that fits them ----
+    float x0 = sectors[0].x0, x1 = sectors[0].x1, z0 = sectors[0].z0, z1 = sectors[0].z1;
+    for (const Sector &s : sectors) {
+        x0 = std::min(x0, s.x0);
+        x1 = std::max(x1, s.x1);
+        z0 = std::min(z0, s.z0);
+        z1 = std::max(z1, s.z1);
+    }
+    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
+    for (std::size_t j = 0; j < sectors.size(); j++) {
+        const Sector &s = sectors[j];
+        packet.nodes[j] = {s.x0, s.z0, s.x1, s.z1};
+        packet.visits[j] = {int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f, s.roof, 0, 0};
+    }
+    for (std::size_t i = 0; i < doors.size(); i++)
+        packet.links[i] = {doors[i].x, doors[i].z,
+                           (state.lockedDoors >> i) & 1u ? 2.f : float((state.openDoors >> i) & 1u),
+                           float(doors[i].alongX)};
+    packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
+    // Seen from the south-east, a base of X by Z metres is (X + Z) / 2 across and half as much down; the
+    // panel has 104 HUD pixels either side of its middle.
+    const float reach = ((x1 - x0) + (z1 - z0)) * .5f;
+    packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 104 / reach, 0};
+    packet.screen = {state.fade, float(state.screen), float(state.chosen),
+                     float(std::min(state.lines.size(), std::size_t{gpu::kMenuRows}))};
+
+    const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
+    std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
+    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()),
+                     static_cast<std::uint32_t>(flashes), 0};
+
+    // ---- Ripples: the shader wants the age of each ----
+    std::ranges::copy(scene.ripples, packet.ripples);
+    for (gpu::vec4 &wave : packet.ripples)
+        wave.z = std::fmod(scene.rippleClock - wave.z + 7200.f, 7200.f);
+
+    // ---- Text, four characters to a word; the typeface has capitals, digits and a little punctuation ----
+    constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
+    const auto line = [&](std::size_t row, std::string_view text) {
+        const std::size_t count = std::min(text.size(), rowChars);
+        for (std::size_t j = 0; j < count; j++) {
+            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + j / 4];
+            const std::uint32_t code = static_cast<std::uint8_t>(text[j]);
+            (j % 4 == 0 ? word.x : j % 4 == 1 ? word.y : j % 4 == 2 ? word.z : word.w) = code;
+        }
+        gpu::uvec4 &lengths = packet.lengths[row / 4];
+        (row % 4 == 0   ? lengths.x
+         : row % 4 == 1 ? lengths.y
+         : row % 4 == 2 ? lengths.z
+                        : lengths.w) = static_cast<std::uint32_t>(count);
+    };
+    line(gpu::kTitleRow, "UNDERTOW");
+    if (state.screen == Screen::Game) {
+        line(gpu::kSectorRow,
+             std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
+        line(gpu::kModeRow, (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT");
+        line(gpu::kHintRow, "F1 CONTROLS");
+    } else
+        line(gpu::kSectorRow, "INTAKE 07");
+    line(gpu::kHealthRow, std::format("{}", state.health));
+    line(gpu::kArmourRow, std::format("{}", state.armour));
+    line(gpu::kAmmoRow, std::format("{}", state.ammunition));
+    line(gpu::kHealthLabel, "HEALTH");
+    line(gpu::kArmourLabel, "ARMOUR");
+    line(gpu::kAmmoLabel, state.ammoName);
+    line(gpu::kWeaponRow, state.weaponName);
+    line(gpu::kMessageRow, state.message);
+    line(gpu::kBannerRow, state.banner);
+    line(gpu::kSummaryRow, state.summary);
+    line(gpu::kPromptRow, state.prompt);
+    for (std::size_t i = 0; i < std::min(state.lines.size(), std::size_t{gpu::kMenuRows}); i++)
+        line(gpu::kMenuRow + i, state.lines[i]);
+    constexpr std::string_view manual[]{"FIELD MANUAL",
+                                        "MOUSE - LOOK          ESC - MENU",
+                                        "WASD - MOVE           SHIFT - RUN",
+                                        "SPACE - JUMP          W, S - CLIMB",
+                                        "LEFT BUTTON - FIRE    1 TO 7 - WEAPON",
+                                        "F2 - RT OR PT         F3 - HUD",
+                                        "M - MUSIC AND SOUND",
+                                        "R - RESTART"};
+    static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kTextRows);
+    for (std::size_t i = 0; i < std::size(manual); i++)
+        line(gpu::kHelpRow + i, manual[i]);
+    return packet;
+}

@@ -830,80 +830,6 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
 }
 
 // Plan of the base, ripples and the HUD text.
-gpu::HudPacket Renderer::hudPacket(const CameraView &view, const FrameState &state) const {
-    gpu::HudPacket packet{};
-
-    // ---- Map: north up, fitted into a panel of 186 x 108 HUD pixels ----
-    float x0 = sectors[0].x0, x1 = sectors[0].x1, z0 = sectors[0].z0, z1 = sectors[0].z1;
-    for (const Sector &s : sectors) {
-        x0 = std::min(x0, s.x0);
-        x1 = std::max(x1, s.x1);
-        z0 = std::min(z0, s.z0);
-        z1 = std::max(z1, s.z1);
-    }
-    const float scale = std::min(186.f / (x1 - x0), 108.f / (z1 - z0));
-    const auto project = [&](float x, float z) {
-        return gpu::vec4{(x - (x0 + x1) * .5f) * scale, (z - (z0 + z1) * .5f) * scale, 0, 0};
-    };
-    static_assert(sector::count <= gpu::kMapRooms && doors.size() <= gpu::kMapDoors);
-    for (std::size_t j = 0; j < sectors.size(); j++) {
-        const Sector &s = sectors[j];
-        const Vec3 c = s.centre();
-        gpu::vec4 node = project(c.x, c.z);
-        node.z = (s.x1 - s.x0) * .5f * scale;
-        node.w = (s.z1 - s.z0) * .5f * scale;
-        packet.nodes[j] = node;
-        packet.visits[j].x = int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f;
-    }
-    for (std::size_t i = 0; i < doors.size(); i++) {
-        packet.links[i] = project(doors[i].x, doors[i].z);
-        packet.links[i].z = float((state.openDoors >> i) & 1u);
-    }
-    packet.navigation = project(view.eye.x, view.eye.z);
-    packet.navigation.z = view.forward.x;
-    packet.navigation.w = view.forward.z;
-    constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
-    const auto flashes = std::min(level_.flashes.size(), std::size_t{gpu::kFlashes});
-    std::copy_n(level_.flashes.begin(), flashes, packet.flashes);
-    packet.counts = {static_cast<std::uint32_t>(sectors.size()), static_cast<std::uint32_t>(doors.size()),
-                     static_cast<std::uint32_t>(flashes),
-                     static_cast<std::uint32_t>(std::min(state.message.size(), rowChars) |
-                                                std::min(state.banner.size(), rowChars) << 8)};
-
-    // ---- Ripples: the shader wants the age of each ----
-    std::ranges::copy(level_.ripples, packet.ripples);
-    for (gpu::vec4 &wave : packet.ripples)
-        wave.z = std::fmod(level_.rippleClock - wave.z + 7200.f, 7200.f);
-
-    // ---- Text, four characters to a word; the shader's font has capitals, digits and a little punctuation ----
-    const auto line = [&](std::size_t row, std::string_view text) {
-        for (std::size_t j = 0; j < std::min(text.size(), rowChars); j++) {
-            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + j / 4];
-            const std::uint32_t code = static_cast<std::uint8_t>(text[j]);
-            (j % 4 == 0 ? word.x : j % 4 == 1 ? word.y : j % 4 == 2 ? word.z : word.w) = code;
-        }
-    };
-    line(0, "UNDERTOW");
-    line(1, std::format("{} / SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
-    line(2, std::format("{:>10}", (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT"));
-    line(3, "F1  CONTROLS");
-    line(gpu::kStatusRow, state.status);
-    line(gpu::kMessageRow, state.message);
-    line(gpu::kBannerRow, state.banner);
-    constexpr std::string_view manual[]{"FIELD MANUAL",
-                                        "CLICK  LOOK      ESC  RELEASE",
-                                        "WASD  MOVE       SHIFT  RUN",
-                                        "SPACE  JUMP      W / S  CLIMB A LADDER",
-                                        "LEFT BUTTON  FIRE     1 - 4  WEAPON",
-                                        "F2  RT / PT      F3  HUD",
-                                        "M  MUSIC AND SOUND",
-                                        "R  RESTART       ESC  EXIT"};
-    static_assert(4 + std::size(manual) <= gpu::kStatusRow);
-    for (std::size_t i = 0; i < std::size(manual); i++)
-        line(4 + i, manual[i]);
-    return packet;
-}
-
 void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
                       const FrameState &state) const {
     const VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -934,7 +860,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     };
     pipelineBarrier(commandBuffer, beforeTrace);
 
-    const gpu::HudPacket packet = hudPacket(view, state);
+    const gpu::HudPacket packet = hudPacket(view, state, level_);
     constexpr auto readers = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     memoryBarrier(commandBuffer, readers | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,

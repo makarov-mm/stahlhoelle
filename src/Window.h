@@ -17,7 +17,9 @@
 struct Input {
     float dx{}, dy{};
     bool audio{}, jump{}, path{}, help{}, hud{}, reset{}, fire{};
-    int weapon{}; // 1 to 4 if that key was pressed
+    int weapon{};          // 1 to 7 if that key was pressed
+    int step{};            // -1 for the up arrow, 1 for the down arrow
+    bool accept{}, back{}; // Enter; Esc
 };
 
 class Window {
@@ -43,6 +45,8 @@ class Window {
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
     bool confirmRestart();
+    // Makes processMessages() return false from now on.
+    void close() { open_ = false; }
     void setTitle(const std::wstring &title) const;
 
   private:

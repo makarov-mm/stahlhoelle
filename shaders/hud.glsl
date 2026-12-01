@@ -1,69 +1,179 @@
-// The overlay: plan of the base, a few lines of text from the game and the crosshair.
-#include "lettering.h"
-bool rect(vec2 p,vec2 origin,vec2 size) { vec2 q=p-origin;return all(greaterThanEqual(q,vec2(0)))&&all(lessThan(q,size)); }
-// Coverage of row `row` of the HUD text at `q`, in dots of `scale` pixels from the top left of the row.
-float lettering(vec2 q,int row,float scale) {
-    ivec2 g=ivec2(floor(q/scale));
-    if(g.x<0||g.y<0||g.y>6||g.x>=int(kTextRowWords)*24||g.x%6>=5)return 0.;
-    int j=g.x/6;
+// The overlay: status bar, isometric map of the base, notices, the menu and the end of the level.
+// Written without out-parameters and swizzles, so that the same text can be run on the CPU to check it.
+#include "typeface.h"
+bool rect(vec2 p,vec2 origin,vec2 size) { vec2 q=p-origin;return q.x>=0.&&q.y>=0.&&q.x<size.x&&q.y<size.y; }
+int rowLength(int row) { return int(hud.lengths[row/4][row%4]); }
+// Whether dot `g` of text row `row` is inked. A character takes eight dots, the eighth being the gap.
+bool inked(ivec2 g,int row) {
+    if(g.x<0||g.y<0||g.y>6||g.x>=rowLength(row)*8||g.x%8>6)return false;
+    int j=g.x/8;
     uint ch=hud.text[row*int(kTextRowWords)+j/4][j%4];
-    if(ch<32u||ch>=32u+uint(glyphs.length()))return 0.;
-    uvec2 bits=glyphs[ch-32u];
-    return float((bits[g.y/4]>>uint((g.y%4)*5+4-g.x%6))&1u);
+    if(ch<32u||ch>90u)return false;
+    uvec2 bits=heavy[ch-32u];
+    uint word=g.y<4?bits.x:bits.y;
+    return ((word>>uint(24-8*(g.y%4)+7-g.x%8))&1u)!=0u;
 }
-// One row of text with a drop shadow.
-void text(inout vec3 c,vec2 p,vec2 origin,int row,float scale,vec3 ink){
-    c=mix(c,vec3(.025,.037,.035),lettering(p-origin-vec2(0,1),row,scale)*.85);
-    c=mix(c,ink,lettering(p-origin,row,scale));
+// Text row `row` with its top left corner at `origin`, in dots of `scale` pixels. The letters are shaded from
+// top to bottom, lit on their upper left edges, shaded on the lower right ones and outlined in black, like
+// the numerals of a Doom status bar; `style` chooses the metal: 0 blood, 1 bronze, 2 steel, 3 verdigris,
+// 4 dull bronze.
+vec3 text(vec3 c,vec2 p,vec2 origin,int row,float scale,int style) {
+    vec2 q=(p-origin)/scale;
+    if(q.y<-1.||q.y>=8.||q.x<-1.||q.x>=float(rowLength(row))*8.+1.)return c;
+    ivec2 g=ivec2(floor(q));
+    if(inked(g,row)) {
+        vec3 top=style==0?vec3(1.,.40,.22):style==1?vec3(1.,.80,.42):style==2?vec3(.88,.93,.93):style==3?vec3(.52,1.,.88):vec3(.56,.44,.27);
+        vec3 bottom=style==0?vec3(.46,.02,.01):style==1?vec3(.47,.23,.07):style==2?vec3(.36,.43,.47):style==3?vec3(.08,.46,.42):vec3(.24,.14,.06);
+        vec3 ink=mix(top,bottom,float(g.y)/6.);
+        if(!inked(g+ivec2(0,-1),row)||!inked(g+ivec2(-1,0),row))ink=mix(ink,vec3(1.),.32);
+        else if(!inked(g+ivec2(0,1),row)||!inked(g+ivec2(1,0),row))ink*=.6;
+        return ink;
+    }
+    if(inked(g+ivec2(1,0),row)||inked(g+ivec2(-1,0),row)||inked(g+ivec2(0,1),row)||inked(g+ivec2(0,-1),row)||
+       inked(g+ivec2(-1,-1),row))
+        return mix(c,vec3(.016,.012,.01),.9);
+    return c;
+}
+vec3 centred(vec3 c,vec2 p,float middle,float y,int row,float scale,int style) {
+    return text(c,p,vec2(floor(middle-float(rowLength(row))*4.*scale),y),row,scale,style);
+}
+// A sunken panel with a bevelled rim.
+vec3 panel(vec3 c,vec2 p,vec2 origin,vec2 size) {
+    if(!rect(p,origin,size))return c;
+    vec2 q=p-origin;
+    vec3 fill=mix(c,vec3(.035,.03,.027),.88);
+    if(q.y<1.||q.x<1.)return vec3(.30,.24,.17);
+    if(q.y>=size.y-1.||q.x>=size.x-1.)return vec3(.012,.01,.009);
+    return fill;
 }
 float segDist(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/max(.001,dot(d,d)),0.,1.));}
-// North is up. Sectors that have not been entered yet are drawn as outlines only.
-void localMap(inout vec3 c,vec2 p,vec2 res){
-    vec2 q=p-vec2(116,res.y-77.);
-    if(abs(q.x)>100.||abs(q.y)>61.)return;
-    c=mix(c,vec3(.015,.044,.054),.85);
-    for(uint j=0u;j<hud.counts.x;j++){
-        vec4 node=hud.nodes[j];
-        vec2 d=abs(q-node.xy)-node.zw;
-        float edge=max(d.x,d.y),seen=hud.visits[j].x;
-        if(edge>0.)continue;
-        vec3 ink=seen>1.5?vec3(.98,.81,.46):seen>.5?vec3(.22,.85,.66):vec3(.29,.43,.49);
-        if(edge>-1.)c=ink;
-        else if(seen>.5)c=mix(c,ink,.32);
-    }
-    for(uint i=0u;i<hud.counts.y;i++){
-        vec4 door=hud.links[i];vec2 d=abs(q-door.xy);
-        if(max(d.x,d.y)<2.)c=door.z>.5?vec3(.56,1.,.83):vec3(1.,.64,.27);
-    }
-    vec2 m=hud.navigation.xy,h=normalize(hud.navigation.zw+vec2(.00001));
-    if(length(q-m)<2.2||segDist(q,m,m+h*6.)<1.)c=vec3(1.);
+
+// ---- The map: the sectors as blocks seen from above the south-east, two dots across for one down ----
+// Height at which the view ray through the map point `ground` (metres from the middle of the base, on the
+// floor) enters the block from x0,z0 to x1,z1 that is `top` high, or -1; `face` is 0 for its top, 1 for its
+// east side and 2 for its south side. The ray climbs towards +X +Z by `lean` metres per metre of height.
+vec2 blockHit(vec2 ground,vec4 block,float top,float lean) {
+    float east=(block.z-ground.x)/lean,south=(block.w-ground.y)/lean;
+    float enter=min(top,min(east,south));
+    float leave=max(0.,max((block.x-ground.x)/lean,(block.y-ground.y)/lean));
+    if(enter<=leave)return vec2(-1.,0.);
+    return vec2(enter,enter==top?0.:enter==east?1.:2.);
 }
+vec3 isoMap(vec3 c,vec2 p,vec2 res) {
+    const vec2 extent=vec2(120.,76.);
+    vec2 middle=vec2(extent.x+12.,res.y-extent.y-12.);
+    c=panel(c,p,middle-extent,extent*2.);
+    vec2 q=p-middle;
+    if(abs(q.x)>extent.x-2.||abs(q.y)>extent.y-2.)return c;
+    float across=hud.map.z,down=across*.5,rise=across*.62; // pixels per metre: along the screen, down it, and up
+    float lean=rise/(2.*down);
+    q.y-=10.;
+    // The point of the floor that this pixel shows.
+    vec2 ground=vec2(q.x/across+q.y/down,q.y/down-q.x/across)*.5;
+    float nearest=-1.;
+    vec3 ink=vec3(0.);
+    float cover=0.;
+    for(uint j=0u;j<hud.counts.x;j++) {
+        vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
+        float seen=hud.visits[j].x,top=4.+hud.visits[j].y*1.1+(seen>1.5?6.:0.);
+        vec2 hit=blockHit(ground,block,top,lean);
+        if(hit.x<=nearest)continue;
+        vec2 at=ground+vec2(lean*hit.x);
+        vec3 metal=seen>1.5?vec3(.98,.80,.42):seen>.5?vec3(.16,.62,.50):vec3(.22,.31,.37);
+        float edge=min(min(at.x-block.x,block.z-at.x),min(at.y-block.y,block.w-at.y));
+        float line=1.2/across;
+        nearest=hit.x;
+        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line||seen>.5?1.:.4;}
+        else {
+            bool rim=hit.x>top-line*1.6||hit.x<line*1.6;
+            ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=seen>.5||rim?1.:.4;
+        }
+    }
+    for(uint i=0u;i<hud.counts.y;i++) {
+        vec4 door=hud.links[i];
+        vec2 o=vec2(door.x-hud.map.x,door.y-hud.map.y),size=door.w>.5?vec2(1.9,.9):vec2(.9,1.9);
+        vec2 hit=blockHit(ground,vec4(o.x-size.x,o.y-size.y,o.x+size.x,o.y+size.y),22.,lean);
+        if(hit.x<=nearest)continue;
+        nearest=hit.x;cover=1.;
+        ink=(door.z>1.5?vec3(1.,.16,.08):door.z>.5?vec3(.50,1.,.78):vec3(1.,.62,.22))*(hit.y<.5?1.:.55);
+    }
+    c=mix(c,ink,cover);
+    // The player: a white pin over the sector he is in, with a tick along his heading.
+    vec2 me=vec2(hud.navigation.x-hud.map.x,hud.navigation.y-hud.map.y);
+    vec2 pin=vec2((me.x-me.y)*across,(me.x+me.y)*down-22.*rise);
+    vec2 heading=vec2(hud.navigation.z-hud.navigation.w,(hud.navigation.z+hud.navigation.w)*.5);
+    heading=heading/max(.0001,length(heading));
+    if(length(q-pin)<2.6||segDist(q,pin,pin+heading*8.)<1.1)c=vec3(1.);
+    else if(length(q-pin)<3.8||segDist(q,pin,pin+heading*8.)<2.1)c=vec3(.03);
+    return c;
+}
+
 vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     // A hit reddens the edges of the picture.
-    vec2 centred=pixel/size-.5;
-    c=mix(c,vec3(.75,.03,.02),frame.effects.w*min(1.,2.6*dot(centred,centred)+.12));
-    if((frame.state.x&4u)!=0u)return c;
-    float scale=max(1.,floor(size.y/650.));
+    vec2 centre=pixel/size-.5;
+    c=mix(c,vec3(.75,.03,.02),frame.effects.w*min(1.,2.6*dot(centre,centre)+.12));
+    float scale=max(1.,floor(size.y/500.));
     vec2 p=pixel/scale,res=size/scale;
-    const vec3 paper=vec3(.88,.91,.84),aqua=vec3(.38,.91,.82);
-    localMap(c,p,res);
-    text(c,p,vec2(22,19),0,2.,paper);       // title
-    text(c,p,vec2(22,40),1,1.,aqua);        // sector
-    text(c,p,vec2(res.x-83.,22),2,1.,aqua); // renderer
-    text(c,p,res-vec2(91,22),3,1.,paper);   // hint
-    text(c,p,vec2(floor(res.x*.5)-204.,res.y-34.),int(kStatusRow),2.,paper);
-    // The notice and the banner are centred on their length.
-    float notice=float(hud.counts.w&255u),banner=float((hud.counts.w>>8)&255u);
-    text(c,p,vec2(floor(res.x*.5-notice*3.),64),int(kMessageRow),1.,vec3(1.,.82,.45));
-    text(c,p,vec2(floor(res.x*.5-banner*9.),floor(res.y*.36)),int(kBannerRow),3.,paper);
+    float middle=floor(res.x*.5);
+    float fade=hud.screen.x,mode=hud.screen.y;
+
+    // ---- The menu and the page about the game, over the darkened base ----
+    if(mode>.5) {
+        c=mix(c*.42,vec3(.05,.012,.008),.42)*(1.-.9*dot(centre,centre));
+        float top=floor(res.y*.14);
+        c=centred(c,p,middle,top,int(kTitleRow),8.,1);
+        c=centred(c,p,middle,top+78.,int(kSectorRow),2.,2);
+        if(rect(p,vec2(middle-170.,top+104.),vec2(340.,2.)))c=vec3(.47,.23,.07);
+        int rows=int(hud.screen.w),chosen=int(hud.screen.z);
+        for(int i=0;i<rows;i++) {
+            if(mode<1.5) {
+                float y=top+140.+42.*float(i);
+                c=centred(c,p,middle,y,int(kMenuRow)+i,4.,i==chosen?0:4);
+                // A lozenge either side of the chosen row.
+                float reach=float(rowLength(int(kMenuRow)+i))*16.+22.;
+                vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-13.));
+                if(i==chosen&&d.x+d.y<8.)c=d.x+d.y<5.5?vec3(1.,.40,.22):vec3(.016,.012,.01);
+            } else c=centred(c,p,middle,top+134.+24.*float(i),int(kMenuRow)+i,2.,i==0?1:2);
+        }
+        return centred(c,p,middle,res.y-30.,int(kPromptRow),1.,4);
+    }
+    // ---- The end of the level: the picture goes dark and the result is written across it ----
+    if(fade>0.) {
+        c=mix(c,vec3(0.),fade);
+        if(fade>.6) {
+            vec3 lit=centred(c,p,middle,floor(res.y*.32),int(kBannerRow),6.,1);
+            lit=centred(lit,p,middle,floor(res.y*.32)+78.,int(kSummaryRow),2.,2);
+            lit=centred(lit,p,middle,floor(res.y*.32)+124.,int(kPromptRow),1.,4);
+            c=mix(c,lit,(fade-.6)/.4);
+        }
+        return c;
+    }
+    if((frame.state.x&4u)!=0u)return c;
+
+    c=isoMap(c,p,res);
+    c=text(c,p,vec2(14.,12.),int(kTitleRow),3.,1);
+    c=text(c,p,vec2(15.,42.),int(kSectorRow),1.,3);
+    c=text(c,p,vec2(res.x-14.-float(rowLength(int(kModeRow)))*8.,12.),int(kModeRow),1.,3);
+    c=text(c,p,vec2(res.x-14.-float(rowLength(int(kHintRow)))*8.,res.y-20.),int(kHintRow),1.,4);
+
+    // ---- Status bar: health, armour, and the ammunition of the weapon in hand ----
+    vec2 bar=vec2(middle-196.,res.y-58.);
+    c=panel(c,p,bar,vec2(392.,48.));
+    for(int i=0;i<3;i++) {
+        vec2 field=bar+vec2(8.+128.*float(i),5.);
+        if(i>0&&rect(p,field-vec2(5.,1.),vec2(1.,40.)))c=vec3(.30,.24,.17);
+        c=text(c,p,field,int(kHealthLabel)+i,1.,4);
+        c=text(c,p,field+vec2(0.,13.),int(kHealthRow)+i,3.,i==0?0:i==1?2:1);
+    }
+    c=centred(c,p,middle,bar.y-13.,int(kWeaponRow),1.,4);
+    c=centred(c,p,middle,70.,int(kMessageRow),2.,1);
     if((frame.state.x&2u)!=0u) {
-        vec2 o=vec2(22,75);
-        if(rect(p,o-vec2(8,8),vec2(244,149)))c=mix(c,vec3(.04,.065,.065),.93);
-        text(c,p,o,4,1.,aqua);
-        for(int i=1;i<8;i++)text(c,p,o+vec2(0,3+17*i),4+i,1.,paper);
+        vec2 o=vec2(14.,62.);
+        c=panel(c,p,o-vec2(6.,6.),vec2(330.,float(kHelpRows)*13.+16.));
+        for(int i=0;i<int(kHelpRows);i++)c=text(c,p,o+vec2(0.,13.*float(i)+(i>0?4.:0.)),int(kHelpRow)+i,1.,i==0?1:2);
     }
     // Crosshair: four ticks around a clear centre.
     vec2 d=abs(p-floor(res*.5));
-    if((d.x<1.&&d.y>2.&&d.y<7.)||(d.y<1.&&d.x>2.&&d.x<7.))c=mix(c,paper,.85);
+    if((d.x<1.&&d.y>2.&&d.y<7.)||(d.y<1.&&d.x>2.&&d.x<7.))c=mix(c,vec3(.88,.91,.84),.85);
     return c;
 }

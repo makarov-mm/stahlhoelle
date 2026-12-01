@@ -1,0 +1,46 @@
+#pragma once
+// What the overlay shows in one frame, and how it is packed for the display shader.
+
+#include "../shaders/shared.h"
+#include "Camera.h"
+#include "Level.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+struct Scene;
+
+// Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
+inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2;
+
+enum class Screen { Game, Menu, About };
+
+// Everything about the game that one frame depends on.
+struct FrameState {
+    float time{};       // animation clock, seconds; stands still while a path-traced image converges
+    float rotorAngle{}; // turbine
+    int room{};         // sector of the camera
+    std::array<float, doors.size()> lift{};
+    unsigned openDoors{};   // Station::openDoors
+    unsigned visited{};     // Station::visited
+    unsigned revision{};    // Scene::revision
+    unsigned lockedDoors{}; // Station::lockedDoors
+    float hurt{};           // 1 right after a hit, fading to 0
+    int health{}, armour{}, ammunition{};
+    std::string ammoName, weaponName;
+    std::string message; // a notice below the top of the picture
+    // The end of the level: how dark the picture has gone (0 .. 1) and what is written across it.
+    float fade{};
+    std::string banner, summary, prompt;
+    // The menu, or the page about the game: its lines, and the one that is chosen.
+    Screen screen = Screen::Game;
+    std::vector<std::string> lines;
+    int chosen{};
+    gpu::vec4 splash{}; // x, z and strength of a new ripple in the intake channel
+    std::uint32_t flags{};
+    std::uint32_t waveSteps{}; // water simulation steps to run before this frame
+};
+
+[[nodiscard]] gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene);

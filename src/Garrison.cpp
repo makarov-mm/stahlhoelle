@@ -338,6 +338,14 @@ void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
             lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}});
 }
 
+std::vector<Garrison::Body> Garrison::standing() const {
+    std::vector<Body> bodies;
+    for (std::size_t i = 0; i < enemies_.size(); ++i)
+        if (enemies_[i].placed && alive(enemies_[i].mode))
+            bodies.push_back({enemies_[i].position, breedOf(spawns[i].kind).halfWidth, breedOf(spawns[i].kind).height});
+    return bodies;
+}
+
 unsigned Garrison::fallen() const {
     return static_cast<unsigned>(std::ranges::count_if(enemies_, [](const Enemy &e) { return !alive(e.mode); }));
 }

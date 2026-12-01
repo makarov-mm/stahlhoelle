@@ -26,6 +26,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 constexpr float tau = 2 * std::numbers::pi_v<float>;
@@ -141,22 +142,18 @@ void run(const Options &opt) {
     // Capture runs neither load nor save. The game saves on entering a sector, every 15 seconds and on exit.
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
-    if (!capture) {
+    if (!capture)
         checkpoint.emplace(Checkpoint::user_directory());
-        const auto resumed = checkpoint->load(player, station, scene);
-        const wchar_t *notice = nullptr;
-        if (resumed == Checkpoint::Resume::damaged)
-            notice = L"The save and its backup could not be read. Press R and confirm to start a new save.";
-        else if (!checkpoint->writable())
-            notice = L"This session cannot update the save slot. Check whether another copy of Undertow is running or "
-                     L"the save folder is read-only.";
-        else if (resumed == Checkpoint::Resume::backup)
-            notice = L"Undertow restored the previous autosave.";
-        if (notice)
-            MessageBoxW(window.handle(), notice, L"Undertow / save", MB_OK | MB_ICONINFORMATION);
-    }
+
+    // ---- The menu: the game starts in it, and Esc comes back to it ----
+    enum class Mode { Menu, About, Playing };
+    Mode mode = capture ? Mode::Playing : Mode::Menu;
+    bool begun = capture; // a game is under way that the menu can go back to
+    int chosen = 0;
+    std::string notice; // what the menu has to say, for a few seconds
+    float noticeLife = 0;
     const auto saveGame = [&] {
-        if (!checkpoint || !checkpoint->writable())
+        if (!checkpoint || !checkpoint->writable() || !begun || station.complete)
             return;
         if (checkpoint->save(player, station)) {
             saveWarning = false;
@@ -213,23 +210,93 @@ void run(const Options &opt) {
             jumping = false;
             render.resetAccumulation();
         };
-        if (input.reset && !capture && window.confirmRestart()) {
+        if (input.reset && !capture && mode == Mode::Playing && window.confirmRestart()) {
             restart();
             checkpoint->confirmNewGame();
             saveGame();
         }
-        player.look(input.dx, input.dy);
+
+        // ---- Menu ------------------------------------------------------------------
+        std::vector<std::string> lines;
+        noticeLife = std::max(0.f, noticeLife - dt);
+        if (mode == Mode::Menu) {
+            lines = {"NEW GAME", "LOAD GAME", "ABOUT", "QUIT"};
+            if (begun)
+                lines.insert(lines.begin(), "RESUME");
+            const int count = static_cast<int>(lines.size());
+            chosen = (chosen + input.step + count) % count;
+            if (input.step)
+                sound.play(Cue::Step);
+            const std::string_view choice = lines[static_cast<std::size_t>(chosen)];
+            if (input.back && begun)
+                mode = Mode::Playing;
+            else if (input.accept) {
+                sound.play(Cue::Pickup);
+                if (choice == "RESUME")
+                    mode = Mode::Playing;
+                else if (choice == "NEW GAME") {
+                    restart();
+                    checkpoint->confirmNewGame();
+                    begun = true;
+                    mode = Mode::Playing;
+                } else if (choice == "LOAD GAME") {
+                    restart();
+                    const auto resumed = checkpoint->load(player, station, scene);
+                    if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
+                        begun = true;
+                        mode = Mode::Playing;
+                    } else {
+                        begun = false;
+                        notice = resumed == Checkpoint::Resume::damaged ? "THE SAVED GAME CANNOT BE READ"
+                                                                        : "THERE IS NO SAVED GAME";
+                        noticeLife = 3;
+                    }
+                } else if (choice == "ABOUT")
+                    mode = Mode::About;
+                else
+                    window.close();
+                chosen = 0;
+            }
+        } else if (mode == Mode::About) {
+            lines = {"ABOUT UNDERTOW",
+                     "A FIRST-PERSON SHOOTER IN C++ AND VULKAN",
+                     "WITH HARDWARE RAY TRACING",
+                     "",
+                     "MODELS: LIBREQUAKE, BSD LICENCE",
+                     "PHYSICS: THE CONTACT SOLVER OF PROMZONA",
+                     "",
+                     "2026 MYKHAILO MAKAROV"};
+            if (input.back || input.accept)
+                mode = Mode::Menu;
+        } else if (station.complete) {
+            // The level is over: Enter goes back to the menu once the picture has gone dark.
+            if (station.fade >= 1 && (input.accept || input.back)) {
+                restart();
+                begun = false;
+                mode = Mode::Menu;
+            }
+        } else if (input.back && !capture)
+            mode = Mode::Menu;
+        const bool playing = mode == Mode::Playing;
+        // Behind the first menu the camera turns slowly at the start of the level.
+        if (playing)
+            player.look(input.dx, input.dy);
+        else if (!begun)
+            player.look(25 * dt, 0);
         const bool focused = !capture && GetForegroundWindow() == window.handle();
         const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
         Movement move{float(held('D')) - float(held('A')), float(held('W')) - float(held('S')), held(VK_SHIFT), false};
-        jumping |= input.jump;
+        if (!playing || station.complete)
+            move = {};
+        jumping = playing && (jumping || input.jump);
 
         // ---- Simulation at a fixed step ------------------------------------------
         const Vec3 old = player.position();
         const bool previouslyWet = player.wading();
         const unsigned beforeRipples = scene.rippleHead;
         const auto beforeLifts = station.lift;
-        for (stepClock += dt; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
+        // The game stands still behind the menu.
+        for (stepClock += playing ? dt : 0; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
             move.jump = std::exchange(jumping, false);
             station.tick(scene, player.position(), kPhysicsStep);
             player.move(scene, move, kPhysicsStep);
@@ -240,14 +307,16 @@ void run(const Options &opt) {
         const CameraView v = player.view(aspect, stepClock / kPhysicsStep);
 
         // ---- Combat ---------------------------------------------------------------
-        if (input.weapon)
+        if (input.weapon && playing)
             station.select(static_cast<Weapon>(input.weapon - 1));
         // An automatic weapon fires for as long as the button is held.
         const bool trigger =
-            input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON));
+            playing &&
+            (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON)));
         const bool fired = trigger && station.fire(scene, v);
         if (fired) {
-            constexpr std::array report{Cue::Shot, Cue::Boom, Cue::Nail, Cue::Launch}; // by Weapon
+            constexpr std::array report{Cue::Shot,   Cue::Boom,   Cue::Nail, Cue::Nail,
+                                        Cue::Launch, Cue::Launch, Cue::Arc}; // by Weapon
             sound.play(report[static_cast<std::size_t>(station.loadout.weapon)]);
             player.punch(std::exchange(station.recoil, 0.f));
         }
@@ -291,11 +360,22 @@ void run(const Options &opt) {
         state.revision = scene.revision;
         state.lockedDoors = station.lockedDoors();
         const Loadout &kit = station.loadout;
-        state.status = std::format("HEALTH {:3}  ARMOUR {:3}  {:>7} {:3}", static_cast<int>(std::ceil(kit.health)),
-                                   static_cast<int>(std::ceil(kit.armour)),
-                                   supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name, kit.ammunition());
-        state.message = station.message;
-        state.banner = station.complete ? "MISSION COMPLETE" : "";
+        state.health = std::max(0, static_cast<int>(std::ceil(kit.health)));
+        state.armour = static_cast<int>(std::ceil(kit.armour));
+        state.ammunition = kit.ammunition();
+        state.ammoName = supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
+        state.weaponName = gunOf(kit.weapon).name;
+        state.message = station.complete ? "" : station.message;
+        state.fade = playing ? station.fade : 0;
+        state.banner = "LEVEL COMPLETE";
+        state.summary = station.complete ? station.message : "";
+        state.screen = mode == Mode::Menu ? Screen::Menu : mode == Mode::About ? Screen::About : Screen::Game;
+        state.lines = std::move(lines);
+        state.chosen = chosen;
+        state.prompt = mode == Mode::About  ? "ENTER OR ESC - BACK"
+                       : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
+                       : station.fade >= 1  ? "PRESS ENTER"
+                                            : "";
         state.hurt = hurt;
 
         // ---- Clocks ----------------------------------------------------------------
@@ -323,7 +403,7 @@ void run(const Options &opt) {
 
         // ---- Sound --------------------------------------------------------------------
         sound.ambience(room);
-        if (input.jump)
+        if (input.jump && playing)
             sound.play(Cue::Step);
         pace += std::hypot(p.x - old.x, p.z - old.z);
         const bool footstep = pace > .95f; // one step per 0.95 m walked

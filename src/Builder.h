@@ -45,6 +45,9 @@ enum Finish {
     Planet,
     Dawn,
     Starfield,
+    Rift,
+    Blaze,
+    Arc,
     Count
 };
 
@@ -127,8 +130,10 @@ void plaque(Builder &, std::string_view text, const Frame &face, float along, fl
 
 // `base` is the centre of the underside of a prop.
 void crate(Builder &, Vec3 base, Vec3 size, Finish body = Copper);
-// A barrel; a crimson one holds fuel and blows up when shot.
+// A loose barrel; a crimson one holds fuel and blows up when shot.
 void barrel(Builder &, Vec3 base, Finish body = Crimson);
+// A loose crate that can be pushed about.
+void looseCrate(Builder &, Vec3 base, float side, float height);
 // Only the geometry of a barrel.
 void barrelParts(Builder &, Vec3 base, Finish body);
 inline constexpr float kBarrelHeight = 1.15f;
@@ -172,3 +177,6 @@ void buildHangar(Builder &);
 void buildBarracks(Builder &);
 void buildGenerator(Builder &);
 void buildDepot(Builder &);
+void buildLaboratory(Builder &);
+void buildPumps(Builder &);
+void buildGateway(Builder &);

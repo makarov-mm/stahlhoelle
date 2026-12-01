@@ -1,5 +1,7 @@
 #include "Model.h"
 
+#include "Skin.h"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -72,7 +74,8 @@ constexpr Vec3 fromQuake(Vec3 q, float lift) {
 
 } // namespace
 
-Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance) {
+Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance,
+                unsigned detail) {
     const std::vector<std::uint8_t> bytes = readFile(file), palette = readFile(paletteFile);
     Reader in{bytes, displayPath(file)};
     if (palette.size() != 768)
@@ -122,13 +125,10 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
 
     // ---- Skin: palette indices to colours ----
     Model model;
-    model.width = static_cast<std::uint32_t>(width);
-    model.height = static_cast<std::uint32_t>(height);
-    model.texels.reserve(pixels);
-    for (const std::uint8_t index : skin) {
-        const std::uint8_t *rgb = &palette[std::size_t{index} * 3];
-        model.texels.push_back(0xff000000u | std::uint32_t{rgb[2]} << 16 | std::uint32_t{rgb[1]} << 8 | rgb[0]);
-    }
+    model.width = static_cast<std::uint32_t>(width) * detail;
+    model.height = static_cast<std::uint32_t>(height) * detail;
+    model.texels =
+        refineSkin(skin, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), palette, detail);
     // Every corner of a triangle gets its own vertex: a vertex on the seam lies at two places of the skin.
     struct Corner {
         float u, v;

@@ -1,0 +1,130 @@
+#include "Effects.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace {
+
+constexpr float kGravity = 9.8f;                // m/s^2
+constexpr float kPuffDrag = 2.6f, kLift = 1.3f; // 1/s; hot gas rises, m/s
+constexpr float kBounce = .42f;                 // of the speed that wreckage keeps when it lands
+
+} // namespace
+
+float Effects::random() {
+    seed_ ^= seed_ << 13;
+    seed_ ^= seed_ >> 17;
+    seed_ ^= seed_ << 5;
+    return float(seed_ >> 8) / 16777216.f;
+}
+
+Vec3 Effects::scatter(float up) {
+    const float y = random() * 2 - 1, a = random() * 2 * std::numbers::pi_v<float>, r = std::sqrt(1 - y * y);
+    return normalize(Vec3{r * std::cos(a), y + up, r * std::sin(a)});
+}
+
+void Effects::puff(const Puff &puff) { puffs_[puffHead_++ % puffs_.size()] = puff; }
+
+void Effects::smoke(Vec3 at, float size) {
+    puff({.at = at, .velocity = scatter(.5f) * .3f, .age = 0, .life = .7f, .size = size, .growth = size, .from = .62f});
+}
+
+void Effects::sparks(Vec3 at, Vec3 normal, unsigned count) {
+    for (unsigned i = 0; i < count; ++i)
+        sparks_[sparkHead_++ % sparks_.size()] = {at, normalize(normal + scatter(0) * .8f) * (3 + 6 * random()),
+                                                  .25f + .3f * random()};
+}
+
+void Effects::burst(Vec3 centre, float radius) {
+    // The core flashes white and is gone; lobes of fire roll outwards and up and darken to smoke.
+    puff({.at = centre, .age = 0, .life = .38f, .size = radius * .45f, .growth = radius * 2.2f, .to = .55f});
+    for (int i = 0; i < 6; ++i) {
+        const Vec3 way = scatter(.35f);
+        puff({.at = centre + way * (radius * .12f),
+              .velocity = way * (radius * (1.6f + 1.2f * random())),
+              .age = 0,
+              .life = .75f + .5f * random(),
+              .size = radius * .28f,
+              .growth = radius * (.7f + .4f * random()),
+              .from = .04f * float(i)});
+    }
+    for (int i = 0; i < 3; ++i)
+        puff({.at = centre + scatter(.6f) * (radius * .2f),
+              .velocity = Vec3{0, .6f + random(), 0},
+              .age = -.15f * float(i + 1),
+              .life = 1.9f + .5f * random(),
+              .size = radius * .35f,
+              .growth = radius * .45f,
+              .from = .58f});
+    for (int i = 0; i < 16; ++i)
+        sparks_[sparkHead_++ % sparks_.size()] = {centre, scatter(.4f) * (5 + 9 * random()), .45f + .5f * random()};
+    for (int i = 0; i < 7; ++i)
+        chunks_[chunkHead_++ % chunks_.size()] = {centre, scatter(.7f) * (4 + 6 * random()), 2.2f + random(),
+                                                  6 * random(), 6 + 9 * random()};
+}
+
+void Effects::tick(Scene &scene, float dt) {
+    for (std::size_t i = 0; i < puffs_.size(); ++i) {
+        Puff &p = puffs_[i];
+        Placement placement{};
+        if (p.age < p.life) {
+            p.age += dt;
+            if (p.age > 0) {
+                p.velocity = p.velocity * std::exp(-kPuffDrag * dt) + Vec3{0, kLift * dt, 0};
+                p.at = p.at + p.velocity * dt;
+                const float t = std::min(1.f, p.age / p.life);
+                // It swells fast at first and ever more slowly.
+                const float size = p.size + p.growth * (1 - (1 - t) * (1 - t));
+                const float stage = p.from + (p.to - p.from) * t;
+                placement = {.shown = t < 1,
+                             .frame = std::min(kPuffAges - 1, static_cast<unsigned>(stage * float(kPuffAges))),
+                             .origin = p.at,
+                             .x = {size, 0, 0},
+                             .y = {0, size, 0},
+                             .z = {0, 0, size}};
+            }
+        }
+        scene.place(scene.slots.puffs + static_cast<unsigned>(i), placement);
+    }
+    // Moves a point by its velocity under gravity; true if it struck something on the way.
+    const auto fly = [&](Vec3 &at, Vec3 &velocity, float bounce) {
+        velocity.y -= kGravity * dt;
+        const float step = length(velocity) * dt;
+        if (step < 1e-5f)
+            return false;
+        const Vec3 direction = velocity * (dt / step);
+        const Scene::Hit hit = scene.strike(at, direction, step);
+        if (hit.distance >= step) {
+            at = at + velocity * dt;
+            return false;
+        }
+        at = at + direction * std::max(0.f, hit.distance - .01f);
+        velocity = (velocity - hit.normal * (2 * dot(velocity, hit.normal))) * bounce;
+        return true;
+    };
+    for (std::size_t i = 0; i < sparks_.size(); ++i) {
+        Spark &s = sparks_[i];
+        Placement placement{.shown = s.life > 0};
+        if (placement.shown) {
+            s.life -= dt;
+            fly(s.at, s.velocity, .5f);
+            // A streak as long as the way of a fortieth of a second.
+            placement.aim(s.at, s.velocity);
+            placement.x = placement.x * std::max(.05f, length(s.velocity) * .025f);
+        }
+        scene.place(scene.slots.sparks + static_cast<unsigned>(i), placement);
+    }
+    for (std::size_t i = 0; i < chunks_.size(); ++i) {
+        Chunk &c = chunks_[i];
+        Placement placement{.shown = c.life > 0};
+        if (placement.shown) {
+            c.life -= dt;
+            if (fly(c.at, c.velocity, kBounce))
+                c.spin *= .5f;
+            c.turn += c.spin * dt;
+            placement.stand(c.at, c.turn);
+        }
+        scene.place(scene.slots.debris + static_cast<unsigned>(i), placement);
+    }
+}

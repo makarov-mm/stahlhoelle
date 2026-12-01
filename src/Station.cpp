@@ -17,11 +17,14 @@ constexpr float kReach = 120.f;                             // of a shot, metres
 constexpr float kMessageLife = 3.5f, kFlashLife = .07f;     // seconds
 constexpr float kGunRight = .15f, kGunDrop = .03f;          // metres from the eye to the origin of the weapon
 constexpr float kSpread = .035f;                            // between the barrels of the super shotgun, radians
-constexpr float kRocketLife = 6, kBlastLife = .32f;         // seconds
-constexpr float kFuse = .14f;                               // seconds from one barrel to the next
+constexpr float kRocketLife = 6, kBlastLife = .45f;         // seconds
 constexpr float kOwnShare = .5f;                            // of his own rocket that the player suffers
-constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{90, 42, 10}, kExhaust{7, 3, .8f};
-constexpr Vec3 kChest{0, .9f, 0}, kBarrelMiddle{0, .6f, 0};
+constexpr float kFadeTime = 1.8f;                           // seconds for the picture to go dark in the portal
+constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f; // of the body that pushes props aside
+constexpr float kGrenadeBounce = .45f, kGravity = 9.8f;
+constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{110, 52, 14}, kExhaust{7, 3, .8f},
+    kArcFlash{6, 12, 26};
+constexpr Vec3 kChest{0, .9f, 0};
 
 } // namespace
 
@@ -47,11 +50,6 @@ void Station::hurt(float damage) {
     combat.damage += damage;
 }
 
-std::vector<Station::Keg> &Station::kegs(const Scene &scene) {
-    kegs_.resize(scene.barrels.size());
-    return kegs_;
-}
-
 void Station::collect(Scene &scene, Vec3 feet) {
     const auto stock = [&](Ammo kind) {
         const Supply &supply = supplies[static_cast<std::size_t>(kind)];
@@ -66,7 +64,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
         stock(gunOf(weapon).ammo);
         loadout.owned[static_cast<std::size_t>(weapon)] = true;
         loadout.weapon = weapon;
-        notify(std::format("{} - KEYS 1 TO 4 CHANGE WEAPONS", gunOf(weapon).name));
+        notify(std::format("{} - KEY {}", gunOf(weapon).name, static_cast<int>(weapon) + 1));
         return true;
     };
     for (std::size_t i = 0; i < pickups.size(); ++i) {
@@ -90,6 +88,9 @@ void Station::collect(Scene &scene, Vec3 feet) {
             case Item::Rockets:
                 take = stock(Ammo::Rockets);
                 break;
+            case Item::Cells:
+                take = stock(Ammo::Cells);
+                break;
             case Item::Armour:
                 if ((take = loadout.armour < kArmourSuit)) {
                     loadout.armour = kArmourSuit;
@@ -102,12 +103,21 @@ void Station::collect(Scene &scene, Vec3 feet) {
             case Item::Nailgun:
                 take = arm(Weapon::Nailgun);
                 break;
+            case Item::SuperNailgun:
+                take = arm(Weapon::SuperNailgun);
+                break;
+            case Item::GrenadeLauncher:
+                take = arm(Weapon::GrenadeLauncher);
+                break;
             case Item::RocketLauncher:
                 take = arm(Weapon::RocketLauncher);
                 break;
+            case Item::Thunderbolt:
+                take = arm(Weapon::Thunderbolt);
+                break;
             case Item::Keycard:
                 loadout.keycard = true;
-                notify("KEYCARD - THE HANGAR IS UNLOCKED");
+                notify("KEYCARD - THE HANGAR AND THE GATEWAY ARE UNLOCKED");
                 break;
             case Item::Count:
                 break;
@@ -124,78 +134,80 @@ void Station::collect(Scene &scene, Vec3 feet) {
     }
 }
 
-void Station::explode(const Scene &scene, Vec3 centre, float radius, float damage, float share) {
+void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share) {
     ++combat.blasts;
     garrison_.blast(centre, radius, damage, combat);
-    const auto near = [&](Vec3 body) { return std::max(0.f, 1 - length(body - centre) / radius); };
-    if (const float part = near(feet_ + kChest); part > 0)
+    props_.blast(centre, radius, damage);
+    if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0) {
         hurt(damage * share * part);
-    // A barrel that has had enough goes up a moment later, which sends a row of them off one by one.
-    for (std::size_t i = 0; i < kegs(scene).size(); ++i) {
-        Keg &keg = kegs_[i];
-        const float part = near(scene.barrels[i].base + kBarrelMiddle);
-        if (!keg.gone && keg.fuse < 0 && part > 0 && (keg.health -= damage * part) <= 0)
-            keg.fuse = kFuse;
+        recoil += .05f * part; // the blast jolts the view
     }
-    blasts_[blastHead_++ % blasts_.size()] = {centre, 0, radius};
+    effects_.burst(centre, radius);
     flash(centre + Vec3{0, .3f, 0}, kBlastFlash, kBlastLife);
+    // The deck below is left scorched.
+    if (const Scene::Hit floor = scene.strike(centre, {0, -1, 0}, radius * .6f); floor.distance < radius * .6f) {
+        Placement mark{.shown = true};
+        mark.aim(centre + Vec3{0, .012f - floor.distance, 0}, floor.normal);
+        mark.y = mark.y * (radius * 5);
+        mark.z = mark.z * (radius * 5);
+        scene.place(scene.slots.marks + marks_++ % kMarks, mark);
+    }
 }
 
 void Station::fly(Scene &scene, float dt) {
-    for (std::size_t i = 0; i < rockets_.size(); ++i) {
-        Rocket &rocket = rockets_[i];
-        if (rocket.life > 0) {
-            const Vec3 direction = normalize(rocket.velocity);
-            const float reach = length(rocket.velocity) * dt;
-            const float wall = scene.castRay(rocket.position, direction, reach);
-            const float hit = garrison_.nearest(scene, rocket.position, direction, wall);
-            rocket.position = rocket.position + direction * hit;
-            rocket.life = hit < reach ? 0 : rocket.life - dt;
-            if (rocket.life <= 0)
-                explode(scene, rocket.position - direction * .1f, kRocketRadius, gunOf(Weapon::RocketLauncher).damage,
-                        kOwnShare);
+    for (std::size_t i = 0; i < missiles_.size(); ++i) {
+        Missile &missile = missiles_[i];
+        if (missile.life > 0) {
+            if (missile.grenade)
+                missile.velocity.y -= kGravity * dt;
+            const Vec3 direction = normalize(missile.velocity);
+            const float reach = length(missile.velocity) * dt;
+            const Scene::Hit wall = scene.strike(missile.position, direction, reach);
+            const float prop = props_.nearest(missile.position, direction, wall.distance);
+            const float enemy = garrison_.nearest(scene, missile.position, direction, prop);
+            missile.life -= dt;
+            // A rocket bursts on whatever it meets, a grenade on an enemy or a prop, or when its time is up.
+            const bool burst =
+                missile.life <= 0 || enemy < prop || prop < wall.distance || (!missile.grenade && enemy < reach);
+            if (missile.grenade && !burst && wall.distance < reach) {
+                // A grenade bounces off the level and loses speed.
+                missile.position = missile.position + direction * std::max(0.f, wall.distance - .02f);
+                missile.velocity =
+                    (missile.velocity - wall.normal * (2 * dot(missile.velocity, wall.normal))) * kGrenadeBounce;
+                if (length(missile.velocity) < .6f)
+                    missile.velocity = {};
+            } else
+                missile.position = missile.position + direction * std::min(enemy, reach);
+            if ((missile.trail -= dt) <= 0) {
+                effects_.smoke(missile.position - direction * .3f, missile.grenade ? .16f : .28f);
+                missile.trail = .035f;
+            }
+            if (burst) {
+                missile.life = 0;
+                const Gun &gun = gunOf(missile.grenade ? Weapon::GrenadeLauncher : Weapon::RocketLauncher);
+                explode(scene, missile.position - direction * .1f, kRocketRadius, gun.damage, kOwnShare);
+            }
         }
-        Placement placement{.shown = rocket.life > 0};
+        Placement placement{.shown = missile.life > 0, .frame = missile.grenade ? 1u : 0u};
         if (placement.shown)
-            placement.aim(rocket.position, rocket.velocity);
+            placement.aim(missile.position, length(missile.velocity) > .1f ? missile.velocity : Vec3{1, 0, 0});
         scene.place(scene.slots.rockets + static_cast<unsigned>(i), placement);
     }
 }
 
-void Station::burn(Scene &scene, float dt) {
-    for (std::size_t i = 0; i < kegs(scene).size(); ++i) {
-        Keg &keg = kegs_[i];
-        const Barrel &barrel = scene.barrels[i];
-        if (keg.fuse >= 0 && !keg.gone && (keg.fuse -= dt) <= 0) {
-            keg.gone = true;
-            explode(scene, barrel.base + kBarrelMiddle, kBarrelRadius, kBarrelDamage);
-        }
-        // What is left of a barrel stops nobody.
-        scene.collision[barrel.box] =
-            keg.gone ? Box{barrel.base - Vec3{0, 50, 0}, barrel.base - Vec3{0, 50, 0}} : barrel.shape;
-        Placement placement{.shown = !keg.gone, .room = sectorAt(barrel.base)};
-        placement.stand(barrel.base, 0);
-        scene.place(scene.slots.barrels + static_cast<unsigned>(i), placement);
-    }
-    // The fireball swells and is gone.
-    for (std::size_t i = 0; i < blasts_.size(); ++i) {
-        Blast &blast = blasts_[i];
-        blast.age += dt;
-        const float t = blast.age / kBlastLife, size = blast.radius * (.35f + .75f * t);
-        scene.place(scene.slots.blasts + static_cast<unsigned>(i),
-                    {.shown = t < 1, .origin = blast.at, .x = {size, 0, 0}, .y = {0, size, 0}, .z = {0, 0, size}});
-    }
-}
-
 void Station::tick(Scene &scene, Vec3 feet, float dt) {
+    const Vec3 walked = placed_ ? (feet - feet_) * (1 / dt) : Vec3{};
+    placed_ = true;
     feet_ = feet;
     visited |= 1u << sectorAt(feet);
     if (!std::exchange(briefed_, true))
-        notify("FIND THE KEYCARD AND REACH THE DROPSHIP");
+        notify("FIND THE KEYCARD AND REACH THE PORTAL");
     messageLife_ = std::max(0.f, messageLife_ - dt);
     if (messageLife_ <= 0 && !complete)
         message.clear();
     sinceShot_ += dt;
+    if (complete)
+        fade = std::min(1.f, fade + dt / kFadeTime);
 
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
     if (!scene.freezeFx && !complete) {
@@ -215,13 +227,43 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         for (const Vec3 at : round.grenades)
             explode(scene, at, kGrenadeRadius, breedOf(Kind::Ogre).damage);
         fly(scene, dt);
-        burn(scene, dt);
+
+        // ---- Whoever is on foot pushes the loose props aside ----
+        std::vector<Props::Walker> walkers{{feet, walked, kPlayerRadius, kPlayerHeight}};
+        const std::vector<Garrison::Body> enemies = garrison_.standing();
+        for (std::size_t i = 0; i < enemies.size(); ++i) {
+            const Vec3 was = i < trodden_.size() ? trodden_[i] : enemies[i].feet;
+            Vec3 speed = (enemies[i].feet - was) * (1 / dt);
+            if (length(speed) > 9) // the list has shifted because somebody fell
+                speed = {};
+            walkers.push_back({enemies[i].feet, speed, enemies[i].radius + .08f, enemies[i].height});
+        }
+        trodden_.resize(enemies.size());
+        std::ranges::transform(enemies, trodden_.begin(), &Garrison::Body::feet);
+        for (const Vec3 at : props_.tick(scene, walkers, dt))
+            explode(scene, at, kBarrelRadius, kBarrelDamage);
+        effects_.tick(scene, dt);
         collect(scene, feet);
-        if (loadout.keycard && length(feet - kExit) < 1.1f) {
+        if (const Vec3 d = feet - kPortal; std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             complete = true;
-            message = std::format("ENEMIES {} OF {}   TIME {}:{:02}   R TO PLAY AGAIN", fallen(), spawns.size(),
+            message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", fallen(), spawns.size(),
                                   static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
         }
+    }
+
+    // ---- The arc of the thunderbolt lasts as long as its last discharge ----
+    {
+        const bool arcing = loadout.weapon == Weapon::Thunderbolt && sinceShot_ < .13f && !complete;
+        Placement arc{.shown = arcing};
+        if (arcing) {
+            arc.aim(beamFrom_, beamEnd_ - beamFrom_);
+            arc.x = arc.x * length(beamEnd_ - beamFrom_);
+            // It writhes: the cross-section changes from tick to tick.
+            const float wobble = 1 + .8f * std::sin(elapsed * 97);
+            arc.y = arc.y * wobble;
+            arc.z = arc.z * (2 - wobble);
+        }
+        scene.place(scene.slots.beam, arc);
     }
 
     // ---- Lights of the fight: flashes fade, rockets and enemy fire glow ----
@@ -233,9 +275,9 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         flash.life -= dt;
         scene.flashes.push_back({{flash.at.x, flash.at.y, flash.at.z, .12f}, {rgb.x, rgb.y, rgb.z, 0}});
     }
-    for (const Rocket &rocket : rockets_)
-        if (rocket.life > 0 && scene.flashes.size() < gpu::kFlashes)
-            scene.flashes.push_back({{rocket.position.x, rocket.position.y, rocket.position.z, .1f},
+    for (const Missile &missile : missiles_)
+        if (missile.life > 0 && !missile.grenade && scene.flashes.size() < gpu::kFlashes)
+            scene.flashes.push_back({{missile.position.x, missile.position.y, missile.position.z, .1f},
                                      {kExhaust.x, kExhaust.y, kExhaust.z, 0}});
     garrison_.glow(scene.flashes);
 
@@ -256,26 +298,33 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
 }
 
 void Station::select(Weapon weapon) {
-    if (loadout.owned[static_cast<std::size_t>(weapon)])
+    if (weapon < Weapon::Count && loadout.owned[static_cast<std::size_t>(weapon)])
         loadout.weapon = weapon;
 }
 
-void Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage) {
-    const Scene::Hit wall = scene.strike(eye, direction, kReach);
-    if (garrison_.shoot(scene, eye, direction, wall.distance, damage, combat) || wall.distance >= kReach)
-        return;
-    const Vec3 at = eye + direction * wall.distance + wall.normal * .012f;
-    flash(at + wall.normal * .1f, kImpactFlash, kFlashLife);
-    if (const auto barrel = std::ranges::find(scene.barrels, wall.box, &Barrel::box); barrel != scene.barrels.end()) {
-        Keg &keg = kegs(scene)[static_cast<std::size_t>(barrel - scene.barrels.begin())];
-        if ((keg.health -= damage) <= 0 && keg.fuse < 0)
-            keg.fuse = 0;
-        return;
+float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach) {
+    const Scene::Hit wall = scene.strike(eye, direction, reach);
+    std::size_t prop = Props::kNone;
+    const float limit = props_.nearest(eye, direction, wall.distance, &prop);
+    if (const float enemy = garrison_.nearest(scene, eye, direction, limit); enemy < limit) {
+        garrison_.shoot(scene, eye, direction, limit, damage, combat);
+        return enemy;
+    }
+    if (limit >= reach)
+        return reach;
+    const Vec3 normal = prop == Props::kNone ? wall.normal : direction * -1.f;
+    const Vec3 at = eye + direction * limit + normal * .012f;
+    flash(at + normal * .1f, kImpactFlash, kFlashLife);
+    effects_.sparks(at, normal, 3);
+    if (prop != Props::kNone) {
+        props_.hit(prop, direction, damage);
+        return limit;
     }
     // A miss leaves a scorch mark on whatever stopped it.
     Placement mark{.shown = true};
     mark.aim(at, wall.normal);
     scene.place(scene.slots.marks + marks_++ % kMarks, mark);
+    return limit;
 }
 
 bool Station::fire(Scene &scene, const CameraView &view) {
@@ -289,23 +338,34 @@ bool Station::fire(Scene &scene, const CameraView &view) {
     recoil += gun.kick;
     const Vec3 direction = normalize(view.forward), right = normalize(view.right);
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;
-    flash(muzzle, kMuzzleFlash, kFlashLife);
+    flash(muzzle, gun.fire == Fire::Beam ? kArcFlash : kMuzzleFlash, kFlashLife);
     switch (gun.fire) {
     case Fire::Ray:
-        shot(scene, view.eye, direction, gun.damage);
+        shot(scene, view.eye, direction, gun.damage, kReach);
         break;
     case Fire::TwinRay:
         for (const float side : {-.5f, .5f})
-            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage);
+            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach);
         break;
+    case Fire::Beam:
+        beamFrom_ = muzzle - normalize(view.up) * .1f;
+        beamEnd_ = view.eye + direction * shot(scene, view.eye, direction, gun.damage, kBeamReach);
+        flash(beamEnd_ - direction * .2f, kArcFlash, kFlashLife * 2);
+        break;
+    case Fire::Grenade:
     case Fire::Rocket:
-        if (const auto free = std::ranges::find_if(rockets_, [](const Rocket &r) { return r.life <= 0; });
-            free != rockets_.end()) {
-            // From the muzzle towards what the sight is on.
-            const float wall = scene.castRay(view.eye, direction, kReach);
-            const Vec3 target = view.eye + direction * garrison_.nearest(scene, view.eye, direction, wall);
+        if (const auto free = std::ranges::find_if(missiles_, [](const Missile &m) { return m.life <= 0; });
+            free != missiles_.end()) {
             const Vec3 from = muzzle - normalize(view.up) * .12f;
-            *free = {from, normalize(target - from) * kRocketSpeed, kRocketLife};
+            if (gun.fire == Fire::Grenade) {
+                // Lobbed a little above the line of sight.
+                *free = {from, normalize(direction + Vec3{0, .18f, 0}) * kGrenadeSpeed, kGrenadeFuse, 0, true};
+            } else {
+                // From the muzzle towards what the sight is on.
+                const float wall = scene.castRay(view.eye, direction, kReach);
+                const Vec3 target = view.eye + direction * garrison_.nearest(scene, view.eye, direction, wall);
+                *free = {from, normalize(target - from) * kRocketSpeed, kRocketLife, 0, false};
+            }
         }
         break;
     }

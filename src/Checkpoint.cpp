@@ -28,26 +28,26 @@
 namespace fs = std::filesystem;
 
 namespace {
-    constexpr int kVersion = 2; // of the field list in Checkpoint::fields
-    constexpr std::size_t max_save_bytes = 16 * 1024;
+constexpr int kVersion = 3; // of the field list in Checkpoint::fields
+constexpr std::size_t max_save_bytes = 16 * 1024;
 
-    // FNV-1a.
-    std::uint32_t checksum(std::string_view bytes) {
-        std::uint32_t h = 2166136261u;
+// FNV-1a.
+std::uint32_t checksum(std::string_view bytes) {
+    std::uint32_t h = 2166136261u;
 
-        for (const unsigned char c : bytes) {
-            h ^= c;
-            h *= 16777619u;
-        }
-
-        return h;
+    for (const unsigned char c : bytes) {
+        h ^= c;
+        h *= 16777619u;
     }
 
-    fs::path suffix(fs::path file, const wchar_t *ending) {
-        file += ending;
-        return file;
-    }
+    return h;
 }
+
+fs::path suffix(fs::path file, const wchar_t *ending) {
+    file += ending;
+    return file;
+}
+} // namespace
 
 fs::path Checkpoint::user_directory() {
     if (const DWORD size = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", nullptr, 0)) {
@@ -90,9 +90,7 @@ Checkpoint::~Checkpoint() {
         CloseHandle(lock_);
 }
 
-bool Checkpoint::writable() const {
-    return lock_ && !preserveDamaged_;
-}
+bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s) {

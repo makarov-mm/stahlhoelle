@@ -124,7 +124,7 @@ void buildLoadingBay(Builder &b) {
     crate(b, {25.6f, F + 1.4f, -8.6f}, {1.f, 1.f, 1.f});
     crate(b, {31.5f, F, -2.5f}, {1.6f, 1.6f, 1.6f}, Olive);
     crate(b, {33.2f, F, -3.2f}, {1.2f, 1.2f, 1.2f});
-    barrel(b, {30.3f, F, -1.5f});
+    barrel(b, {30.2f, F, -1.5f});
     crate(b, {15.2f, F, -17}, {2.4f, 1.2f, 1.6f});
     crate(b, {15.2f, F + 1.2f, -17}, {1.6f, 1.2f, 1.4f}, Olive);
     crate(b, {17.6f, F, -18.6f}, {1.2f, 1.2f, 1.2f});
@@ -552,8 +552,8 @@ void buildHangar(Builder &b) {
     wallLamp(b, north, 7.85f, 6.6f, Amber, kWarm);
     plaque(b, "HANGAR 01", north, 4.5f, 9.9f, .25f);
     barrel(b, {90.f, F, -20.6f});
-    barrel(b, {90.9f, F, -20.2f});
-    barrel(b, {90.3f, F, -19.6f});
+    barrel(b, {90.1f, F, -20.3f});
+    barrel(b, {89.4f, F, -19.6f});
 
     // ---- Freight along the south wall and cover by the door ----
     container(b, {85.5f, F, 5.8f}, true, Copper);

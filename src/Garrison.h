@@ -59,81 +59,22 @@ inline constexpr unsigned kNever = 99;
 // A guard's burst replays part of the attack clip and releases two bolts.
 inline constexpr std::array<unsigned, 14> kBurst{0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 9};
 
-enum class Kind { Enforcer, Dog, Grunt, Knight, Ogre, Count };
+enum class Kind { Enforcer, Dog, Grunt, Knight, Ogre, Fiend, HellKnight, Shambler, Count };
 
 // The clips follow the frame lists of the QuakeC sources: stand, walk, run, attack, pain, death.
+// clang-format off
 inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds{{
-    {"enforcer.mdl",
-     {{{0, 7}, {7, 16}, {23, 8}, {31, 10}, {66, 4}, {41, 14}}},
-     80,
-     .8f,
-     3.8f,
-     .38f,
-     1.75f,
-     1.5f,
-     Strike::Bolt,
-     12,
-     19,
-     {5, 9},
-     kBurst,
-     1.3f},
-    {"dog.mdl",
-     {{{69, 9}, {78, 8}, {48, 12}, {0, 8}, {26, 6}, {8, 9}}},
-     25,
-     1.f,
-     6.2f,
-     .36f,
-     .95f,
-     .6f,
-     Strike::Bite,
-     8,
-     0,
-     {3, kNever},
-     {},
-     .5f},
-    {"soldier.mdl",
-     {{{0, 8}, {90, 24}, {73, 8}, {81, 9}, {40, 6}, {8, 10}}},
-     30,
-     .9f,
-     3.4f,
-     .36f,
-     1.75f,
-     1.5f,
-     Strike::Bolt,
-     7,
-     34,
-     {4, kNever},
-     {},
-     1.f},
-    {"knight.mdl",
-     {{{0, 9}, {53, 14}, {9, 8}, {42, 11}, {28, 3}, {76, 10}}},
-     75,
-     1.f,
-     4.6f,
-     .4f,
-     1.8f,
-     1.5f,
-     Strike::Bite,
-     14,
-     0,
-     {6, kNever},
-     {},
-     .6f},
-    {"ogre.mdl",
-     {{{0, 9}, {9, 16}, {25, 8}, {61, 6}, {67, 5}, {112, 14}}},
-     200,
-     .8f,
-     2.6f,
-     .5f,
-     2.1f,
-     1.8f,
-     Strike::Grenade,
-     35,
-     14,
-     {2, kNever},
-     {},
-     1.6f},
+    // model, clips, health, walk, run, half width, height, eyes, strike, damage, speed, release, sequence, pause
+    {"enforcer.mdl", {{{0, 7}, {7, 16}, {23, 8}, {31, 10}, {66, 4}, {41, 14}}}, 80, .8f, 3.8f, .38f, 1.75f, 1.5f, Strike::Bolt, 12, 19, {5, 9}, kBurst, 1.3f},
+    {"dog.mdl", {{{69, 9}, {78, 8}, {48, 12}, {0, 8}, {26, 6}, {8, 9}}}, 25, 1.f, 6.2f, .36f, .95f, .6f, Strike::Bite, 8, 0, {3, kNever}, {}, .5f},
+    {"soldier.mdl", {{{0, 8}, {90, 24}, {73, 8}, {81, 9}, {40, 6}, {8, 10}}}, 30, .9f, 3.4f, .36f, 1.75f, 1.5f, Strike::Bolt, 7, 34, {4, kNever}, {}, 1.f},
+    {"knight.mdl", {{{0, 9}, {53, 14}, {9, 8}, {42, 11}, {28, 3}, {76, 10}}}, 75, 1.f, 4.6f, .4f, 1.8f, 1.5f, Strike::Bite, 14, 0, {6, kNever}, {}, .6f},
+    {"ogre.mdl", {{{0, 9}, {9, 16}, {25, 8}, {61, 6}, {67, 5}, {112, 14}}}, 200, .8f, 2.6f, .5f, 2.1f, 1.8f, Strike::Grenade, 35, 14, {2, kNever}, {}, 1.6f},
+    {"fiend.mdl", {{{0, 13}, {13, 8}, {21, 6}, {54, 15}, {39, 6}, {45, 9}}}, 180, 1.2f, 6.6f, .5f, 1.6f, 1.2f, Strike::Bite, 22, 0, {9, kNever}, {}, .4f},
+    {"hellknight.mdl", {{{0, 9}, {9, 20}, {29, 8}, {155, 11}, {37, 5}, {42, 12}}}, 160, 1.f, 4.2f, .42f, 1.9f, 1.6f, Strike::Bolt, 10, 16, {5, 7}, {}, 1.4f},
+    {"shambler.mdl", {{{0, 17}, {17, 12}, {29, 6}, {65, 12}, {77, 6}, {83, 11}}}, 450, 1.f, 3.6f, .75f, 3.3f, 2.6f, Strike::Bolt, 18, 60, {5, 8}, {}, 1.8f},
 }};
+// clang-format on
 [[nodiscard]] constexpr const Breed &breedOf(Kind kind) { return breeds[static_cast<std::size_t>(kind)]; }
 
 // An enemy stands at `post`, or walks between `post` and `beat` if the two differ.
@@ -142,7 +83,7 @@ struct Spawn {
     Vec3 post, beat;
 };
 
-inline constexpr std::array<Spawn, 21> spawns{{
+inline constexpr std::array<Spawn, 32> spawns{{
     {Kind::Enforcer, {21, floorY, -14.5f}, {31, floorY, -14.5f}},
     {Kind::Enforcer, {48.5f, floorY + 4.2f, 8.55f}, {73.8f, floorY + 4.2f, 8.55f}}, // along the gallery rail
     {Kind::Enforcer, {29.7f, floorY + .4f, -35.2f}, {29.7f, floorY + .4f, -35.2f}},
@@ -167,6 +108,20 @@ inline constexpr std::array<Spawn, 21> spawns{{
     {Kind::Knight, {84, floorY, 32.5f}, {108, floorY, 32.5f}},
     {Kind::Dog, {108, floorY, 14}, {108, floorY, 14}},
     {Kind::Ogre, {85, floorY, 14}, {85, floorY, 14}},
+    // Laboratory
+    {Kind::Fiend, {55, floorY, 29}, {55, floorY, 29}},
+    {Kind::Fiend, {73.5f, floorY, 31}, {73.5f, floorY, 15}},
+    {Kind::Grunt, {50, floorY, 15.5f}, {70, floorY, 15.5f}},
+    {Kind::HellKnight, {61.15f, floorY, 27}, {61.15f, floorY, 27}},
+    // Pump station
+    {Kind::HellKnight, {86, floorY, -67}, {106, floorY, -67}},
+    {Kind::Ogre, {96.15f, floorY, -74}, {96.15f, floorY, -74}},
+    {Kind::Grunt, {84, floorY, -57}, {108, floorY, -57}},
+    {Kind::Fiend, {109, floorY, -77}, {109, floorY, -77}},
+    // Gateway
+    {Kind::Shambler, {98.8f, floorY, 45}, {98.8f, floorY, 45}},
+    {Kind::HellKnight, {90, floorY, 55}, {90, floorY, 55}},
+    {Kind::HellKnight, {107.6f, floorY, 55}, {107.6f, floorY, 55}},
 }};
 
 // What a tick or a shot did, for the sound and for the player.
@@ -191,6 +146,12 @@ class Garrison {
     // Adds the glow of the projectiles in flight.
     void glow(std::vector<gpu::Lamp> &lamps) const;
     [[nodiscard]] unsigned fallen() const;
+    // Where the enemies that are on their feet stand, for whatever they may push aside.
+    struct Body {
+        Vec3 feet;
+        float radius, height;
+    };
+    [[nodiscard]] std::vector<Body> standing() const;
 
   private:
     enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead };

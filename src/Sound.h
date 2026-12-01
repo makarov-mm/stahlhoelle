@@ -23,7 +23,8 @@ enum class Cue {
     Pickup,
     Blast,
     Launch,
-    Boom
+    Boom,
+    Arc
 };
 
 class Sound {

@@ -16,6 +16,8 @@
 namespace {
 
 constexpr float kSkinGain = 1.5f; // Quake skins are painted dark
+// How many times finer than the file the skin of a model is made: of enemies and weapons, and of the rest.
+constexpr unsigned kFineSkin = 4, kCoarseSkin = 2;
 
 // The mesh a fraction `t` of the way from key frame `a` to key frame `b` of the same model.
 Mesh blend(const Mesh &a, const Mesh &b, float t) {
@@ -43,8 +45,9 @@ class Cast {
     };
     // Reads the clips of a model as pictures: every key frame, and after each kSubFrames - 1 blends towards
     // the next one. The first `repeating` clips run in a circle, the others stop at their last key frame.
-    Loaded load(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating) {
-        const Model model = loadModel(models_ / file, palette_, stance);
+    Loaded load(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating,
+                unsigned detail = kFineSkin) {
+        const Model model = loadModel(models_ / file, palette_, stance, detail);
         const Loaded loaded{static_cast<std::uint32_t>(scene_.meshes.size()),
                             0,
                             {static_cast<std::uint32_t>(scene_.texels.size()), model.width, model.height}};
@@ -66,7 +69,7 @@ class Cast {
     // A model that does not move within itself.
     Loaded load(const char *file) {
         constexpr Clip still{0, 1};
-        Loaded loaded = load(file, Stance::Held, {&still, 1}, 0);
+        Loaded loaded = load(file, Stance::Held, {&still, 1}, 0, kCoarseSkin);
         scene_.meshes.resize(loaded.firstMesh + 1);
         loaded.pictures = 1;
         return loaded;
@@ -167,12 +170,15 @@ void cast(Scene &scene, const std::filesystem::path &assets) {
     const Cast::Parts shells = ammunition(cast, Olive, Stripe, Crimson, 4, .035f);
     const Cast::Parts nails = ammunition(cast, Gunmetal, Jade, Pearl, 5, .012f);
     const Cast::Parts rockets = ammunition(cast, Olive, Crimson, Silver, 3, .05f);
+    const Cast::Parts cells = ammunition(cast, Gunmetal, Arc, Arc, 2, .06f);
     const Cast::Parts keycard = cast.make([](Builder &b) {
         b.box(Jade, {0, .5f, 0}, {.34f, .22f, .02f});
         b.box(Black, {0, .44f, 0}, {.35f, .04f, .025f});
     });
     const Cast::Loaded armour = cast.load("armor.mdl"), superShotgun = cast.load("g_shot.mdl"),
-                       nailgun = cast.load("g_nail.mdl"), launcher = cast.load("g_rock.mdl");
+                       nailgun = cast.load("g_nail.mdl"), superNailgun = cast.load("g_nail2.mdl"),
+                       grenades = cast.load("g_rock.mdl"), launcher = cast.load("g_rock2.mdl"),
+                       thunderbolt = cast.load("g_light.mdl");
     scene.slots.items = static_cast<unsigned>(scene.placements.size());
     for (const Pickup &pickup : pickups) {
         const unsigned slot = cast.slot();
@@ -188,6 +194,18 @@ void cast(Scene &scene, const std::filesystem::path &assets) {
             break;
         case Item::Rockets:
             cast.show(rockets, slot);
+            break;
+        case Item::Cells:
+            cast.show(cells, slot);
+            break;
+        case Item::SuperNailgun:
+            cast.show(superNailgun, slot);
+            break;
+        case Item::GrenadeLauncher:
+            cast.show(grenades, slot);
+            break;
+        case Item::Thunderbolt:
+            cast.show(thunderbolt, slot);
             break;
         case Item::Armour:
             cast.show(armour, slot);
@@ -234,10 +252,52 @@ void cast(Scene &scene, const std::filesystem::path &assets) {
     }),
                                    kMarks);
 
-    // ---- Fuel barrels, the player's rockets, and the fireball of an explosion: a ball one metre across ----
-    scene.slots.barrels = cast.slots(cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }), scene.barrels.size());
-    scene.slots.rockets = cast.slots(cast.load("missile.mdl"), kRockets);
-    scene.slots.blasts = cast.slots(cast.make([](Builder &b) { ball(b, Amber, {}, .5f); }), kBlasts);
+    // ---- Loose props: a crate is a cube of one metre that its placement stretches to size ----
+    const Cast::Parts fuel = cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }),
+                      drum = cast.make([](Builder &b) { barrelParts(b, {}, Olive); }),
+                      box = cast.make([](Builder &b) { crate(b, {}, {1, 1, 1}, Olive); });
+    scene.slots.props = static_cast<unsigned>(scene.placements.size());
+    for (const Prop &prop : scene.props)
+        cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, cast.slot());
+
+    // ---- The player's rockets (picture 0) and grenades (picture 1) ----
+    const Cast::Loaded missile = cast.load("missile.mdl");
+    scene.slots.rockets = static_cast<unsigned>(scene.placements.size());
+    for (unsigned i = 0; i < kRockets; ++i) {
+        const unsigned slot = cast.slot();
+        cast.show(missile, slot);
+        cast.show(grenade, slot, 1);
+    }
+
+    // ---- Explosions: balls of fire one metre across, one picture for each stage from white heat to thin
+    // smoke (the shader reads the stage from the gloss); sparks along +X; bits of wreckage ----
+    const Cast::Parts puff = cast.make([](Builder &b) { ball(b, Blaze, {}, .5f); });
+    scene.slots.puffs = static_cast<unsigned>(scene.placements.size());
+    for (unsigned i = 0; i < kPuffs; ++i) {
+        const unsigned slot = cast.slot();
+        for (unsigned stage = 0; stage < kPuffAges; ++stage) {
+            Instance instance = puff.instances.front();
+            instance.motionIndex = slot;
+            instance.frame = stage;
+            instance.reflectivity = float(stage) / float(kPuffAges - 1);
+            scene.instances.push_back(instance);
+        }
+    }
+    scene.slots.sparks =
+        cast.slots(cast.make([](Builder &b) { b.tube(Amber, {-.5f, 0, 0}, {.5f, 0, 0}, .012f, 5); }), kSparks);
+    scene.slots.debris = cast.slots(cast.make([](Builder &b) {
+        b.box(Black, {}, {.16f, .1f, .12f});
+        b.box(Gunmetal, {.05f, .03f, 0}, {.1f, .1f, .16f});
+    }),
+                                    kDebris);
+
+    // ---- The arc of the thunderbolt: one metre along +X, stretched to its length ----
+    scene.slots.beam = cast.slot();
+    cast.show(cast.make([](Builder &b) {
+        b.tube(Arc, {}, {1, 0, 0}, .022f, 6);
+        b.tube(Ivory, {}, {1, 0, 0}, .008f, 5);
+    }),
+              scene.slots.beam);
 }
 
 } // namespace
@@ -253,6 +313,9 @@ Scene buildBase(const std::filesystem::path &assets) {
     buildBarracks(base);
     buildGenerator(base);
     buildDepot(base);
+    buildLaboratory(base);
+    buildPumps(base);
+    buildGateway(base);
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();

@@ -19,7 +19,21 @@ struct Sector {
 };
 
 namespace sector {
-enum : int { intake, loadingBay, reactor, command, armory, hangar, barracks, generator, depot, count };
+enum : int {
+    intake,
+    loadingBay,
+    reactor,
+    command,
+    armory,
+    hangar,
+    barracks,
+    generator,
+    depot,
+    laboratory,
+    pumps,
+    gateway,
+    count
+};
 }
 
 inline constexpr std::array<Sector, sector::count> sectors{{
@@ -32,6 +46,9 @@ inline constexpr std::array<Sector, sector::count> sectors{{
     {"BARRACKS", -17.15f, 11.15f, -49.f, -23.f, 6.5f},
     {"GENERATOR HALL", 79.15f, 113.15f, -53.f, -22.f, 11.f},
     {"CARGO DEPOT", 79.15f, 113.15f, 8.f, 36.f, 10.f},
+    {"LABORATORY", 43.15f, 79.15f, 11.f, 37.f, 8.f},
+    {"PUMP STATION", 79.15f, 113.15f, -81.f, -53.f, 10.f},
+    {"GATEWAY", 86.8f, 110.8f, 36.f, 60.f, 11.f},
 }};
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
@@ -44,7 +61,7 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::array<Door, 9> doors{{
+inline constexpr std::array<Door, 13> doors{{
     {sector::intake, sector::loadingBay, 11.15f, -7.f, false},
     {sector::loadingBay, sector::reactor, 43.15f, -6.f, false},
     {sector::loadingBay, sector::command, 27.15f, -23.f, true},
@@ -54,6 +71,10 @@ inline constexpr std::array<Door, 9> doors{{
     {sector::command, sector::barracks, 11.15f, -36.f, false},
     {sector::armory, sector::generator, 79.15f, -28.f, false},
     {sector::hangar, sector::depot, 103.5f, 8.f, true},
+    {sector::reactor, sector::laboratory, 61.15f, 11.f, true},
+    {sector::laboratory, sector::depot, 79.15f, 20.f, false},
+    {sector::generator, sector::pumps, 96.15f, -53.f, true},
+    {sector::depot, sector::gateway, 98.8f, 36.f, true},
 }};
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector

@@ -1,10 +1,13 @@
 #pragma once
-// The state of the game apart from the player's body: doors, enemies, items, weapons and the mission.
+// The state of the game apart from the player's body: doors, enemies, items, weapons, loose props,
+// explosions and the mission.
 
 #include "Camera.h"
+#include "Effects.h"
 #include "Garrison.h"
 #include "Items.h"
 #include "Level.h"
+#include "Props.h"
 
 #include <array>
 #include <string>
@@ -15,8 +18,8 @@ struct Scene;
 
 struct Loadout {
     float health = kMaxHealth, armour = 0;
-    std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{25, 0, 0}; // by Ammo
-    std::array<bool, static_cast<std::size_t>(Weapon::Count)> owned{true}; // by Weapon
+    std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{25, 0, 0, 0}; // by Ammo
+    std::array<bool, static_cast<std::size_t>(Weapon::Count)> owned{true};    // by Weapon
     bool keycard{};
     Weapon weapon = Weapon::Shotgun;
 
@@ -33,14 +36,15 @@ class Station {
     unsigned pickedUp{}; // items taken since the caller last cleared it
     float recoil{};      // radians of kick since the caller last cleared it
     std::string message; // the latest notice for the player; empty when it has faded
-    bool complete{};     // the dropship has been reached
+    bool complete{};     // the portal has been entered
+    float fade{};        // 0 .. 1: how far the picture has gone dark after that
     float elapsed{};     // seconds of play
 
     // One bit per door that is not shut, and per door that is locked.
     [[nodiscard]] unsigned openDoors() const;
-    [[nodiscard]] unsigned lockedDoors() const { return loadout.keycard ? 0u : 1u << kHangarDoor; }
+    [[nodiscard]] unsigned lockedDoors() const { return loadout.keycard ? 0u : kLockedDoors; }
     [[nodiscard]] unsigned fallen() const { return garrison_.fallen(); }
-    // Advances doors, enemies, items and effects by `dt` for a player standing at `feet`.
+    // Advances doors, enemies, items, props and effects by `dt` for a player standing at `feet`.
     void tick(Scene &scene, Vec3 feet, float dt);
     // Pulls the trigger; true if a shot went off.
     bool fire(Scene &scene, const CameraView &view);
@@ -55,41 +59,34 @@ class Station {
         Vec3 at, rgb;
         float life{}, span = 1; // seconds left; seconds it lasts
     };
-    struct Keg { // a fuel barrel
-        float health = kBarrelHealth;
-        float fuse = -1; // seconds until it blows up; negative while it is intact
-        bool gone{};
-    };
-    struct Rocket {
+    struct Missile { // a rocket or a grenade of the player
         Vec3 position, velocity;
-        float life{}; // seconds left; not flying at zero
-    };
-    struct Blast {
-        Vec3 at;
-        float age = 1, radius{}; // seconds
+        float life{};  // seconds left; not flying at zero
+        float trail{}; // seconds until the next wisp of smoke
+        bool grenade{};
     };
     void notify(std::string_view text);
     void collect(Scene &scene, Vec3 feet);
     void flash(Vec3 at, Vec3 rgb, float span);
     void hurt(float damage);
-    // One shot along `direction`: it wounds an enemy, sets off a barrel or leaves a mark.
-    void shot(Scene &scene, Vec3 eye, Vec3 direction, float damage);
+    // One shot along `direction` as far as `reach`: it wounds an enemy, knocks a prop or leaves a mark.
+    // Returns how far it went.
+    float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach);
     // `share` is the part of the damage that reaches the player.
-    void explode(const Scene &scene, Vec3 centre, float radius, float damage, float share = 1);
+    void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1);
     void fly(Scene &scene, float dt);
-    void burn(Scene &scene, float dt);
-    [[nodiscard]] std::vector<Keg> &kegs(const Scene &scene);
 
     std::array<bool, doors.size()> opening_{};
     std::array<float, doors.size()> phase_{}; // 0 shut .. 1 open
     Garrison garrison_;
+    Props props_;
+    Effects effects_;
     std::array<bool, pickups.size()> taken_{};
     std::array<Flash, 6> flashes_{};
-    std::array<Rocket, 4> rockets_{};
-    std::array<Blast, 6> blasts_{};
-    std::vector<Keg> kegs_; // one per Scene::barrels
-    Vec3 feet_{};
-    unsigned marks_{}, shots_{}, flashHead_{}, blastHead_{};
+    std::array<Missile, kRockets> missiles_{};
+    std::vector<Vec3> trodden_; // where the enemies stood a tick ago
+    Vec3 feet_{}, beamFrom_{}, beamEnd_{};
+    unsigned marks_{}, shots_{}, flashHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians
-    bool briefed_{};
+    bool briefed_{}, placed_{};
 };

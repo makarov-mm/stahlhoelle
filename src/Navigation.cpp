@@ -11,7 +11,7 @@ namespace {
 constexpr float kRadius = .25f;                 // of the walker
 constexpr float kHeadroom = 1.7f, kKnee = .55f; // obstacles between these heights above the floor block the way
 constexpr float kLowest = floorY - 1.5f, kHighest = floorY + 6.f;
-constexpr int kMaxExpansions = 40000;
+constexpr int kMaxExpansions = 110000;
 
 } // namespace
 

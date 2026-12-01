@@ -4,6 +4,7 @@
 
 #include "../shaders/shared.h"
 #include "Camera.h"
+#include "Hud.h"
 #include "Scene.h"
 #include "Swapchain.h"
 #include "Vulkan.h"
@@ -15,28 +16,6 @@
 #include <vector>
 
 class VulkanContext;
-
-// Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
-inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2;
-
-// Everything about the game that one frame depends on.
-struct FrameState {
-    float time{};       // animation clock, seconds; stands still while a path-traced image converges
-    float rotorAngle{}; // turbine
-    int room{};         // sector of the camera
-    std::array<float, doors.size()> lift{};
-    unsigned openDoors{};   // Station::openDoors
-    unsigned visited{};     // Station::visited
-    unsigned revision{};    // Scene::revision
-    unsigned lockedDoors{}; // Station::lockedDoors
-    float hurt{};           // 1 right after a hit, fading to 0
-    std::string status;     // health, armour and ammunition
-    std::string message;    // a notice below the top of the picture
-    std::string banner;     // large, across the middle
-    gpu::vec4 splash{};     // x, z and strength of a new ripple in the intake channel
-    std::uint32_t flags{};
-    std::uint32_t waveSteps{}; // water simulation steps to run before this frame
-};
 
 class Renderer {
   public:
@@ -73,7 +52,6 @@ class Renderer {
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
     // Instances of the current sector and its neighbours, posed for this frame.
     [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
-    [[nodiscard]] gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state) const;
     void record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
                 const FrameState &state) const;
 

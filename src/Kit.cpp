@@ -184,13 +184,11 @@ void barrelParts(Builder &b, Vec3 base, Finish body) {
 }
 
 void barrel(Builder &b, Vec3 base, Finish body) {
-    // A red barrel holds fuel: the game draws it for as long as it has not blown up.
-    const Box shape{base - Vec3{.36f, 0, .36f}, base + Vec3{.36f, kBarrelHeight, .36f}};
-    if (body == Crimson)
-        b.scene.barrels.push_back({base, b.scene.collision.size(), shape});
-    else
-        barrelParts(b, base, body);
-    b.block(shape.lo, shape.hi);
+    b.scene.props.push_back({body == Crimson ? Prop::Kind::Fuel : Prop::Kind::Drum, base, .42f, kBarrelHeight});
+}
+
+void looseCrate(Builder &b, Vec3 base, float side, float height) {
+    b.scene.props.push_back({Prop::Kind::Crate, base, side * .5f, height});
 }
 
 void ball(Builder &b, Finish f, Vec3 centre, float r) {

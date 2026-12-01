@@ -7,5 +7,5 @@ struct CameraView {
     Vec3 eye, forward, right, up;
 };
 
-inline constexpr float k_eye_height = 1.54f;  // above the feet
+inline constexpr float k_eye_height = 1.54f;   // above the feet
 inline constexpr float k_tan_half_fov = .665f; // vertical

@@ -250,8 +250,8 @@ void buildDepot(Builder &b) {
     container(b, {96.4f, F, 12.4f}, true, Enamel);
 
     // ---- Shelving along the far wall, a roller door for the lorries ----
-    shelving(b, {89.4f, F, s.z1 - .9f}, {0, 0, -1}, 15.6f);
-    shelving(b, {105.2f, F, s.z1 - .9f}, {0, 0, -1}, 10.4f);
+    shelving(b, {87.2f, F, s.z1 - .9f}, {0, 0, -1}, 13.f);
+    shelving(b, {107.4f, F, s.z1 - .9f}, {0, 0, -1}, 7.8f);
     b.box(Slate, east.at(0, F + 2.6f, .06f), east.size(8, 5.2f, .12f));
     for (int k = 0; k < 13; ++k)
         b.box(Gunmetal, east.at(0, F + .2f + float(k) * .4f, .14f), east.size(8, .08f, .06f));

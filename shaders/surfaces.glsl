@@ -129,6 +129,14 @@ vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(fram
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;
+    if(m==kPortal){
+        // The rift: arms of light that wind into a bright middle.
+        vec2 q=p.xy-vec2(kPortalX,kPortalY);
+        float r=length(q),a=atan(q.y,q.x),t=frame.effects.x,turn=a+r*1.5-t*.8;
+        float arms=noise3(vec3(cos(turn)*1.6,sin(turn)*1.6,r*1.7-t*.6))+.5*noise3(vec3(q*2.7,t*.45));
+        vec3 c=mix(vec3(.30,.04,1.1),vec3(.08,.85,1.2),clamp(arms*.62,0.,1.))*(.35+1.5*arms*arms);
+        return (c+vec3(3.2,2.4,4.)*exp(-r*r*1.1))*(1.1+.25*sin(t*2.6+r*4.));
+    }
     if(m==kInterlock){
         uint door=uint(h.albedo.x+.5); // red: locked, green: open, amber: shut
         return ((frame.state.z>>door)&1u)!=0u?vec3(4.2,.12,.05):((frame.state.y>>door)&1u)!=0u?vec3(.08,3.8,.62):vec3(3.4,1.5,.12);
@@ -142,7 +150,21 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     return h.albedo;
 }
-bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant;}
+bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal;}
+// A ball of burning gas, seen from outside: what it gives off, and how much of what lies behind it hides.
+// The stage runs from white heat (0) through flame to thin smoke (1) and arrives as the gloss of the instance.
+vec4 fire(HitPayload h,vec3 p,vec3 d) {
+    float stage=h.reflectivity,t=frame.effects.x;
+    float facing=clamp(dot(-d,h.normal),0.,1.); // 1 in the middle of the ball, 0 at its rim
+    vec3 q=p*1.9+vec3(0,-t*2.3,t*.4);
+    float billow=(noise3(q)+.5*noise3(q*2.3+7.1)+.25*noise3(q*5.1+3.3))/1.75;
+    float body=smoothstep(0.,.45,facing+(billow-.5)*1.5-.22); // a ragged rim
+    float heat=pow(1.-stage,1.8)*clamp(.1+1.6*billow,0.,2.)*(.25+.75*facing);
+    vec3 flame=vec3(1.,.30,.04)*heat*heat*9.+vec3(1.,.75,.45)*pow(heat,4.)*22.;
+    float smoke=smoothstep(.1,.45,stage)*(1.-smoothstep(.6,1.,stage))*(.5+.9*billow);
+    float cover=clamp(heat*1.5+smoke,0.,1.)*body;
+    return vec4(flame*body+vec3(.02,.018,.016)*smoke*body,cover);
+}
 vec3 finish(HitPayload h,vec3 p) {
     vec3 n=abs(h.normal);
     vec2 uv=n.y>.68?p.xz:(n.x>n.z?p.zy:p.xy);

@@ -141,11 +141,18 @@ void Window::grabMouse(bool on) {
 void Window::onKeyDown(WPARAM key) {
     switch (key) {
     case VK_ESCAPE:
-        // The first press gives the mouse back, the second closes the window.
-        if (grabbed_)
-            grabMouse(false);
-        else
-            open_ = false;
+        // Gives the mouse back and opens the menu, or leaves a page of it.
+        grabMouse(false);
+        input_.back = true;
+        break;
+    case VK_RETURN:
+        input_.accept = true;
+        break;
+    case VK_UP:
+        input_.step = -1;
+        break;
+    case VK_DOWN:
+        input_.step = 1;
         break;
     case VK_SPACE:
         input_.jump = true;
@@ -154,6 +161,9 @@ void Window::onKeyDown(WPARAM key) {
     case '2':
     case '3':
     case '4':
+    case '5':
+    case '6':
+    case '7':
         input_.weapon = static_cast<int>(key - '0');
         break;
     case 'M':

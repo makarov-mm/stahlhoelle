@@ -88,15 +88,11 @@ inline void destroyAccelerationStructure(VkDevice device, VkAccelerationStructur
 }
 
 struct InstanceDeleter {
-    void operator()(VkInstance instance) const noexcept {
-        vkDestroyInstance(instance, nullptr);
-    }
+    void operator()(VkInstance instance) const noexcept { vkDestroyInstance(instance, nullptr); }
 };
 
 struct DeviceDeleter {
-    void operator()(VkDevice device) const noexcept {
-        vkDestroyDevice(device, nullptr);
-    }
+    void operator()(VkDevice device) const noexcept { vkDestroyDevice(device, nullptr); }
 };
 
 using UniqueInstance = std::unique_ptr<VkInstance_T, InstanceDeleter>;

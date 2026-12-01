@@ -74,12 +74,14 @@ struct Box {
     [[nodiscard]] float enteredBy(Vec3 origin, Vec3 direction, float limit) const;
 };
 
-// A barrel of fuel: it stands on `base` and stops whoever walks into Scene::collision[box], which has
-// the extent of `shape`, until it blows up.
-struct Barrel {
-    Vec3 base;
-    std::size_t box;
-    Box shape;
+// Something loose that the physics pushes about: a barrel of fuel (which blows up when shot), an empty
+// drum or a crate.
+struct Prop {
+    enum class Kind { Fuel, Drum, Crate };
+    Kind kind;
+    Vec3 base;    // middle of its underside, where it stands at the start
+    float half;   // radius of a barrel, half the side of a crate
+    float height; // metres
 };
 
 // A decorative water surface that answers to shots and footsteps.
@@ -91,9 +93,11 @@ struct PoolSurface {
 
 // Groups of Scene::placements; each number is the first placement of its group.
 struct Slots {
-    unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, barrels{}, rockets{}, blasts{};
+    unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, props{}, rockets{}, puffs{}, sparks{}, debris{}, beam{};
 };
-inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 4, kBlasts = 6;
+inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = 40, kSparks = 32, kDebris = 16;
+// A puff of fire is drawn in this many stages from white heat to thin smoke.
+inline constexpr unsigned kPuffAges = 16;
 
 struct Scene {
     // ---- Things that move: written by the game every tick ----
@@ -128,7 +132,7 @@ struct Scene {
     std::vector<PoolSurface> pools;
     std::array<std::vector<std::size_t>, sector::count> solids; // boxes that can be touched from each sector
     std::vector<Vec3> ladders;                                  // foot of each ladder
-    std::vector<Barrel> barrels;
+    std::vector<Prop> props;
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
     std::vector<std::uint32_t> texels; // the skins of all models, 0xAABBGGRR in sRGB
