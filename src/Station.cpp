@@ -15,7 +15,7 @@ constexpr float kStorey = 3.f;                              // a door ignores so
 constexpr float kGrab = .9f;                                // metres at which an item is picked up
 constexpr float kReach = 120.f;                             // of a shot, metres
 constexpr float kMessageLife = 3.5f, kFlashLife = .07f;     // seconds
-constexpr float kGunRight = .15f, kGunDrop = .03f;          // metres from the eye to the origin of the weapon
+constexpr float kGunRight = .29f, kGunDrop = .03f;          // metres from the eye to the origin of the weapon
 constexpr float kSpread = .035f;                            // between the barrels of the super shotgun, radians
 constexpr float kRocketLife = 6, kBlastLife = .45f;         // seconds
 constexpr float kOwnShare = .5f;                            // of his own rocket that the player suffers
@@ -48,6 +48,7 @@ void Station::hurt(float damage) {
     loadout.armour -= absorbed;
     loadout.health -= damage - absorbed;
     combat.damage += damage;
+    dead = dead || loadout.health <= 0;
 }
 
 void Station::collect(Scene &scene, Vec3 feet) {
@@ -203,14 +204,27 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     if (!std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
-    if (messageLife_ <= 0 && !complete)
+    if (messageLife_ <= 0 && !complete && !dead)
         message.clear();
     sinceShot_ += dt;
-    if (complete)
+    if (complete || dead)
         fade = std::min(1.f, fade + dt / kFadeTime);
+    // An empty weapon is put away for the strongest of the weaker ones that has rounds, or failing that
+    // for the weakest of the stronger ones.
+    if (!loadout.ready(loadout.weapon)) {
+        constexpr int count = static_cast<int>(Weapon::Count);
+        const int held = static_cast<int>(loadout.weapon);
+        for (int step = 1; step < count; ++step) {
+            const int next = step <= held ? held - step : step;
+            if (loadout.ready(static_cast<Weapon>(next))) {
+                loadout.weapon = static_cast<Weapon>(next);
+                break;
+            }
+        }
+    }
 
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
-    if (!scene.freezeFx && !complete) {
+    if (!scene.freezeFx && !complete && !dead) {
         elapsed += dt;
         spin_ = std::fmod(spin_ + dt, 2000.f);
         scene.rippleClock = std::fmod(scene.rippleClock + dt, 7200.f);
@@ -264,7 +278,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
 
     // ---- The arc of the thunderbolt lasts as long as its last discharge ----
     {
-        const bool arcing = loadout.weapon == Weapon::Thunderbolt && sinceShot_ < .13f && !complete;
+        const bool arcing = loadout.weapon == Weapon::Thunderbolt && sinceShot_ < .13f && !complete && !dead;
         Placement arc{.shown = arcing};
         if (arcing) {
             arc.aim(beamFrom_, beamEnd_ - beamFrom_);
@@ -318,7 +332,7 @@ void Station::advance() {
 }
 
 void Station::select(Weapon weapon) {
-    if (weapon < Weapon::Count && loadout.owned[static_cast<std::size_t>(weapon)])
+    if (weapon < Weapon::Count && loadout.ready(weapon))
         loadout.weapon = weapon;
 }
 
@@ -350,7 +364,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
 bool Station::fire(Scene &scene, const CameraView &view) {
     const Gun &gun = gunOf(loadout.weapon);
     int &rounds = loadout.rounds(gun.ammo);
-    if (complete || sinceShot_ < gun.reload || rounds < gun.perShot)
+    if (complete || dead || sinceShot_ < gun.reload || rounds < gun.perShot)
         return false;
     rounds -= gun.perShot;
     sinceShot_ = 0;
@@ -407,7 +421,7 @@ void Station::hold(Scene &scene, const CameraView &view) {
                at < gun.frames * kSubFrames)
         picture = at;
     const Vec3 forward = normalize(view.forward), up = normalize(view.up), right = normalize(view.right);
-    scene.place(scene.slots.weapon, {.shown = !complete,
+    scene.place(scene.slots.weapon, {.shown = !complete && !dead,
                                      .frame = static_cast<unsigned>(loadout.weapon) * kGunPictures + picture,
                                      .origin = view.eye + right * kGunRight - up * kGunDrop,
                                      .x = forward,

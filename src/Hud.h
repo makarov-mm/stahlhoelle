@@ -29,6 +29,9 @@ struct FrameState {
     unsigned lockedDoors{}; // Station::lockedDoors
     float hurt{};           // 1 right after a hit, fading to 0
     int health{}, armour{}, ammunition{};
+    // Each weapon: 0 not owned, 1 out of rounds, 2 ready, 3 in hand; and the rounds left for it.
+    std::array<int, gpu::kWeapons> arsenal{}, rounds{};
+    bool dead{}; // the picture goes dark because the player has died
     std::string ammoName, weaponName;
     std::string message; // a notice below the top of the picture
     // The end of the level: how dark the picture has gone (0 .. 1) and what is written across it.

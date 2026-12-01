@@ -42,7 +42,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
-    packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), 0};
+    packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -83,6 +83,15 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     line(gpu::kBannerRow, state.banner);
     line(gpu::kSummaryRow, state.summary);
     line(gpu::kPromptRow, state.prompt);
+    for (std::size_t i = 0; i < gpu::kWeapons; i++) {
+        gpu::uvec4 &group = packet.arsenal[i / 4];
+        (i % 4 == 0   ? group.x
+         : i % 4 == 1 ? group.y
+         : i % 4 == 2 ? group.z
+                      : group.w) = static_cast<std::uint32_t>(state.arsenal[i]);
+        line(gpu::kRoundsRow + i, std::format("{}", state.rounds[i]));
+        line(gpu::kKeyRow + i, std::format("{}", i + 1));
+    }
     for (std::size_t i = 0; i < std::min(state.lines.size(), std::size_t{gpu::kMenuRows}); i++)
         line(gpu::kMenuRow + i, state.lines[i]);
     constexpr std::string_view manual[]{"FIELD MANUAL",
@@ -93,7 +102,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                                         "F2 - RT OR PT         F3 - HUD",
                                         "M - MUSIC AND SOUND",
                                         "R - RESTART"};
-    static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kTextRows);
+    static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
     for (std::size_t i = 0; i < std::size(manual); i++)
         line(gpu::kHelpRow + i, manual[i]);
     return packet;

@@ -153,7 +153,7 @@ void run(const Options &opt) {
     std::string notice; // what the menu has to say, for a few seconds
     float noticeLife = 0;
     const auto saveGame = [&] {
-        if (!checkpoint || !checkpoint->writable() || !begun || station.complete)
+        if (!checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
             return;
         if (checkpoint->save(player, station)) {
             saveWarning = false;
@@ -268,6 +268,13 @@ void run(const Options &opt) {
                      "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept)
                 mode = Mode::Menu;
+        } else if (station.dead) {
+            // The player has been killed: once the picture has gone dark, Enter goes back to the menu.
+            if (station.fade >= 1 && (input.accept || input.back)) {
+                restart();
+                begun = false;
+                mode = Mode::Menu;
+            }
         } else if (station.complete) {
             // A level is over. Once the picture has gone dark, Enter leads on to the next level, and from
             // the last one back to the menu.
@@ -287,14 +294,14 @@ void run(const Options &opt) {
             mode = Mode::Menu;
         const bool playing = mode == Mode::Playing;
         // Behind the first menu the camera turns slowly at the start of the level.
-        if (playing)
+        if (playing && !station.dead)
             player.look(input.dx, input.dy);
         else if (!begun)
             player.look(25 * dt, 0);
         const bool focused = !capture && GetForegroundWindow() == window.handle();
         const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
         Movement move{float(held('D')) - float(held('A')), float(held('W')) - float(held('S')), held(VK_SHIFT), false};
-        if (!playing || station.complete)
+        if (!playing || station.complete || station.dead)
             move = {};
         jumping = playing && (jumping || input.jump);
 
@@ -351,8 +358,6 @@ void run(const Options &opt) {
             hurt = 1;
             sound.play(Cue::Hurt);
         }
-        if (station.loadout.health <= 0)
-            restart();
 
         // ---- Frame state ---------------------------------------------------------
         // Anything that changes the picture restarts the path tracer's accumulation.
@@ -373,9 +378,15 @@ void run(const Options &opt) {
         state.ammunition = kit.ammunition();
         state.ammoName = supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
         state.weaponName = gunOf(kit.weapon).name;
-        state.message = station.complete ? "" : station.message;
+        for (std::size_t i = 0; i < guns.size(); ++i) {
+            const auto weapon = static_cast<Weapon>(i);
+            state.arsenal[i] = !kit.owned[i] ? 0 : weapon == kit.weapon ? 3 : kit.ready(weapon) ? 2 : 1;
+            state.rounds[i] = kit.ammo[static_cast<std::size_t>(guns[i].ammo)];
+        }
+        state.dead = station.dead;
+        state.message = station.complete || station.dead ? "" : station.message;
         state.fade = playing ? station.fade : 0;
-        state.banner = "LEVEL COMPLETE";
+        state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
         state.screen = mode == Mode::Menu ? Screen::Menu : mode == Mode::About ? Screen::About : Screen::Game;
         state.lines = std::move(lines);

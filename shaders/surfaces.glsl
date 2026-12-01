@@ -124,7 +124,8 @@ vec3 starfield(vec2 sky) {
          +vec3(.17,.85,1.6)*exp(-37.*abs(arc-.54))+vec3(.78,.92,1.4)*smoothstep(.97,1.,stars)*exp(-20.*dot(fract(cells)-.5,fract(cells)-.5));
 }
 // A lamp with a failing ballast drops out for a moment now and then.
-float flicker(float t,float seed){float p=fract(t*.39+sin(seed)*4.);return p>.77&&p<.89?.14+.65*pow(sin(t*32.),2.):1.;}
+// A flame or a tired tube does not burn evenly: its light wavers a little, and never goes out.
+float flicker(float t,float seed){return .88+.12*sin(t*7.3+seed*17.)*sin(t*3.1+seed*5.)+.05*sin(t*23.+seed*11.);}
 vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.energy.w):1.);}
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 vec3 emission(HitPayload h,vec3 p,vec3 d) {

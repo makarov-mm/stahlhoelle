@@ -25,6 +25,11 @@ struct Loadout {
 
     [[nodiscard]] int &rounds(Ammo kind) { return ammo[static_cast<std::size_t>(kind)]; }
     [[nodiscard]] int ammunition() const { return ammo[static_cast<std::size_t>(gunOf(weapon).ammo)]; }
+    // True if the player has `gun` and the rounds for a shot from it.
+    [[nodiscard]] bool ready(Weapon gun) const {
+        return owned[static_cast<std::size_t>(gun)] &&
+               ammo[static_cast<std::size_t>(gunOf(gun).ammo)] >= gunOf(gun).perShot;
+    }
 };
 
 class Station {
@@ -37,7 +42,8 @@ class Station {
     float recoil{};      // radians of kick since the caller last cleared it
     std::string message; // the latest notice for the player; empty when it has faded
     bool complete{};     // a portal has been entered
-    float fade{};        // 0 .. 1: how far the picture has gone dark after that
+    bool dead{};         // the player has been killed
+    float fade{};        // 0 .. 1: how far the picture has gone dark after either
     float elapsed{};     // seconds of play
 
     // One bit per door that is not shut, and per door that is locked.
@@ -53,7 +59,7 @@ class Station {
     void tick(Scene &scene, Vec3 feet, float dt);
     // Pulls the trigger; true if a shot went off.
     bool fire(Scene &scene, const CameraView &view);
-    // Changes to `weapon` if the player has it.
+    // Changes to `weapon` if the player has it and rounds for it.
     void select(Weapon weapon);
     // Puts the weapon into the picture: at the right hip of the camera.
     void hold(Scene &scene, const CameraView &view);

@@ -181,6 +181,7 @@ inline constexpr std::array<Gun, static_cast<std::size_t>(Weapon::Count)> guns{{
     {"THUNDERBOLT", "thunderbolt.mdl", 5, .1f, 30, .004f, true, Ammo::Cells, 1, Fire::Beam},
 }};
 [[nodiscard]] constexpr const Gun &gunOf(Weapon weapon) { return guns[static_cast<std::size_t>(weapon)]; }
+static_assert(guns.size() == gpu::kWeapons);
 
 inline constexpr float kGrenadeSpeed = 15, kGrenadeFuse = 2.5f, kBeamReach = 22;    // m/s, seconds, metres
 inline constexpr float kRocketSpeed = 26, kRocketRadius = 4.5f;                     // m/s, metres

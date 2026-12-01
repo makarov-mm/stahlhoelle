@@ -1,6 +1,16 @@
 // The overlay: status bar, isometric map of the base, notices, the menu and the end of the level.
 // Written without out-parameters and swizzles, so that the same text can be run on the CPU to check it.
 #include "typeface.h"
+// Sixteen by eight dots for each weapon, two rows to a component, the left-most dot in the top bit.
+const uvec4 arms[7] = uvec4[](
+    uvec4(0x00000000u,0x7ffeffffu,0xf3c0e180u,0xc0000000u), // shotgun
+    uvec4(0x00007ffeu,0xffff7ffeu,0xfffff3c0u,0xe180c000u), // super shotgun
+    uvec4(0x000007feu,0x0e00ffffu,0xffff0e00u,0x07fe0c00u), // nailgun
+    uvec4(0x0ffe0ffeu,0x1800ffffu,0xffff1800u,0x0ffe0ffeu), // super nailgun
+    uvec4(0x00000ffcu,0x1ffefffdu,0xfffd1ffeu,0x0f3c0600u), // grenade launcher
+    uvec4(0xc003ffffu,0xffffffffu,0xc1830180u,0x03800000u), // rocket launcher
+    uvec4(0x003800e0u,0xfecfffe0u,0xffe0fecfu,0x00e00038u)  // thunderbolt
+);
 bool rect(vec2 p,vec2 origin,vec2 size) { vec2 q=p-origin;return q.x>=0.&&q.y>=0.&&q.x<size.x&&q.y<size.y; }
 int rowLength(int row) { return int(hud.lengths[row/4][row%4]); }
 // Whether dot `g` of text row `row` is inked. A character takes eight dots, the eighth being the gap.
@@ -16,14 +26,14 @@ bool inked(ivec2 g,int row) {
 // Text row `row` with its top left corner at `origin`, in dots of `scale` pixels. The letters are shaded from
 // top to bottom, lit on their upper left edges, shaded on the lower right ones and outlined in black, like
 // the numerals of a Doom status bar; `style` chooses the metal: 0 blood, 1 bronze, 2 steel, 3 verdigris,
-// 4 dull bronze.
+// 4 dull bronze, 5 lead.
 vec3 text(vec3 c,vec2 p,vec2 origin,int row,float scale,int style) {
     vec2 q=(p-origin)/scale;
     if(q.y<-1.||q.y>=8.||q.x<-1.||q.x>=float(rowLength(row))*8.+1.)return c;
     ivec2 g=ivec2(floor(q));
     if(inked(g,row)) {
-        vec3 top=style==0?vec3(1.,.40,.22):style==1?vec3(1.,.80,.42):style==2?vec3(.88,.93,.93):style==3?vec3(.52,1.,.88):vec3(.56,.44,.27);
-        vec3 bottom=style==0?vec3(.46,.02,.01):style==1?vec3(.47,.23,.07):style==2?vec3(.36,.43,.47):style==3?vec3(.08,.46,.42):vec3(.24,.14,.06);
+        vec3 top=style==0?vec3(1.,.40,.22):style==1?vec3(1.,.80,.42):style==2?vec3(.88,.93,.93):style==3?vec3(.52,1.,.88):style==4?vec3(.56,.44,.27):vec3(.36,.36,.36);
+        vec3 bottom=style==0?vec3(.46,.02,.01):style==1?vec3(.47,.23,.07):style==2?vec3(.36,.43,.47):style==3?vec3(.08,.46,.42):style==4?vec3(.24,.14,.06):vec3(.16,.16,.16);
         vec3 ink=mix(top,bottom,float(g.y)/6.);
         if(!inked(g+ivec2(0,-1),row)||!inked(g+ivec2(-1,0),row))ink=mix(ink,vec3(1.),.32);
         else if(!inked(g+ivec2(0,1),row)||!inked(g+ivec2(1,0),row))ink*=.6;
@@ -45,6 +55,35 @@ vec3 panel(vec3 c,vec2 p,vec2 origin,vec2 size) {
     if(q.y<1.||q.x<1.)return vec3(.30,.24,.17);
     if(q.y>=size.y-1.||q.x>=size.x-1.)return vec3(.012,.01,.009);
     return fill;
+}
+// ---- The weapons the player has, along the top: the key of each, its picture and its rounds ----
+bool armDot(int weapon,ivec2 g) {
+    if(g.x<0||g.y<0||g.x>15||g.y>7)return false;
+    uint rows=arms[weapon][g.y/2];
+    return ((rows>>uint((g.y%2==0?16:0)+15-g.x))&1u)!=0u;
+}
+vec3 arsenal(vec3 c,vec2 p,float middle) {
+    const vec2 slot=vec2(56.,36.);
+    vec2 origin=vec2(middle-slot.x*float(kWeapons)*.5,8.);
+    if(!rect(p,origin,vec2(slot.x*float(kWeapons),slot.y)))return c;
+    int i=int((p.x-origin.x)/slot.x);
+    uint state=hud.arsenal[i/4][i%4];
+    if(state==0u)return c;
+    vec2 corner=origin+vec2(slot.x*float(i)+1.,0.);
+    c=panel(c,p,corner,slot-vec2(2.,0.));
+    vec2 q=p-corner;
+    // The weapon in hand is framed in gold.
+    if(state==3u&&(q.x<2.||q.y<2.||q.x>=slot.x-4.||q.y>=slot.y-2.))return vec3(1.,.74,.3);
+    ivec2 g=ivec2(floor((q-vec2(17.,5.))/2.));
+    if(armDot(i,g)) {
+        vec3 metal=state==1u?vec3(.30):state==3u?vec3(1.,.80,.42):vec3(.78,.84,.86);
+        metal*=1.-.45*float(g.y)/7.;
+        if(!armDot(i,g+ivec2(0,-1)))metal=mix(metal,vec3(1.),.3);
+        return metal;
+    }
+    if(armDot(i,g+ivec2(0,-1))||armDot(i,g+ivec2(-1,0))||armDot(i,g+ivec2(1,0))||armDot(i,g+ivec2(0,1)))return vec3(.016,.012,.01);
+    c=text(c,p,corner+vec2(4.,4.),int(kKeyRow)+i,1.,state==1u?5:2);
+    return text(c,p,corner+vec2(floor(slot.x*.5-1.)-float(rowLength(int(kRoundsRow)+i))*4.,25.),int(kRoundsRow)+i,1.,state==1u?5:state==3u?1:4);
 }
 float segDist(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/max(.001,dot(d,d)),0.,1.));}
 
@@ -137,11 +176,13 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         }
         return centred(c,p,middle,res.y-30.,int(kPromptRow),1.,4);
     }
-    // ---- The end of the level: the picture goes dark and the result is written across it ----
+    // ---- The end of the level, or of the player: the picture goes dark (red, if he has died) and the
+    // result is written across it ----
     if(fade>0.) {
-        c=mix(c,vec3(0.),fade);
+        bool dead=hud.counts.w!=0u;
+        c=mix(c,dead?vec3(.09,0.,0.):vec3(0.),fade);
         if(fade>.6) {
-            vec3 lit=centred(c,p,middle,floor(res.y*.32),int(kBannerRow),6.,1);
+            vec3 lit=centred(c,p,middle,floor(res.y*.32),int(kBannerRow),6.,dead?0:1);
             lit=centred(lit,p,middle,floor(res.y*.32)+78.,int(kSummaryRow),2.,2);
             lit=centred(lit,p,middle,floor(res.y*.32)+124.,int(kPromptRow),1.,4);
             c=mix(c,lit,(fade-.6)/.4);
@@ -166,7 +207,8 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         c=text(c,p,field+vec2(0.,13.),int(kHealthRow)+i,3.,i==0?0:i==1?2:1);
     }
     c=centred(c,p,middle,bar.y-13.,int(kWeaponRow),1.,4);
-    c=centred(c,p,middle,70.,int(kMessageRow),2.,1);
+    c=arsenal(c,p,middle);
+    c=centred(c,p,middle,56.,int(kMessageRow),2.,1);
     if((frame.state.x&2u)!=0u) {
         vec2 o=vec2(14.,62.);
         c=panel(c,p,o-vec2(6.,6.),vec2(330.,float(kHelpRows)*13.+16.));

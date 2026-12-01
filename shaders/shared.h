@@ -36,11 +36,12 @@ struct FrameConstants {
 };
 CONSTANT uint kMapRooms=32u, kMapDoors=32u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
-CONSTANT uint kTextRows=32u, kTextRowWords=12u;
+CONSTANT uint kTextRows=48u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=9u;
+              kMenuRows=9u, kRoundsRow=32u, kKeyRow=40u; // of each weapon: its rounds, and its key
+CONSTANT uint kWeapons=7u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
@@ -52,7 +53,8 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 map;                   // middle of the base (x, z); HUD pixels per metre across the map; unused
     vec4 screen;                // 0..1 how dark the picture has gone; 0 game / 1 menu / 2 about; chosen menu row;
                                 // rows of the menu
-    uvec4 counts;               // rooms on the map, doors on the map, flashes, unused
+    uvec4 counts;               // rooms on the map, doors on the map, flashes, 1 if the player is dead
+    uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row
     uvec4 text[kTextRows*kTextRowWords];
