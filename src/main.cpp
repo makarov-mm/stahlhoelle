@@ -257,6 +257,17 @@ void run(const Options &opt) {
             state.flags ^= kHudHidden;
         if (input.rate)
             showRate = !showRate;
+        const auto resetFrameState = [&] {
+            pendingSplash = {};
+            waveClock = stepClock = stepSplash = pace = 0;
+            doorDirection.fill(0);
+            jumping = false;
+            wasDead = wasComplete = false;
+            hurt = 0;
+            sincePain = 10;
+            sinceArc = 10;
+            render->resetAccumulation();
+        };
         // Starts again at the intake with a fresh garrison.
         const auto restart = [&] {
             player = Player{};
@@ -267,11 +278,7 @@ void run(const Options &opt) {
             scene.activeTerminal = {};
             for (unsigned slot = 0; slot < scene.placements.size(); slot++)
                 scene.place(slot, {});
-            pendingSplash = {};
-            waveClock = stepClock = stepSplash = pace = 0;
-            doorDirection.fill(0);
-            jumping = false;
-            render->resetAccumulation();
+            resetFrameState();
         };
         if (input.reset && !capture && mode == Mode::Playing && window.confirm_restart()) {
             mode = Mode::Skill;
@@ -299,14 +306,15 @@ void run(const Options &opt) {
                 else if (choice == "NEW GAME") {
                     mode = Mode::Skill;
                 } else if (choice == "LOAD GAME") {
-                    restart();
-                    freshPreview = false;
                     const auto resumed = checkpoint->load(player, station, scene);
                     if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
+                        resetFrameState();
+                        freshPreview = false;
+                        savedRoom = sectorAt(player.position());
+                        nextSave = Clock::now() + std::chrono::seconds(15);
                         begun = true;
                         mode = Mode::Playing;
                     } else {
-                        begun = false;
                         notice = resumed == Checkpoint::Resume::damaged ? "THE SAVED GAME CANNOT BE READ"
                                                                         : "THERE IS NO SAVED GAME";
                         noticeLife = 3;

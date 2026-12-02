@@ -23,7 +23,7 @@ struct Input {
 };
 
 class Window {
-  public:
+public:
     // Client size in physical pixels, excluding the caption and borders. A window that is not hidden opens
     // over the whole screen; F11 or Alt+Enter changes between that and a window of this size.
     Window(std::wstring_view title, int width, int height, bool hidden = false);
@@ -45,23 +45,23 @@ class Window {
 
     [[nodiscard]] HWND handle() const { return hwnd_; }
     [[nodiscard]] HINSTANCE instance() const { return instance_; }
-    // Client area in pixels; zero while minimised.
     // True while the window holds the mouse.
     [[nodiscard]] bool captured() const { return grabbed_; }
+    // Client area in pixels; zero while minimised.
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
     bool confirm_restart();
     void capture_mouse_if_focused();
     // Covers the whole monitor without a frame, or goes back to the window it was.
     void setFullscreen(bool on);
-    // Makes processMessages() return false from now on.
+    // Makes process_messages() return false from now on.
     void close() {
         open_ = false;
         grab_mouse(false);
     }
     void set_title(const std::wstring &title) const;
 
-  private:
+private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT handle_message(UINT message, WPARAM wParam, LPARAM lParam);
     void on_key_down(WPARAM key);
@@ -79,7 +79,7 @@ class Window {
     WINDOWPLACEMENT windowed_{.length = sizeof(WINDOWPLACEMENT)}; // where the window was before it filled the screen
     void paint_progress(HDC dc) const;
     float loading_ = -1; // 0 .. 1 while the bar is shown
-    std::wstring loadingText_;
+    std::wstring loading_text_;
     Input input_;
 };
 

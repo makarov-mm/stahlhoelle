@@ -214,7 +214,7 @@ void fitPatrols(const Scene &scene) {
                 }
         }
         if (!fits)
-            throw std::runtime_error("No clear patrol position in " + std::string(sectors[room].name));
+            throw std::logic_error("No clear patrol position in " + std::string(sectors[room].name));
         s.beat = s.post + patrol;
         if (!clear(s.beat) || !clear((s.post + s.beat) * .5f))
             s.beat = s.post;
@@ -489,7 +489,7 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
         buildOrbitalWing(base);
         buildInfernoWing(base);
         buildReservoirWing(base);
-        buildArchiveWing(base);
+        build_archive_wing(base);
         buildCitadelWing(base);
         buildGeneratedRooms(base);
     }

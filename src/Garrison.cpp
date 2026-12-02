@@ -422,15 +422,9 @@ std::vector<Garrison::Body> Garrison::standing(int level) const {
 }
 
 unsigned Garrison::guardsLeft(int stage) const {
-    static const auto rosters = [] {
-        std::array<std::vector<std::size_t>, kLevels> result;
-        for (std::size_t i = 0; i < spawns.size(); ++i)
-            if (spawns[i].portalGuard)
-                result[sectors[spawnRooms[i]].level].push_back(i);
-        return result;
-    }();
-    return static_cast<unsigned>(
-        std::ranges::count_if(rosters[stage], [&](auto i) { return alive(enemies_[i].mode); }));
+    return static_cast<unsigned>(std::ranges::count_if(levelPatrols[stage], [&](std::size_t i) {
+        return i < enemies_.size() && spawns[i].portalGuard && alive(enemies_[i].mode);
+    }));
 }
 
 Garrison::Tally Garrison::tally(int level) const {

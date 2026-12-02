@@ -1,6 +1,6 @@
 #include "../CampaignRooms.h"
 
-void dressArchiveRoom(Builder &b, int room) {
+void dress_archive_room(Builder &b, int room) {
     // The upper reading galleries overlook banks of stacked folios.
     b.group(room);
 
@@ -40,7 +40,7 @@ void dressArchiveRoom(Builder &b, int room) {
         }
 }
 
-void buildArchiveWing(Builder &b) {
+void build_archive_wing(Builder &b) {
     constexpr Palette palette {
         .floor = Planks, 
         .wall = Plaster, 
@@ -67,6 +67,6 @@ void buildArchiveWing(Builder &b) {
     buildChamber(b, sector::memoryGate, Chamber::Portal, palette);
 
     for (const int room : {sector::readingRoom, sector::indexVault, sector::records, sector::stacksBridge}) {
-        dressArchiveRoom(b, room);
+        dress_archive_room(b, room);
     }
 }

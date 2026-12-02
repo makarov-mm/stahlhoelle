@@ -38,7 +38,7 @@ void buildGlacierWing(Builder &);
 void buildOrbitalWing(Builder &);
 void buildInfernoWing(Builder &);
 void buildReservoirWing(Builder &);
-void buildArchiveWing(Builder &);
+void build_archive_wing(Builder &);
 void buildCitadelWing(Builder &);
 
 void dressFoundryRoom(Builder &, int room);
@@ -47,7 +47,7 @@ void dressGlacierRoom(Builder &, int room);
 void dressOrbitalRoom(Builder &, int room);
 void dressInfernoRoom(Builder &, int room);
 void dressReservoirRoom(Builder &, int room);
-void dressArchiveRoom(Builder &, int room);
+void dress_archive_room(Builder &, int room);
 void dressCitadelRoom(Builder &, int room);
 
 void buildWholeCampaign(Builder &);

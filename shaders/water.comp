@@ -27,8 +27,8 @@ void main() {
     hv.y+=drop(world,vec2(-5.45,-8.2),.32)*.004*sin(t*12.3);
     hv.y+=drop(world,vec2(4.6,6.2),.27)*.003*sin(t*9.7);
     if(frame.splash.z>0.) hv.y+=drop(world,frame.splash.xy,.58)*frame.splash.z*.68;
-    if((frame.state.y&4u)!=0u)
-        hv.y+=drop(world,vec2(0.,-14.9),1.6)*.009*sin(t*7.);
+    // The intake turbine runs whenever this channel is simulated.
+    hv.y+=drop(world,vec2(0.,-14.9),1.6)*.009*sin(t*7.);
     hv.x=(hv.x+hv.y)*.9998;
     cells[dst+i]=hv;
 }

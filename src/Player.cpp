@@ -166,7 +166,8 @@ void Player::move(const Scene &scene, Movement input, float dt) {
 }
 
 CameraView Player::view(float aspect, float alpha) const {
-    const float pitch = pitch_ + punch_;
+    // Recoil must not tip the view over the vertical, where the right vector would flip.
+    const float pitch = std::clamp(pitch_ + punch_, -kMaxPitch, kMaxPitch + .08f);
     const Vec3 f{std::sin(yaw_) * std::cos(pitch), std::sin(pitch), -std::cos(yaw_) * std::cos(pitch)};
     const Vec3 r = normalize(cross(f, {0, 1, 0}));
     const Vec3 eyeBase =

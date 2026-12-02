@@ -417,7 +417,7 @@ void buildWholeCampaign(Builder &b) {
         using DressRoom = void (*)(Builder &, int);
         constexpr std::array<DressRoom, kLevels> dressing{
             nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,
-            dressInfernoRoom, dressReservoirRoom, dressArchiveRoom, dressCitadelRoom};
+            dressInfernoRoom, dressReservoirRoom, dress_archive_room, dressCitadelRoom};
         if (dressing[stage] && id != starts[stage] &&
             (currentLayout < LayoutVersion::HallInteriors || sectors[id].plots == 1) &&
             (style == Chamber::Arena || style == Chamber::Portal || style == Chamber::Machinery)) {

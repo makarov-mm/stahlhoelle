@@ -343,6 +343,8 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                         scene = buildBase(assets);
                         rebuilt = true;
                     });
+    require(slot.load(player, game, scene) == Checkpoint::Resume::fresh && !rebuilt && game.loadout.health == 73,
+            "An empty slot changed the active game");
     require(slot.save(player, game), "Checkpoint save");
     game.loadout.health = 88;
     require(slot.save(player, game), "Checkpoint rotation");
@@ -374,6 +376,24 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     std::ofstream(temp.dir / "base.sav", std::ios::trunc) << "damaged";
     require(slot.load(again, restored, scene) == Checkpoint::Resume::backup && restored.loadout.health == 73,
             "Backup restore");
+    // Save a checksummed but incompatible world image, then try it from a different live map.
+    scene.placements.front().room = static_cast<int>(sectors.size());
+    require(slot.save(again, restored), "Cannot create incompatible snapshot for recovery test");
+    std::ofstream(temp.dir / "base.sav.bak", std::ios::trunc) << "damaged";
+    generateCampaign(originalSeed + 1, Difficulty::Hard);
+    scene = Scene{};
+    scene = buildBase(assets);
+    Player activePlayer;
+    Station activeGame;
+    activeGame.tick(scene, activePlayer.position(), 0);
+    activeGame.loadout.health = 57;
+    const auto liveActors = scene.placements;
+    const auto liveRolls = campaignRolls;
+    const auto livePosition = activePlayer.position();
+    require(slot.load(activePlayer, activeGame, scene) == Checkpoint::Resume::damaged &&
+                campaignSeed == originalSeed + 1 && difficulty == Difficulty::Hard && campaignRolls == liveRolls &&
+                scene.placements == liveActors && activePlayer.position() == livePosition && activeGame.loadout.health == 57,
+            "An incompatible snapshot changed the active campaign");
     std::println("Weapon introductions, repeat caches, ammunition, ward and checkpoint recovery: PASS");
 }
 void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed, LayoutVersion layout) {

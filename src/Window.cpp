@@ -295,8 +295,7 @@ void Window::paint_progress(HDC dc) const {
               top = height * 58 / 100;
     fill({left - 3, top - 3, left + barWidth + 3, top + barHeight + 3}, RGB(120, 60, 18));
     fill({left - 1, top - 1, left + barWidth + 1, top + barHeight + 1}, RGB(10, 9, 8));
-    fill({left, top, left + static_cast<int>(float(barWidth) * std::clamp(loading_, 0.f, 1.f)), top + barHeight},
-         RGB(255, 204, 107));
+    fill({left, top, left + static_cast<int>(float(barWidth) * std::clamp(loading_, 0.f, 1.f)), top + barHeight},RGB(255, 204, 107));
 
     SetBkMode(dc, TRANSPARENT);
     const auto write = [&](std::wstring_view text, int size, int y, COLORREF colour) {
@@ -304,18 +303,25 @@ void Window::paint_progress(HDC dc) const {
                                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, L"Consolas");
         const HGDIOBJ previous = SelectObject(dc, font);
         SetTextColor(dc, colour);
-        RECT line{0, y, width, y + size * 2};
+
+        RECT line {
+            .left = 0, 
+            .top = y, 
+            .right = width, 
+            .bottom = y + size * 2
+        };
+
         DrawTextW(dc, text.data(), static_cast<int>(text.size()), &line, DT_CENTER | DT_TOP | DT_SINGLELINE);
         SelectObject(dc, previous);
         DeleteObject(font);
     };
     write(L"VERHÄNGNIS", height / 9, height * 36 / 100, RGB(255, 204, 107));
-    write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
+    write(loading_text_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
 }
 
 void Window::show_progress(float fraction, std::wstring_view what) {
     loading_ = fraction;
-    loadingText_ = what;
+    loading_text_ = what;
 
     if (const HDC dc = GetDC(hwnd_)) {
         paint_progress(dc);
@@ -383,13 +389,14 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         // Relative mouse motion for mouse look. Larger packets come from other devices and are not read.
         RAWINPUT raw{};
         UINT size = sizeof(raw);
-        if (grabbed_ &&
-            GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) !=
-                static_cast<UINT>(-1) &&
-            raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-            input_.dx += float(raw.data.mouse.lLastX);
-            input_.dy += float(raw.data.mouse.lLastY);
+        if (grabbed_ && 
+            GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam), RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) != static_cast<UINT>(-1) &&
+            raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE))
+        {
+            input_.dx += static_cast<float>(raw.data.mouse.lLastX);
+            input_.dy += static_cast<float>(raw.data.mouse.lLastY);
         }
+
         break; // DefWindowProc releases the packet
     }
     case WM_GETDPISCALEDSIZE: {

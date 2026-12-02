@@ -454,14 +454,39 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         if (s.loadout.ammo[i] < 0 || s.loadout.ammo[i] > supplies[i].most)
             return false;
     if (full) {
-        if (format != currentLayout || savedSeed != campaignSeed || savedSkill != difficulty ||
-            layout != campaignRolls) {
+        const auto applyImage = [&] { return s.props_.items_.size() == scene.props.size() && image.apply(scene); };
+        if (format == currentLayout && savedSeed == campaignSeed && savedSkill == difficulty && layout == campaignRolls) {
+            if (!applyImage())
+                return false;
+        } else {
             if (!rebuild_)
                 return false;
-            rebuild_(savedSeed, savedSkill, layout, format);
+            // A well-formed file can still reference objects absent from its regenerated map.
+            // Keep the live simulation resumable if this slot and its backup both fail.
+            const auto oldSeed = campaignSeed;
+            const auto oldSkill = difficulty;
+            const auto oldLayout = currentLayout;
+            const auto oldRolls = campaignRolls;
+            WorldImage previous;
+            previous.capture(scene);
+            const auto oldFlashes = scene.flashes;
+            const float oldMachineTime = scene.machineTime;
+            bool applied = false;
+            try {
+                rebuild_(savedSeed, savedSkill, layout, format);
+                applied = applyImage();
+            } catch (const std::logic_error &) {
+                // Inconsistent generation decisions in the candidate slot.
+            }
+            if (!applied) {
+                rebuild_(oldSeed, oldSkill, oldRolls, oldLayout);
+                if (!previous.apply(scene))
+                    throw std::logic_error("Could not reconstruct the active campaign");
+                scene.flashes = oldFlashes;
+                scene.machineTime = oldMachineTime;
+                return false;
+            }
         }
-        if (s.props_.items_.size() != scene.props.size() || !image.apply(scene))
-            return false;
         auto saved = std::move(s.props_.items_);
         s.props_.prepare(scene);
         for (std::size_t i = 0; i < saved.size(); ++i) {
@@ -480,16 +505,17 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             item.body = body;
         }
         s.props_.items_ = std::move(saved);
+        scene.flashes.clear();
         scene.machineTime = s.elapsed;
         station = std::move(s);
         player = p;
         return true;
     }
-    if (difficulty != Difficulty::Normal || campaignSeed != 0 || currentLayout != LayoutVersion::Wings) {
-        if (!rebuild_)
-            return false;
+    // These formats have no world image. Start with clean actors, lifts and effects.
+    if (rebuild_)
         rebuild_(0, Difficulty::Normal, {}, LayoutVersion::Wings);
-    }
+    else if (difficulty != Difficulty::Normal || campaignSeed != 0 || currentLayout != LayoutVersion::Wings)
+        return false;
     if (legacy) {
         const int room = sectorAt(p.feet_);
         const int stage = sectors[room].level;
@@ -529,11 +555,14 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
 Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc) {
     if (file_.empty())
         return Resume::fresh;
-    if (restore(file_, p, s, sc))
+    if (restore(file_, p, s, sc)) {
+        preserve_damaged_ = use_backup_ = false;
         return Resume::loaded;
+    }
     auto backup = suffix(file_, L".bak");
     if (restore(backup, p, s, sc)) {
         use_backup_ = true;
+        preserve_damaged_ = false;
         return Resume::backup;
     }
     std::error_code ec;

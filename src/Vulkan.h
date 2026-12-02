@@ -11,6 +11,7 @@
 #include <vulkan/vulkan.h>
 
 #include <concepts>
+#include <cstdint>
 #include <memory>
 #include <source_location>
 #include <string_view>
