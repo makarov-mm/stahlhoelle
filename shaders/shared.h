@@ -19,16 +19,16 @@ CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5
               kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u, kFire=19u,
               kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
               kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
-              kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u;
+              kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u, kTerminal=34u;
 CONSTANT float kGlassIor=1.52f;
 CONSTANT float kRimGlow=.22f; // share of its colour that the outline of a model gives off
 // The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
 // south of kFoundryZ belongs to the second level.
 CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;
-// The third level, a temple, lies south of kTempleZ; its rift is the last.
+// The third level, a temple, lies south of kTempleZ; its rift leads to the glacier.
 CONSTANT float kFinalX=64.f, kFinalZ=303.f, kTempleZ=205.f;
 // The later levels lie further south still, each with its rift at kFinalX: the glacier, the orbital
-// station and the inferno, whose rift ends the game.
+// station and the inferno.
 CONSTANT float kGlacierZ=345.f, kOrbitalZ=505.f, kInfernoZ=655.f;
 CONSTANT float kGlacierRiftZ=482.f, kOrbitalRiftZ=630.f, kInfernoRiftZ=794.f;
 CONSTANT uint kWaveX=144u, kWaveZ=416u;
@@ -47,9 +47,10 @@ CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
               kMenuRows=9u, kRoundsRow=32u, kKeyRow=40u; // of each weapon: its rounds, and its key
-CONSTANT uint kWeapons=7u;
+CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
-struct Lamp { vec4 position; vec4 energy; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
+struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
+CONSTANT uint kDoorWords = 4u;
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
     vec4 nodes[kMapRooms];      // a sector on the map: x0, z0, x1, z1 in metres
     vec4 visits[kMapRooms];     // x: 0 unseen / 1 visited / 2 current; y: height of the roof
@@ -60,7 +61,11 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 screen;                // 0..1 how dark the picture has gone; 0 game / 1 menu / 2 about; chosen menu row;
                                 // rows of the menu
     uvec4 counts;               // rooms on the map, doors on the map, flashes, 1 if the player is dead
-    uvec4 doorBits;             // one bit per door, low and high half: in motion or open (x, y), locked (z, w)
+    uint openDoors[kDoorWords], lockedDoors[kDoorWords];
+    float transmission[kDoorWords*32u]; // light admitted through each doorway
+    vec4 guards[4]; // x,z on the map, marker height, visible
+    vec4 terminal; // xyz selected display, w diagnostics page
+    vec4 portal; // xyz centre, w active
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row

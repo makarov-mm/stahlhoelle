@@ -1,6 +1,7 @@
 #include "Scene.h"
 
 #include "Builder.h"
+#include "CampaignRooms.h"
 #include "Garrison.h"
 #include "Items.h"
 #include "Model.h"
@@ -9,9 +10,12 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <map>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 namespace {
 
@@ -21,6 +25,8 @@ constexpr unsigned kFineSkin = 4, kCoarseSkin = 2;
 
 // The mesh a fraction `t` of the way from key frame `a` to key frame `b` of the same model.
 Mesh blend(const Mesh &a, const Mesh &b, float t) {
+    if (t == 0 || &a == &b)
+        return a;
     Mesh mesh = a;
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
         Vertex &v = mesh.vertices[i];
@@ -39,18 +45,18 @@ class Cast {
         : scene_{scene}, models_{assets / "models"}, palette_{assets / "palette.lmp"} {}
 
     struct Loaded {
-        std::uint32_t firstMesh;
-        unsigned pictures;
+        std::vector<std::uint32_t> pictures;
         Skin skin;
     };
     // Reads the clips of a model as pictures: every key frame, and after each kSubFrames - 1 blends towards
     // the next one. The first `repeating` clips run in a circle, the others stop at their last key frame.
     Loaded load(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating,
                 unsigned detail = kFineSkin) {
-        const Model model = loadModel(models_ / file, palette_, stance, detail);
-        const Loaded loaded{static_cast<std::uint32_t>(scene_.meshes.size()),
-                            0,
-                            {static_cast<std::uint32_t>(scene_.texels.size()), model.width, model.height}};
+        const unsigned needed =
+            std::ranges::max(clips | std::views::transform([](Clip c) { return c.first + c.count; }));
+        const Model model = loadModel(models_ / file, palette_, stance, detail, needed);
+        Loaded loaded{{}, {static_cast<std::uint32_t>(scene_.texels.size()), model.width, model.height}};
+        std::map<std::tuple<unsigned, unsigned, unsigned>, std::uint32_t> generated;
         scene_.texels.insert(scene_.texels.end(), model.texels.begin(), model.texels.end());
         for (std::size_t c = 0; c < clips.size(); ++c) {
             const Clip clip = clips[c];
@@ -59,26 +65,33 @@ class Cast {
                                          " has fewer key frames than the game uses");
             for (unsigned k = 0; k < clip.count; ++k) {
                 const unsigned next = c < repeating ? (k + 1) % clip.count : std::min(k + 1, clip.count - 1);
-                for (unsigned sub = 0; sub < kSubFrames; ++sub)
-                    scene_.meshes.push_back(blend(model.frames[clip.first + k], model.frames[clip.first + next],
-                                                  float(sub) / float(kSubFrames)));
+                const unsigned from = clip.first + k, to = clip.first + next;
+                const unsigned subdivisions = clips.size() == 1 && clip.count == 1 ? 1u : kSubFrames;
+                for (unsigned sub = 0; sub < subdivisions; ++sub) {
+                    const bool keyframe = !sub || from == to;
+                    const auto key = std::tuple{from, keyframe ? from : to, keyframe ? 0u : sub};
+                    const auto [it, inserted] =
+                        generated.try_emplace(key, static_cast<std::uint32_t>(scene_.meshes.size()));
+                    if (inserted)
+                        scene_.meshes.push_back(
+                            keyframe ? model.frames[from]
+                                     : blend(model.frames[from], model.frames[to], float(sub) / kSubFrames));
+                    loaded.pictures.push_back(it->second);
+                }
             }
         }
-        return {loaded.firstMesh, static_cast<unsigned>(scene_.meshes.size() - loaded.firstMesh), loaded.skin};
+        return loaded;
     }
     // A model that does not move within itself.
     Loaded load(const char *file) {
         constexpr Clip still{0, 1};
-        Loaded loaded = load(file, Stance::Held, {&still, 1}, 0, kCoarseSkin);
-        scene_.meshes.resize(loaded.firstMesh + 1);
-        loaded.pictures = 1;
-        return loaded;
+        return load(file, Stance::Held, {&still, 1}, 0, kCoarseSkin);
     }
     // One instance per picture; placement `slot` shows the one numbered `first` + its index.
     // `mask` says which rays meet it: 1 all of them, 8 all but those from the eye, 16 only those from the eye.
     void show(const Loaded &model, unsigned slot, unsigned first = 0, std::uint32_t mask = 1) {
-        for (unsigned picture = 0; picture < model.pictures; ++picture)
-            scene_.instances.push_back({.mesh = model.firstMesh + picture,
+        for (unsigned picture = 0; picture < model.pictures.size(); ++picture)
+            scene_.instances.push_back({.mesh = model.pictures[picture],
                                         .albedo = {kSkinGain, kSkinGain, kSkinGain},
                                         .reflectivity = .04f,
                                         .material = gpu::kPaint,
@@ -144,7 +157,7 @@ Cast::Parts ammunition(Cast &cast, Finish body, Finish band, Finish round, int c
 
 void cast(Scene &scene, const std::filesystem::path &assets, const std::function<void(float)> &progress) {
     Cast cast{scene, assets};
-    // Fifteen animated models take nearly all of the time: eight kinds of enemy and seven weapons.
+    // Animated character and weapon models dominate loading time.
     constexpr float animated = float(breeds.size() + guns.size());
     float loaded = 0;
 
@@ -158,8 +171,9 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     scene.firstMovingBox = scene.collision.size();
     for (const Spawn &spawn : spawns) {
         cast.show(bodies[static_cast<std::size_t>(spawn.kind)], cast.slot());
-        for (auto &solids : scene.solids)
-            solids.push_back(scene.collision.size());
+        for (std::size_t r = 0; r < sectors.size(); ++r)
+            if (sectors[r].level == sectors[sectorAt(spawn.post)].level)
+                scene.solids[r].push_back(scene.collision.size());
         scene.collision.push_back({spawn.post, spawn.post});
     }
 
@@ -180,6 +194,8 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
         b.box(Jade, {0, .5f, 0}, {.34f, .22f, .02f});
         b.box(Black, {0, .44f, 0}, {.35f, .04f, .025f});
     });
+    const auto shotgun = cast.load("g_shot1.mdl");
+    const auto ward = cast.load("invulner.mdl");
     const Cast::Loaded armour = cast.load("armor.mdl"), superShotgun = cast.load("g_shot.mdl"),
                        nailgun = cast.load("g_nail.mdl"), superNailgun = cast.load("g_nail2.mdl"),
                        grenades = cast.load("g_rock.mdl"), launcher = cast.load("g_rock2.mdl"),
@@ -213,8 +229,14 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
         case Item::Thunderbolt:
             cast.show(thunderbolt, slot);
             break;
+        case Item::Ward:
+            cast.show(ward, slot);
+            break;
         case Item::Armour:
             cast.show(armour, slot);
+            break;
+        case Item::Shotgun:
+            cast.show(shotgun, slot);
             break;
         case Item::SuperShotgun:
             cast.show(superShotgun, slot);
@@ -256,16 +278,19 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
 
     // ---- The player himself, for mirrors ----
     scene.slots.body = cast.slot();
-    cast.show(cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size()), scene.slots.body, 0, 8);
+    cast.show(cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size()), scene.slots.body, 0, 8 | 32);
 
     // ---- Enemy fire: picture 0 is a glowing bolt along +X, picture 1 a grenade ----
     const Cast::Parts rod = cast.make([](Builder &b) { b.tube(Amber, {-.35f, 0, 0}, {.35f, 0, 0}, .035f, 8); });
-    const Cast::Loaded grenade = cast.load("grenade.mdl");
+    const Cast::Loaded grenade = cast.load("grenade.mdl"), pod = cast.load("v_spike.mdl"),
+                       gib = cast.load("zom_gib.mdl");
     scene.slots.bolts = static_cast<unsigned>(scene.placements.size());
     for (unsigned i = 0; i < kBolts; ++i) {
         const unsigned slot = cast.slot();
         cast.show(rod, slot);
         cast.show(grenade, slot, 1);
+        cast.show(pod, slot, 2);
+        cast.show(gib, slot, 3);
     }
 
     // ---- Scorch marks: a dark disc facing +X ----
@@ -274,6 +299,15 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
         b.tube(Black, {-.003f, 0, 0}, {.002f, 0, 0}, .03f, 8);
     }),
                                    kMarks);
+
+    // Three small lobes share one mesh, so each decal costs a single instance.
+    scene.slots.stains = cast.slots(cast.make([](Builder &b) {
+        b.tube(Blood, {-.002f, 0, 0}, {0, 0, 0}, .12f, 9);
+        b.tube(Blood, {-.002f, .105f, .04f}, {0, .105f, .04f}, .065f, 7);
+        b.tube(Blood, {-.002f, -.11f, -.095f}, {0, -.11f, -.095f}, .028f, 6);
+    }),
+                                    kStains);
+    scene.slots.drops = cast.slots(cast.make([](Builder &b) { ball(b, Blood, {}, .035f); }), kDrops);
 
     // ---- Loose props: a crate is a cube of one metre that its placement stretches to size ----
     const Cast::Parts fuel = cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }),
@@ -349,9 +383,19 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     buildGlacier(base);
     buildOrbital(base);
     buildInferno(base);
+    buildBaseWing(base);
+    buildFoundryWing(base);
+    buildTempleWing(base);
+    buildGlacierWing(base);
+    buildOrbitalWing(base);
+    buildInfernoWing(base);
+    buildReservoirWing(base);
+    buildArchiveWing(base);
+    buildCitadelWing(base);
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();
+    addWallPanels(scene, assets);
     // Most of the time goes into the models: their skins are refined and their frames blended.
     cast(scene, assets, [&](float done) { report(.06f + .84f * done); });
     report(.9f);
@@ -402,21 +446,37 @@ float Box::enteredBy(Vec3 origin, Vec3 direction, float limit) const {
                : limit;
 }
 
+namespace {
+// Short particle flights, footsteps and nearby sight lines stay inside one convex sector.
+template <class Visit> void rayObstacles(const Scene &scene, Vec3 origin, Vec3 direction, float reach, Visit visit) {
+    const int room = sectorAt(origin);
+    const Vec3 end = origin + direction * reach;
+    if (sectors[room].contains(origin.x, origin.z) && sectors[room].contains(end.x, end.z)) {
+        for (const auto i : scene.solids[room])
+            if (i < scene.firstMovingBox)
+                visit(i);
+    } else {
+        for (std::size_t i = 0; i < scene.firstMovingBox; ++i)
+            visit(i);
+    }
+}
+} // namespace
 float Scene::castRay(Vec3 origin, Vec3 direction, float limit) const {
-    for (std::size_t i = 0; i < firstMovingBox; ++i)
-        limit = collision[i].enteredBy(origin, direction, limit);
+    rayObstacles(*this, origin, direction, limit,
+                 [&](std::size_t i) { limit = collision[i].enteredBy(origin, direction, limit); });
     return limit;
 }
 
 Scene::Hit Scene::strike(Vec3 origin, Vec3 direction, float limit) const {
     Hit hit{limit, {}, 0};
     const Box *struck = nullptr;
-    for (std::size_t i = 0; i < firstMovingBox; ++i)
+    rayObstacles(*this, origin, direction, limit, [&](std::size_t i) {
         if (const float distance = collision[i].enteredBy(origin, direction, hit.distance); distance < hit.distance) {
             hit.distance = distance;
             hit.box = i;
             struck = &collision[i];
         }
+    });
     if (!struck)
         return hit;
     // The face that was hit is the one the point of impact lies on.

@@ -211,7 +211,7 @@ void buildObservatory(Builder &b) {
     b.group(id);
     shell(b, id, Slate, false, kHull);
     const Frame east = wallFrame(id, Side::xHi), south = wallFrame(id, Side::zHi);
-    window(b, id, east, Starfield, 0, F + 5.2f, 26.f, 8.f);
+    window(b, id, east, Starfield, 4.f, F + 5.2f, 17.f, 8.f);
     for (const float along : {-8.f, 8.f})
         b.light(east.at(along, F + 4.f, 1.6f), {3, 6, 12}, .5f);
     // The telescope on its platform, pointed out of the window.

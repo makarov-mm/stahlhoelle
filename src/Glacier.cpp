@@ -99,7 +99,6 @@ void buildLanding(Builder &b) {
 
 void buildIceField(Builder &b) {
     constexpr int id = sector::icefield;
-    const Sector &s = sectors[id];
     b.group(id);
     shell(b, id, Snow, false, {Ice, Sky, Iron, false});
     // The aurora lights the field from above; the station adds its own lamps.

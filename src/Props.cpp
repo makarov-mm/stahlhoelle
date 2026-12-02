@@ -62,8 +62,6 @@ void Props::prepare(const Scene &scene) {
     }
     // Everything that stands still: the collision boxes of the level, door panels among them.
     for (std::size_t i = 0; i < scene.firstMovingBox; ++i) {
-        if (std::ranges::contains(scene.doorColliders, i))
-            doors_.push_back(walls_.size());
         walls_.push_back(wall(scene.collision[i], kWallIds + static_cast<std::uint32_t>(i)));
     }
 }
@@ -71,9 +69,13 @@ void Props::prepare(const Scene &scene) {
 std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, float dt) {
     if (!scene_)
         prepare(scene);
-    for (std::size_t k = 0; k < doors_.size(); ++k) {
-        const Box &panel = scene.collision[scene.doorColliders[k]];
-        walls_[doors_[k]].height = (panel.lo.y + panel.hi.y) * .5;
+    for (const auto i : scene.doorColliders) {
+        const Box &panel = scene.collision[i];
+        walls_[i].height = (panel.lo.y + panel.hi.y) * .5;
+    }
+    for (const auto &platform : scene.lifts) {
+        const Box &box = scene.collision[platform.collider];
+        walls_[platform.collider].height = (box.lo.y + box.hi.y) * .5;
     }
     walkers_.resize(walkers.size());
     for (std::size_t k = 0; k < walkers.size(); ++k) {
@@ -100,7 +102,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
 
     // ---- The contact solver runs only while something is on the move ----
     bodies_.clear();
-    bool moving = false;
+    SectorSet movingRooms;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         Item &item = items_[i];
         if (item.gone)
@@ -109,7 +111,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         body.height = item.y + scene.props[i].height * .5;
         body.vertical_extent = scene.props[i].height * .9;
         if (!body.sleeping) {
-            moving = true;
+            movingRooms.set(sectorAt(middle(i)));
             // The deck brakes whatever slides or spins on it.
             const double speed = body.v.length();
             body.v *= speed > 1e-6 ? std::max(0., speed - kDrag * dt) / speed : 0.;
@@ -117,11 +119,21 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         }
         bodies_.push_back(&body);
     }
-    if (moving) {
+    if (movingRooms.any()) {
         for (Body &body : walkers_)
             bodies_.push_back(&body);
-        for (Body &body : walls_)
-            bodies_.push_back(&body);
+        // Only static boxes near an awake body can contribute a contact.
+        wallIds_.clear();
+        for (std::size_t r = 0; r < sectors.size(); ++r)
+            if (movingRooms[r])
+                for (const auto i : scene.solids[r])
+                    if (i < scene.firstMovingBox)
+                        wallIds_.push_back(i);
+        std::ranges::sort(wallIds_);
+        const auto duplicates = std::ranges::unique(wallIds_);
+        wallIds_.erase(duplicates.begin(), duplicates.end());
+        for (const auto i : wallIds_)
+            bodies_.push_back(&walls_[i]);
         world_.step(bodies_, std::min(dt, .05f));
     }
 
@@ -133,7 +145,9 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
             // Under its middle is the deck, or the top of whatever it stands on.
             float ground = -40;
             const float x = float(item.body.p.x), z = float(item.body.p.z);
-            for (std::size_t j = 0; j < scene.firstMovingBox; ++j) {
+            for (const auto j : scene.solids[sectorAt(middle(i))]) {
+                if (j >= scene.firstMovingBox)
+                    continue;
                 const Box &box = scene.collision[j];
                 if (x > box.lo.x && x < box.hi.x && z > box.lo.z && z < box.hi.z && box.hi.y <= item.y + .3f)
                     ground = std::max(ground, box.hi.y);
@@ -165,17 +179,60 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
     return blown;
 }
 
-float Props::nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *which) const {
+// In model coordinates crates have unit sides; drum meshes are round and unscaled.
+bool Scene::strikeProp(std::size_t i, Vec3 at, Vec3 way, float &distance, Vec3 &normal) const {
+    const auto &p = placements[slots.props + i];
+    if (!p.shown)
+        return false;
+    const auto &prop = props[i];
+    const Vec3 o = p.toLocal(at - p.origin), d = p.toLocal(way);
+    const bool crate = prop.kind == Prop::Kind::Crate;
+    const float r = crate ? .5f : prop.half, h = crate ? 1.f : prop.height;
+    const Box bounds{{-r, 0, -r}, {r, h, r}};
+    const float t = bounds.enteredBy(o, d, distance);
+    if (t >= distance)
+        return false;
+    if (crate) {
+        const Vec3 v = o + d * t;
+        const float side = std::max(std::abs(v.x), std::abs(v.z));
+        const Vec3 n = std::abs(v.y - .5f) > side      ? Vec3{0, v.y > .5f ? 1.f : -1.f, 0}
+                       : std::abs(v.x) > std::abs(v.z) ? Vec3{std::copysign(1.f, v.x), 0, 0}
+                                                       : Vec3{0, 0, std::copysign(1.f, v.z)};
+        distance = t;
+        normal = normalize(p.toWorld(n));
+        return true;
+    }
+    const float before = distance, a = d.x * d.x + d.z * d.z, b = o.x * d.x + o.z * d.z;
+    const float disc = b * b - a * (o.x * o.x + o.z * o.z - r * r);
+    if (a > 1.e-6f && disc >= 0) {
+        const float side = (-b - std::sqrt(disc)) / a;
+        const Vec3 v = o + d * side;
+        if (side >= 0 && side < distance && v.y >= 0 && v.y <= h) {
+            distance = side;
+            normal = normalize(p.toWorld({v.x, 0, v.z}));
+        }
+    }
+    if (std::abs(d.y) > 1.e-6f) {
+        const float cap = ((d.y < 0 ? h : 0) - o.y) / d.y;
+        const Vec3 v = o + d * cap;
+        if (cap >= 0 && cap < distance && v.x * v.x + v.z * v.z <= r * r) {
+            distance = cap;
+            normal = {0, d.y < 0 ? 1.f : -1.f, 0};
+        }
+    }
+    return distance < before;
+}
+
+float Props::nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *which, Vec3 *normal) const {
     if (which)
         *which = kNone;
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (items_[i].gone)
             continue;
-        const Prop &prop = scene_->props[i];
-        const Vec3 half{prop.half, prop.height * .5f, prop.half};
-        const float distance = Box{middle(i) - half, middle(i) + half}.enteredBy(origin, direction, limit);
-        if (distance < limit) {
-            limit = distance;
+        Vec3 face;
+        if (scene_->strikeProp(i, origin, direction, limit, face)) {
+            if (normal)
+                *normal = face;
             if (which)
                 *which = i;
         }
@@ -183,11 +240,11 @@ float Props::nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *whic
     return limit;
 }
 
-void Props::hit(std::size_t which, Vec3 direction, float damage) {
+void Props::hit(std::size_t which, Vec3 point, Vec3 direction, float damage) {
     Item &item = items_[which];
     const Vec2 push = Vec2{direction.x, direction.z} * double(damage * kShotPush);
-    // Off the middle, so that a crate also turns.
-    item.body.apply_impulse(push, Promzona::perpendicular(push.unit()) * (double((which * 37) % 9) - 4) * .04);
+    const Vec3 lever = point - middle(which);
+    item.body.apply_impulse(push, {lever.x, lever.z});
     if (scene_->props[which].kind == Prop::Kind::Fuel && (item.health -= damage) <= 0 && item.fuse < 0)
         item.fuse = 0;
 }
@@ -196,7 +253,7 @@ void Props::blast(Vec3 centre, float radius, float damage) {
     for (std::size_t i = 0; i < items_.size(); ++i) {
         Item &item = items_[i];
         const Vec3 away = middle(i) - centre;
-        const float part = 1 - length(away) / (radius * 1.25f);
+        const float part = 1 - length(away) / radius;
         if (item.gone || part <= 0)
             continue;
         const Vec2 flat{away.x, away.z};

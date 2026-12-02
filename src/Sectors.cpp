@@ -265,12 +265,12 @@ void buildCommandDeck(Builder &b) {
     const Frame north = wallFrame(id, Side::zLo), east = wallFrame(id, Side::xHi);
 
     // ---- Observation window over the planet ----
-    b.box(Black, north.at(0, 4.3f, .06f), north.size(20.6f, 4.6f, .12f));
-    b.group(id, Motion::Fixed, -1, 0, north.at(0, 4.3f, .14f));
-    b.box(Planet, north.at(0, 4.3f, .13f), north.size(20, 4.f, .04f));
+    b.box(Black, north.at(4.f, 4.3f, .06f), north.size(15.6f, 4.6f, .12f));
+    b.group(id, Motion::Fixed, -1, 0, north.at(4.f, 4.3f, .14f));
+    b.box(Planet, north.at(4.f, 4.3f, .13f), north.size(15, 4.f, .04f));
     b.group(id);
     for (int i = -2; i <= 2; ++i)
-        b.box(Iron, north.at(float(i) * 5, 4.3f, .2f), north.size(.17f, 4.3f, .2f));
+        b.box(Iron, north.at(4.f + float(i) * 3.75f, 4.3f, .2f), north.size(.17f, 4.3f, .2f));
     label(b, "COMMAND DECK", north.at(0, 6.95f, .02f), north.n, .11f);
     for (const float along : {-7.f, 7.f})
         b.light(north.at(along, 4.3f, 1.3f), {2, 4, 9}, .4f);
@@ -315,6 +315,8 @@ void buildCommandDeck(Builder &b) {
     for (int i = 0; i < sector::count; ++i) {
         // The plan of the base, north up: one outlined rectangle per sector.
         const Sector &room = sectors[i];
+        if (room.level != 0)
+            continue;
         const float left = board + (room.x0 - 51.f) * scale, right = board + (room.x1 - 51.f) * scale;
         const float low = 3.3f - (room.z1 + 17.f) * scale, high = 3.3f - (room.z0 + 17.f) * scale;
         const Finish ink = i == id ? Amber : Jade;

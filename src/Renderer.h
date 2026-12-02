@@ -77,6 +77,9 @@ class Renderer {
     Buffer tlasStorage_;
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
+    std::vector<unsigned> scenery_;
+    // placement -> animation frame -> instances (a procedural prop may have several finishes).
+    std::vector<std::vector<std::vector<unsigned>>> pictures_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
     FrameState previous_{};                                     // state of the last frame presented
 

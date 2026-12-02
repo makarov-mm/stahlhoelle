@@ -16,6 +16,8 @@ class Effects {
     // A few sparks off a surface with normal `normal`.
     void sparks(Vec3 at, Vec3 normal, unsigned count);
     void tick(Scene &scene, float dt);
+    void bleed(Vec3 wound, Vec3 direction);
+    void track(Scene &, Vec3 feet, Vec3 velocity, float dt);
 
   private:
     struct Puff {
@@ -28,6 +30,22 @@ class Effects {
         Vec3 at, velocity;
         float life{};
     };
+    struct Stain {
+        Vec3 point{}, normal{};
+        int prop = -1;
+        float size{};
+        bool print{};
+        std::size_t collider = ~std::size_t{};
+        float surfaceHeight{};
+        Vec3 heading{};
+    };
+    void mark(Scene &, Vec3 point, Vec3 normal, float size, bool print, int prop, std::size_t collider);
+    void showStain(Scene &, unsigned index) const;
+    void bloodStep(Scene &, float dt);
+    std::array<Stain, kStains> stains_{};
+    std::array<Spark, kDrops> drops_{};
+    unsigned stainHead_{}, dropHead_{}, steps_{};
+    float tread_{}, stride_{};
     struct Chunk {
         Vec3 at, velocity;
         float life{}, turn{}, spin{};

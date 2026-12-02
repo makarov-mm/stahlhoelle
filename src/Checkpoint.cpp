@@ -28,8 +28,8 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 7; // of the field list in Checkpoint::fields
-constexpr std::size_t max_save_bytes = 16 * 1024;
+constexpr int kVersion = 8; // of the field list in Checkpoint::fields
+constexpr std::size_t max_save_bytes = 64 * 1024;
 
 // FNV-1a.
 std::uint32_t checksum(std::string_view bytes) {
@@ -96,6 +96,22 @@ bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
           p.ladderDirection_, s.visited);
+    auto weapon = static_cast<unsigned>(s.loadout.weapon);
+    visit(s.loadout.health, s.loadout.armour, s.loadout.keys, weapon, s.protection, s.elapsed, s.score.shots,
+          s.score.items, s.score.wounds);
+    s.loadout.weapon = static_cast<Weapon>(weapon);
+    for (auto &value : s.loadout.ammo)
+        visit(value);
+    for (auto &value : s.loadout.owned)
+        visit(value);
+    for (auto &value : s.taken_)
+        visit(value);
+    for (auto &enemy : s.garrison_.enemies_) {
+        bool dead = !Garrison::alive(enemy.mode);
+        visit(dead);
+        if (dead && Garrison::alive(enemy.mode))
+            enemy.mode = Garrison::Mode::Dead;
+    }
     for (auto &phase : s.phase_)
         visit(phase);
     for (auto &opening : s.opening_)
@@ -159,7 +175,10 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         return false;
     // Header: "VERHAENGNIS <version> <checksum of the rest>".
     const std::string payload = bytes.substr(split + 1);
-    if (std::string_view{bytes}.substr(0, split) != std::format("VERHAENGNIS {} {}", kVersion, checksum(payload)))
+    const auto header = std::string_view{bytes}.substr(0, split);
+    const auto sum = checksum(payload);
+    const bool legacy = header == std::format("VERHAENGNIS 7 {}", sum);
+    if (!legacy && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
@@ -173,16 +192,51 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             valid &= std::isfinite(v) && std::abs(v) < 1.e9;
     };
     auto read = [&](auto &...v) { (scalar(v), ...); };
-    fields(read, p, s);
+    if (legacy) {
+        // Version 7 stored the original 52 sectors and 53 doors. Keep its checkpoint usable.
+        std::uint64_t visits{};
+        read(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
+             p.ladderDirection_, visits);
+        s.visited = SectorSet{visits};
+        for (std::size_t i = 0; i < 53; ++i)
+            read(s.phase_[i]);
+        for (std::size_t i = 0; i < 53; ++i)
+            read(s.opening_[i]);
+        s.loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)] = true;
+        s.loadout.weapon = Weapon::Shotgun;
+        s.loadout.rounds(Ammo::Shells) = 25;
+        const int room = sectorAt(p.feet_);
+        const int stage = sectors[room].level;
+        // A legacy save inside a keyed wing must still be able to leave it.
+        SectorSet reachable;
+        reachable.set(sectorAt(kArrivals[stage].feet));
+        for (auto last = SectorSet{}; last != reachable;) {
+            last = reachable;
+            for (std::size_t i = 0; i < doors.size(); ++i)
+                if (!kLocks[stage].doors[i] && (reachable[doors[i].a] || reachable[doors[i].b]))
+                    reachable.set(doors[i].a).set(doors[i].b);
+        }
+        if (!reachable[room])
+            s.loadout.keys |= 1u << stage;
+    } else {
+        fields(read, p, s);
+    }
     if (!values || !valid)
         return false;
     values >> std::ws;
     if (!values.eof())
         return false;
-    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || (s.visited >> sector::count) != 0 ||
+    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || s.loadout.weapon >= Weapon::Count ||
+        !s.loadout.owned[static_cast<std::size_t>(s.loadout.weapon)] || s.loadout.armour < 0 ||
+        s.loadout.armour > kArmourSuit || (s.loadout.keys >> kLevels) != 0 || s.elapsed < 0 ||
+        !s.loadout.owned[static_cast<std::size_t>(Weapon::Axe)] || s.loadout.health <= 0 ||
+        s.loadout.health > kMaxHealth || s.protection < 0 || s.protection > 30 ||
         std::ranges::any_of(s.phase_, [](float phase) { return phase < 0 || phase > 1; }))
         return false;
-    // The level changes between builds: a position that now lies inside something goes back to the start.
+    for (std::size_t i = 0; i < supplies.size(); ++i)
+        if (s.loadout.ammo[i] < 0 || s.loadout.ammo[i] > supplies[i].most)
+            return false;
+    // Rebuilt geometry may invalidate a checkpoint. Fall back to the entrance of the same level.
     const Vec3 feet = p.feet_;
     const auto embedded = [&](std::size_t id) {
         const Box &b = scene.collision[id];
@@ -194,7 +248,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     station.tick(scene, feet, 0);
     if (!home.contains(feet.x, feet.z) || feet.y < floorY - 3 || feet.y > home.roof ||
         std::ranges::any_of(scene.solids[static_cast<std::size_t>(sectorAt(feet))], embedded)) {
-        p = Player{};
+        const auto &arrival = kArrivals[home.level];
+        p.arrive(arrival.feet, arrival.yaw);
         station.tick(scene, p.feet_, 0);
     }
     p.previousEyeBase_ = p.feet_ + Vec3{0, p.stairOffset_, 0};

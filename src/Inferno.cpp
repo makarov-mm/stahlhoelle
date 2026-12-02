@@ -1,4 +1,4 @@
-// The sixth level, where the game ends: the inferno. Basalt with fire in its joints under a sky of smoke, a
+// The sixth level: the inferno. Basalt with fire in its joints under a sky of smoke, a
 // river of lava across a plain, pits of flesh, the forge of souls, a cathedral, an ossuary and the throne
 // room with the last rift.
 #include "Builder.h"

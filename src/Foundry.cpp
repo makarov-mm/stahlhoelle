@@ -460,7 +460,7 @@ void buildMine(Builder &b) {
     track(b, 132, 95.f, s.z1 - .4f);
     wagon(b, {132, F, 97.4f}, Black);
     wagon(b, {132, F, 102.f}, Black);
-    // Ribs of rock left standing: one closes off the corner where the foreman kept his key, the other
+    // Ribs of rock left standing: one closes off the foreman's corner, the other
     // hides the far end of the face.
     b.box(Soot, {119.4f, (F + s.roof) * .5f, 110.6f}, {14.2f, s.roof - F, 2.2f}, true);
     b.box(Cobble, {124.f, (F + s.roof) * .5f, 105.5f}, {2.2f, s.roof - F, 8.f}, true);

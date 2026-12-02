@@ -19,10 +19,10 @@ struct Scene;
 
 struct Loadout {
     float health = kMaxHealth, armour = 0;
-    std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{25, 0, 0, 0}; // by Ammo
+    std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{};            // by Ammo
     std::array<bool, static_cast<std::size_t>(Weapon::Count)> owned{true};    // by Weapon
     unsigned keys{}; // one bit per level whose key has been found
-    Weapon weapon = Weapon::Shotgun;
+    Weapon weapon = Weapon::Axe;
 
     [[nodiscard]] int &rounds(Ammo kind) { return ammo[static_cast<std::size_t>(kind)]; }
     [[nodiscard]] int ammunition() const { return ammo[static_cast<std::size_t>(gunOf(weapon).ammo)]; }
@@ -33,10 +33,12 @@ struct Loadout {
     }
 };
 
+[[nodiscard]] bool portalOpen(int stage, unsigned keys, const Garrison &garrison);
+
 class Station {
   public:
     std::array<float, doors.size()> lift{}; // how far each door has risen
-    std::uint64_t visited = 1;              // one bit per sector
+    SectorSet visited = 1;                  // one bit per sector
     Loadout loadout;
     Combat combat;           // what has happened since the caller last cleared it
     std::vector<Take> taken; // what has been picked up since the caller last cleared it
@@ -49,8 +51,8 @@ class Station {
     float elapsed{};         // seconds of play
 
     // One bit per door that is not shut, and per door that is locked.
-    [[nodiscard]] std::uint64_t openDoors() const;
-    [[nodiscard]] std::uint64_t lockedDoors() const;
+    [[nodiscard]] DoorSet openDoors() const;
+    [[nodiscard]] DoorSet lockedDoors() const;
     [[nodiscard]] unsigned fallen() const { return garrison_.fallen(); }
     // What the whole game has come to so far.
     struct Score {
@@ -63,6 +65,9 @@ class Station {
     // After a portal that is not the last: play goes on in the next level, and the caller sets the player
     // down where it begins.
     void advance();
+    [[nodiscard]] bool portalReady() const;
+    [[nodiscard]] unsigned guardsLeft() const { return garrison_.guardsLeft(level()); }
+    float protection{}; // seconds of invulnerability left
     // Advances doors, enemies, items, props and effects by `dt` for a player standing at `feet`.
     void tick(Scene &scene, Vec3 feet, float dt);
     // Pulls the trigger; true if a shot went off.
@@ -111,6 +116,7 @@ class Station {
     std::array<Flash, 6> flashes_{};
     std::array<Missile, kRockets> missiles_{};
     std::array<Pack, kPacks> packs_{};
+    std::vector<Vec3> detonations_;
     std::vector<Vec3> trodden_; // where the enemies stood a tick ago
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
     unsigned marks_{}, shots_{}, flashHead_{}, packHead_{};

@@ -1,4 +1,5 @@
 // Entry point: the game loop, the command line and the capture mode used for screenshots.
+#include "../tests/CampaignCheck.h"
 #include "Checkpoint.h"
 #include "Player.h"
 #include "Renderer.h"
@@ -36,14 +37,16 @@ constexpr float kEarshot = 10;            // metres at which a noise is half as 
 constexpr float kPainEvery = .45f;        // seconds between two cries of the player
 constexpr float kArcHum = .55f;           // seconds that the hum of the thunderbolt lasts
 // The sound of the doors of every level (Cue::Gate), and of its locks and keys (Cue::Locked, Cue::Key).
-constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2}, kLockKinds{0, 1, 1, 0, 0, 1};
+constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2, 0, 1, 2}, kLockKinds{0, 1, 1, 0, 0, 1, 1, 1, 1};
 
 // Where a door is heard from.
 constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
-constexpr char kUsage[] = "Use --capture FILE.bmp [--pt] [--frames N] [--clean]";
+constexpr char kUsage[] = "Use --capture FILE.bmp [--level 1..9] [--pt] [--frames N] [--clean] or --check-campaign";
 
 struct Options {
     std::filesystem::path capture; // render `frames` frames, save the last one here and quit
+    bool checkCampaign{};
+    int captureLevel = 0;
     int frames = 48;
     bool pt = false, clean = false; // start path traced; hide the HUD
 };
@@ -63,6 +66,12 @@ Options options() {
             opts.capture = args[++i];
             if (opts.capture.empty())
                 throw std::runtime_error(kUsage);
+        } else if (arg == L"--level" && hasValue) {
+            wchar_t *end = nullptr;
+            const long n = std::wcstol(args[++i], &end, 10);
+            if (*end || n < 1 || n > kLevels)
+                throw std::runtime_error(kUsage);
+            opts.captureLevel = static_cast<int>(n - 1);
         } else if (arg == L"--frames" && hasValue) {
             const wchar_t *text = args[++i];
             wchar_t *end = nullptr;
@@ -71,13 +80,17 @@ Options options() {
             if (end == text || *end != L'\0' || errno == ERANGE)
                 throw std::runtime_error(kUsage);
             opts.frames = static_cast<int>(std::clamp(frames, 1L, 8192L));
-        } else if (arg == L"--pt")
+        } else if (arg == L"--check-campaign")
+            opts.checkCampaign = true;
+        else if (arg == L"--pt")
             opts.pt = true;
         else if (arg == L"--clean")
             opts.clean = true;
         else
             throw std::runtime_error(kUsage);
     }
+    if (opts.captureLevel && opts.capture.empty())
+        throw std::runtime_error(kUsage);
     return opts;
 }
 
@@ -126,6 +139,10 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 }
 
 void run(const Options &opt) {
+    if (opt.checkCampaign) {
+        checkCampaign(executableDirectory() / "assets");
+        return;
+    }
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
     Window window{L"Verhängnis", 1920, 1080, capture};
@@ -140,6 +157,10 @@ void run(const Options &opt) {
     Sound sound(!capture, executableDirectory() / "assets");
     Player player;
     Station station;
+    if (capture && opt.captureLevel) {
+        const auto &start = kArrivals[opt.captureLevel];
+        player.arrive(start.feet, start.yaw);
+    }
     std::array<int, doors.size()> doorDirection{};
     Vec3 lastEye{};
     FrameState state{};
@@ -204,7 +225,8 @@ void run(const Options &opt) {
             render.resetAccumulation();
         }
         const bool pathTraced = (state.flags & kPathTraced) != 0;
-        scene.freezeFx = pathTraced;
+        // Let the first capture frame populate actors and items before accumulating a still.
+        scene.freezeFx = capture && pathTraced && count > 0;
         if (input.help) {
             state.flags ^= kHelpShown;
             state.flags &= ~kHudHidden;
@@ -220,6 +242,7 @@ void run(const Options &opt) {
             scene.ripples = {};
             scene.rippleHead = 0;
             scene.flashes.clear();
+            scene.activeTerminal = {};
             for (unsigned slot = 0; slot < scene.placements.size(); slot++)
                 scene.place(slot, {});
             pendingSplash = {};
@@ -241,8 +264,8 @@ void run(const Options &opt) {
             lines = {"NEW GAME", "LOAD GAME", "ABOUT", "QUIT"};
             if (begun)
                 lines.insert(lines.begin(), "RESUME");
-            const int count = static_cast<int>(lines.size());
-            chosen = (chosen + input.step + count) % count;
+            const int choices = static_cast<int>(lines.size());
+            chosen = (chosen + input.step + choices) % choices;
             if (input.step)
                 sound.play(Cue::MenuMove);
             const std::string_view choice = lines[static_cast<std::size_t>(chosen)];
@@ -355,6 +378,25 @@ void run(const Options &opt) {
         // The camera is blended between the last two physics steps.
         const CameraView v = player.view(aspect, stepClock / kPhysicsStep);
 
+        bool atTerminal = false;
+        if (playing) {
+            for (const Vec3 screen : scene.terminals) {
+                const Vec3 delta = screen - v.eye;
+                const float range = length(delta);
+                if (range > 2.65f || dot(normalize(delta), normalize(v.forward)) < .83f ||
+                    scene.castRay(v.eye, normalize(delta), range) < range - .08f)
+                    continue;
+                atTerminal = true;
+                if (input.use) {
+                    auto &page = scene.activeTerminal;
+                    const bool same = Vec3{page.x, page.y, page.z} == screen;
+                    page = {screen.x, screen.y, screen.z, same && page.w > 0 ? 0.f : 1.f};
+                    render.resetAccumulation();
+                    sound.play(Cue::MenuChoose);
+                }
+                break;
+            }
+        }
         // ---- Combat ---------------------------------------------------------------
         if (input.weapon && playing)
             station.select(static_cast<Weapon>(input.weapon - 1));
@@ -365,10 +407,10 @@ void run(const Options &opt) {
         const bool fired = trigger && station.fire(scene, v);
         sinceArc += dt;
         if (fired) {
-            constexpr std::array report{Cue::Shot, Cue::Boom,   Cue::Nail, Cue::Nail,
-                                        Cue::Lob,  Cue::Launch, Cue::Arc}; // by Weapon
+            constexpr std::array reports{Cue::Swing, Cue::Shot, Cue::Boom,   Cue::Nail,
+                                         Cue::Nail,  Cue::Lob,  Cue::Launch, Cue::Arc}; // by Weapon
             // The thunderbolt strikes up once and then hums on, instead of sounding for every discharge.
-            if (const Cue cue = report[static_cast<std::size_t>(station.loadout.weapon)]; cue != Cue::Arc)
+            if (const Cue cue = reports[static_cast<std::size_t>(station.loadout.weapon)]; cue != Cue::Arc)
                 sound.play(cue);
             else if (sinceArc > kArcHum)
                 sound.play(cue, 0, 1, std::exchange(sinceArc, 0.f) > 3 * kArcHum ? 0 : 1);
@@ -408,7 +450,8 @@ void run(const Options &opt) {
         }
         const auto level = static_cast<std::size_t>(station.level());
         for (const Take take : std::exchange(station.taken, {})) {
-            constexpr std::array cues{Cue::Health, Cue::Armour, Cue::Ammo, Cue::Weapon, Cue::Key}; // by Take
+            constexpr std::array cues{Cue::Health, Cue::Armour, Cue::Ammo,
+                                      Cue::Weapon, Cue::Key,    Cue::Protect}; // by Take
             sound.play(cues[static_cast<std::size_t>(take)], 0, 1, kLockKinds[level]);
         }
         if (const int door = std::exchange(station.refused, -1); door >= 0)
@@ -439,13 +482,15 @@ void run(const Options &opt) {
         state.lift = station.lift;
         state.openDoors = station.openDoors();
         state.visited = station.visited;
+        state.portalReady = station.portalReady();
         state.revision = scene.revision;
         state.lockedDoors = station.lockedDoors();
         const Loadout &kit = station.loadout;
         state.health = std::max(0, static_cast<int>(std::ceil(kit.health)));
         state.armour = static_cast<int>(std::ceil(kit.armour));
         state.ammunition = kit.ammunition();
-        state.ammoName = supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
+        state.ammoName =
+            kit.weapon == Weapon::Axe ? "MELEE" : supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
         state.weaponName = gunOf(kit.weapon).name;
         for (std::size_t i = 0; i < guns.size(); ++i) {
             const auto weapon = static_cast<Weapon>(i);
@@ -454,6 +499,15 @@ void run(const Options &opt) {
         }
         state.dead = station.dead;
         state.message = station.complete || station.dead ? "" : station.message;
+        if (state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
+            state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
+        const auto encounter = encounters[level];
+        if (state.message.empty() && (room == encounter.approach || room == encounter.chamber) && !station.complete)
+            state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
+                            : station.portalReady() ? "PORTAL ACTIVE"
+                                                    : "FIND THE KEY";
+        if (atTerminal && state.message.empty())
+            state.message = "E - SWITCH TERMINAL PAGE";
         state.fade = playing ? station.fade : 0;
         state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
@@ -474,7 +528,7 @@ void run(const Options &opt) {
         // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
         // The wave simulation of the intake channel only runs where the channel can be seen.
         state.waveSteps = 0;
-        if (!pathTraced) {
+        if (!scene.freezeFx && playing) {
             waveClock += dt;
             const unsigned steps = std::min(6u, static_cast<unsigned>(waveClock * 60.f));
             waveClock -= float(steps) / 60.f;
@@ -550,10 +604,11 @@ void run(const Options &opt) {
         }
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
-            const std::wstring mode = pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
+            const std::wstring renderMode =
+                pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
-            window.setTitle(
-                std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", mode, framesPerSecond, widen(context.deviceName())));
+            window.setTitle(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
+                                        widen(context.deviceName())));
             displayFrames = 0;
             report = now;
         }
@@ -583,7 +638,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     connectStandardStreams();
 
     // Capture runs are scripted: report errors to the caller instead of waiting at a message box.
-    const bool scripted = std::wstring_view{GetCommandLineW()}.contains(L"--capture");
+    const bool scripted = std::wstring_view{GetCommandLineW()}.contains(L"--capture") ||
+                          std::wstring_view{GetCommandLineW()}.contains(L"--check-campaign");
 
     try {
         run(options());

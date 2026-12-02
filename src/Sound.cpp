@@ -39,13 +39,13 @@ constexpr std::size_t kMaxPending = 32, kMaxVoices = 32;
 constexpr float kVoiceLife = 1.8f; // seconds; every synthesized effect has died away by then
 constexpr double kRecorded = .5;   // volume of a recording at full scale
 constexpr double kMusic = .3;      // and of the music
-// The music, by piece: the menu, then the six levels. The gain evens out how loud they were recorded.
+// The music, by piece: the menu, then the campaign levels. The gain evens out how loud they were recorded.
 struct Piece {
     const char *file; // in the folder of the music, without ".ogg"
     float gain;
 };
-constexpr Piece kPieces[]{{"track02", .7f},  {"track03", .9f},  {"track04", 1.3f}, {"track05", 1.f},
-                          {"track06", .65f}, {"track07", 2.3f}, {"track08", 2.3f}};
+constexpr Piece kPieces[]{{"track02", .7f},  {"track03", .9f},  {"track04", 1.3f}, {"track05", 1.f}, {"track06", .65f},
+                          {"track07", 2.3f}, {"track08", 2.3f}, {"track09", 1.f},  {"track10", 1.f}, {"track11", 1.f}};
 constexpr double kTau = 2 * std::numbers::pi;
 constexpr double kChordSeconds = 12;
 // The background drifts through four open fifths with an added ninth.
@@ -116,7 +116,8 @@ constexpr Recording kRecordings[]{
     {Cue::Teleport, 0, "misc/r_tele1"}, {Cue::Teleport, 0, "misc/r_tele2"}, {Cue::Teleport, 0, "misc/r_tele3"},
     {Cue::Teleport, 0, "misc/r_tele4"}, {Cue::Teleport, 0, "misc/r_tele5"},
     {Cue::MenuMove, 0, "misc/menu1"}, {Cue::MenuChoose, 0, "misc/menu2"},
-    // The enemies, in the order of their kinds: enforcer, dog, grunt, knight, ogre, fiend, hell knight, shambler.
+    // Voice variants follow Kind in PopulationTypes.h.
+    {Cue::Swing, 0, "weapons/ax1"}, {Cue::Protect, 0, "items/protect"},
     {Cue::Sight, 0, "enforcer/sight1"}, {Cue::Sight, 0, "enforcer/sight2"}, {Cue::Sight, 0, "enforcer/sight3"}, {Cue::Sight, 0, "enforcer/sight4"},
     {Cue::Sight, 1, "dog/dsight"}, {Cue::Sight, 2, "soldier/sight1"}, {Cue::Sight, 3, "knight/ksight"}, {Cue::Sight, 4, "ogre/ogwake"},
     {Cue::Sight, 5, "demon/sight2"}, {Cue::Sight, 6, "hknight/sight1"}, {Cue::Sight, 7, "shambler/ssight"},
@@ -128,6 +129,14 @@ constexpr Recording kRecordings[]{
     {Cue::Attack, 0, "enforcer/enfire"}, {Cue::Attack, 1, "dog/dattack1"}, {Cue::Attack, 2, "soldier/sattck1"},
     {Cue::Attack, 3, "knight/sword1"}, {Cue::Attack, 3, "knight/sword2"}, {Cue::Attack, 4, "weapons/grenade"},
     {Cue::Attack, 5, "demon/dhit2"}, {Cue::Attack, 6, "hknight/attack1"}, {Cue::Attack, 7, "shambler/sattck1"},
+    {Cue::Sight,12,"fish/idle"}, {Cue::Pain,12,"fish/idle"}, {Cue::Attack,12,"fish/bite"}, {Cue::Fall,12,"fish/death"},
+    {Cue::Sight,13,"boss1/sight1"}, {Cue::Pain,13,"boss1/pain"}, {Cue::Attack,13,"boss1/throw"}, {Cue::Fall,13,"boss1/death"},
+    {Cue::Sight,14,"boss2/sight"}, {Cue::Pain,14,"boss2/idle"}, {Cue::Attack,14,"boss2/pop2"}, {Cue::Fall,14,"boss2/death"},
+    {Cue::Sight, 9, "wizard/wsight"}, {Cue::Pain,9,"wizard/wpain"}, {Cue::Attack,9,"wizard/wattack"}, {Cue::Fall,9,"wizard/wdeath"},
+    {Cue::Sight,10,"zombie/z_idle"}, {Cue::Pain,10,"zombie/z_pain"}, {Cue::Attack,10,"zombie/z_shot1"}, {Cue::Fall,10,"zombie/z_fall"},
+    {Cue::Sight,11,"blob/sight1"}, {Cue::Pain,11,"blob/hit1"}, {Cue::Attack,11,"blob/land1"}, {Cue::Fall,11,"blob/death1"},
+    {Cue::Sight, 8, "shalrath/sight"}, {Cue::Pain, 8, "shalrath/pain"},
+    {Cue::Fall, 8, "shalrath/death"}, {Cue::Attack, 8, "shalrath/attack"},
 };
 // clang-format on
 

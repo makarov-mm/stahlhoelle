@@ -23,15 +23,16 @@ struct FrameState {
     float rotorAngle{}; // turbine
     int room{};         // sector of the camera
     std::array<float, doors.size()> lift{};
-    std::uint64_t openDoors{};   // Station::openDoors
-    std::uint64_t visited{};     // Station::visited
-    std::uint64_t lockedDoors{}; // Station::lockedDoors
+    DoorSet openDoors{};         // Station::openDoors
+    SectorSet visited{};         // Station::visited
+    DoorSet lockedDoors{};       // Station::lockedDoors
     unsigned revision{};         // Scene::revision
     int framesPerSecond{};       // shown beside the mode; 0 to leave it out
     float hurt{};                // 1 right after a hit, fading to 0
     int health{}, armour{}, ammunition{};
     // Each weapon: 0 not owned, 1 out of rounds, 2 ready, 3 in hand; and the rounds left for it.
     std::array<int, gpu::kWeapons> arsenal{}, rounds{};
+    bool portalReady{};
     bool dead{}; // the picture goes dark because the player has died
     std::string ammoName, weaponName;
     std::string message; // a notice below the top of the picture

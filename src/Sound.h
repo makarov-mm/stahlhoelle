@@ -20,6 +20,8 @@ enum class Cue {
     Gate,   // a door moving; the variant is the kind of door
     Locked, // a door that needs a key; the variant is the kind of lock, as for Key
     Shot,
+    Swing,
+    Protect,
     Boom,
     Nail,
     Lob,

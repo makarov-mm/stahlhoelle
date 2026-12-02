@@ -192,7 +192,11 @@ void Window::onKeyDown(WPARAM key) {
     case '5':
     case '6':
     case '7':
+    case '8':
         input_.weapon = static_cast<int>(key - '0');
+        break;
+    case 'E':
+        input_.use = true;
         break;
     case 'M':
         input_.audio = true;

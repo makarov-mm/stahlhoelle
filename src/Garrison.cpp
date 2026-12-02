@@ -1,4 +1,5 @@
 #include "Garrison.h"
+#include "Items.h"
 
 #include "Navigation.h"
 #include "Scene.h"
@@ -107,7 +108,17 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
     }
 
     bool moving = false;
-    const bool closeEnough = ranged ? sees && range < kHold : inReach;
+    const Kind kind = spawns[i].kind;
+    if (kind == Kind::Rotfish) {
+        // Patrol the flooded channel. A fish never pursues someone onto the deck.
+        const bool submerged = player.y < gpu::kWaterY && std::abs(player.x) < gpu::kPoolHalfX;
+        Vec3 goal = submerged ? player : spawns[i].post;
+        goal = {std::clamp(goal.x, -3.f, 3.f), spawns[i].post.y, std::clamp(goal.z, -14.f, 10.f)};
+        moving = advance(i, goal, breed.runSpeed, player, dt);
+        enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
+        return;
+    }
+    const bool closeEnough = breed.runSpeed == 0 || (ranged ? sees && range < kHold : inReach);
     if (closeEnough)
         face(enemy.yaw, toPlayer, dt);
     else {
@@ -175,7 +186,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
                 const float time = std::max(.3f, planar(drop) / breed.speed);
                 velocity = {drop.x / time, drop.y / time + .5f * kGravity * time, drop.z / time};
             }
-            *free = {muzzle, velocity, kProjectileLife, breed.damage, grenade};
+            *free = {muzzle, velocity, kProjectileLife, breed.damage, grenade, spawns[i].kind};
             combat.heard.push_back({Noise::Attack, muzzle, spawns[i].kind});
         }
     }
@@ -203,17 +214,22 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
 }
 
 void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
+    const int playerRoom = sectorAt(player);
     for (std::size_t i = 0; i < spawns.size(); ++i) {
         const Spawn &spawn = spawns[i];
         const Breed &breed = breedOf(spawn.kind);
         Enemy &enemy = enemies_[i];
+        if (sectors[playerRoom].level != sectors[spawnRooms[i]].level)
+            continue;
         if (!std::exchange(enemy.placed, true)) {
             const Vec3 along = spawn.beat - spawn.post;
             enemy.position = spawn.post;
             // A sentry without a beat looks south, towards the door of its sector.
             enemy.yaw = spawn.post == spawn.beat ? std::numbers::pi_v<float> / 2 : std::atan2(along.z, along.x);
             enemy.health = breed.health;
-            enemy.picture = breed.first(Act::Stand);
+            enemy.picture = enemy.mode == Mode::Dead
+                                ? breed.first(Act::Death) + breed.clip(Act::Death).count * kSubFrames - 1
+                                : breed.first(Act::Stand);
         }
 
         if (enemy.mode != Mode::Dead) {
@@ -221,8 +237,8 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             // and heard when close by on the same level.
             const Vec3 eyes = enemy.position + Vec3{0, breed.eyes, 0}, line = player + Vec3{0, kPlayerEyes, 0} - eyes;
             const float range = length(line);
-            const bool sees = adjoining(sectorAt(enemy.position), sectorAt(player)) &&
-                              (range < kSight || enemy.aware) && scene.castRay(eyes, normalize(line), range) >= range;
+            const bool sees = adjoining(sectorAt(enemy.position), playerRoom) && (range < kSight || enemy.aware) &&
+                              scene.castRay(eyes, normalize(line), range) >= range;
             const Vec3 toPlayer = player - enemy.position;
             const bool hears = planar(toPlayer) < kHearing && std::abs(toPlayer.y) < kStorey &&
                                sectorAt(enemy.position) == sectorAt(player);
@@ -275,10 +291,16 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
         Box &box = scene.collision[scene.firstMovingBox + i];
         box.lo = enemy.position - Vec3{breed.halfWidth, sunk, breed.halfWidth};
         box.hi = enemy.position + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
-        Placement placement{.shown = true, .frame = enemy.picture, .room = sectorAt(enemy.position)};
-        placement.stand(enemy.position, enemy.yaw);
+        const bool dissolved = enemy.mode == Mode::Dead && (spawn.kind == Kind::OldOne || spawn.kind == Kind::Tarspawn);
+        Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = sectorAt(enemy.position)};
+        const float hover = spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
+        placement.stand(enemy.position + Vec3{0, hover, 0}, enemy.yaw);
+        box.lo.y += hover;
+        box.hi.y += hover;
         enemy.struck = std::max(0.f, enemy.struck - dt);
-        const float size = (1 + kBuild * (float(i * 37 % 17) / 8 - 1)) * (1 + kStart * enemy.struck / kStruck);
+        const float modelScale = spawn.kind == Kind::Chthon ? .67f : spawn.kind == Kind::OldOne ? .70f : 1.f;
+        const float size =
+            modelScale * (1 + kBuild * (float(i * 37 % 17) / 8 - 1)) * (1 + kStart * enemy.struck / kStruck);
         placement.x = placement.x * size;
         placement.y = placement.y * size;
         placement.z = placement.z * size;
@@ -289,6 +311,12 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
     for (std::size_t k = 0; k < projectiles_.size(); ++k) {
         Projectile &shot = projectiles_[k];
         if (shot.life > 0) {
+            if (shot.owner == Kind::Shalrath) {
+                const float speed = length(shot.velocity);
+                shot.velocity = normalize(shot.velocity + normalize(player + Vec3{0, kChest, 0} - shot.position) *
+                                                              (speed * dt * 1.25f)) *
+                                speed;
+            }
             if (shot.grenade)
                 shot.velocity.y -= kGravity * dt;
             const Vec3 direction = normalize(shot.velocity);
@@ -305,7 +333,11 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                 combat.damage += shot.damage;
         }
         // The placement holds two models: picture 0 is a bolt, picture 1 a grenade.
-        Placement placement{.shown = shot.life > 0, .frame = shot.grenade ? 1u : 0u};
+        Placement placement{.shown = shot.life > 0,
+                            .frame = shot.grenade                   ? 1u
+                                     : shot.owner == Kind::Shalrath ? 2u
+                                     : shot.owner == Kind::Zombie   ? 3u
+                                                                    : 0u};
         if (placement.shown)
             placement.aim(shot.position, shot.velocity);
         scene.place(scene.slots.bolts + static_cast<unsigned>(k), placement);
@@ -338,11 +370,13 @@ bool Garrison::shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float 
 
 void Garrison::blast(Vec3 centre, float radius, float damage, Combat &combat) {
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
-        if (!alive(enemies_[i].mode))
+        if (!enemies_[i].placed || !alive(enemies_[i].mode))
             continue;
         const Vec3 body = enemies_[i].position + Vec3{0, breedOf(spawns[i].kind).height * .5f, 0};
-        if (const float distance = length(body - centre); distance < radius)
+        if (const float distance = length(body - centre); distance < radius) {
             wound(i, damage * (1 - distance / radius), combat);
+            combat.blastWounds.push_back(body);
+        }
     }
 }
 
@@ -359,18 +393,31 @@ void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
             lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}});
 }
 
-std::vector<Garrison::Body> Garrison::standing() const {
+std::vector<Garrison::Body> Garrison::standing(int level) const {
     std::vector<Body> bodies;
     for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (enemies_[i].placed && alive(enemies_[i].mode))
+        if (spawns[i].kind != Kind::Rotfish && enemies_[i].placed && alive(enemies_[i].mode) &&
+            sectors[spawnRooms[i]].level == level)
             bodies.push_back({enemies_[i].position, breedOf(spawns[i].kind).halfWidth, breedOf(spawns[i].kind).height});
     return bodies;
+}
+
+unsigned Garrison::guardsLeft(int stage) const {
+    static const auto rosters = [] {
+        std::array<std::vector<std::size_t>, kLevels> result;
+        for (std::size_t i = 0; i < spawns.size(); ++i)
+            if (spawns[i].portalGuard)
+                result[sectors[spawnRooms[i]].level].push_back(i);
+        return result;
+    }();
+    return static_cast<unsigned>(
+        std::ranges::count_if(rosters[stage], [&](auto i) { return alive(enemies_[i].mode); }));
 }
 
 Garrison::Tally Garrison::tally(int level) const {
     Tally tally{};
     for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (sectors[static_cast<std::size_t>(sectorAt(spawns[i].post))].level == level) {
+        if (sectors[static_cast<std::size_t>(spawnRooms[i])].level == level) {
             ++tally.all;
             tally.fallen += !alive(enemies_[i].mode);
         }

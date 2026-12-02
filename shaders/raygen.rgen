@@ -37,7 +37,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
 bool visible(vec3 o,vec3 d,float distance) {
     shadowed=1u;
     traceRayEXT(scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT|gl_RayFlagsSkipClosestHitShaderEXT,
-                1u,0,0,1,o,eps,d,max(eps,distance-.02),1);
+                33u,0,0,1,o,eps,d,max(eps,distance-.02),1);
     return shadowed==0u;
 }
 float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
@@ -117,11 +117,13 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     int flash=-1; float flashScore=0.;
     for(int i=first;i<end+int(hud.counts.z);i++) {
         Lamp lamp=lampAt(i,end);
+        if(lamp.gate.x!=0u && hud.transmission[lamp.gate.x-1u]<=0.)continue;
         vec3 delta=lamp.position.xyz-p;
         float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
         vec3 irradiance=lampEnergy(lamp)*(ndl/(2.+d2));
         fill+=irradiance;
-        float s=luminance(irradiance);
+        float s=luminance(lamp.energy.rgb)*(ndl/(2.+d2));
+        if(lamp.gate.x!=0u)s*=smoothstep(0.,1.,hud.transmission[lamp.gate.x-1u]);
         if(i>=end){if(s>flashScore){flashScore=s;flash=i;}continue;}
         if(s>scores.x){scores=scores.xxy; ids=ids.xxy; scores.x=s; ids.x=i;}
         else if(s>scores.y){scores.z=scores.y; ids.z=ids.y; scores.y=s; ids.y=i;}
@@ -138,8 +140,7 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
         // Rays are what a frame costs. In real time only the strongest lamp casts a shadow with a soft edge,
         // and a lamp that adds less than a twentieth of what the strongest does casts none.
         bool traced=(frame.state.x&1u)!=0u;
-        if(!traced && i>0 && i<3 && scores[i]<.05*scores.x) visibility=1.;
-        else if(soft && (traced || i==0)) {
+        if(soft && (traced || i==0)) {
             vec3 t,b; basis(normalize(delta),t,b);
             if((frame.state.x&1u)!=0u) {
                 float phi=6.28318*rnd(rng),r=sqrt(rnd(rng))*lamp.position.w;
@@ -221,6 +222,7 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                     if(water)wet=entering;
                 }
             } else if(h.material==kMirror) {
+                sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);
                 weight*=h.albedo;o=p+n*eps;d=reflect(d,n);
             } else {
                 float reflectivity=0.;
@@ -255,7 +257,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
             o=p+d*(2.*eps);
         } else if(h.material==kGlass || h.material==kMirror) {
-            if(h.material==kMirror){d=reflect(d,n);weight*=h.albedo;}
+            if(h.material==kMirror){sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);d=reflect(d,n);weight*=h.albedo;}
             else {
                 if(h.frontFace==0u)weight*=extinction(h.albedo,h.t);
                 vec3 tr=refract(d,n,h.frontFace!=0u?1./kGlassIor:kGlassIor);

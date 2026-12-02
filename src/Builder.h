@@ -67,6 +67,8 @@ enum Finish {
     Ice,
     Basalt,
     Flesh,
+    Blood,
+    Terminal,
     Count
 };
 
@@ -211,6 +213,6 @@ void buildFoundry(Builder &); // the ten sectors of the second level
 void buildTemple(Builder &);  // the nine sectors of the third level
 void buildGlacier(Builder &); // the fourth level, a polar outpost
 void buildOrbital(Builder &); // the fifth, a station in orbit
-void buildInferno(Builder &); // and the sixth, where the game ends
+void buildInferno(Builder &); // the sixth level
 // The ring of iron blocks around a rift whose middle is `hub`; it stands across Z.
 void riftGate(Builder &, Vec3 hub);

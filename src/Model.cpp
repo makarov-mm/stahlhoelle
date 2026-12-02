@@ -77,7 +77,7 @@ constexpr Vec3 fromQuake(Vec3 q, float lift) {
 } // namespace
 
 Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance,
-                unsigned detail) {
+                unsigned detail, unsigned frameLimit) {
     const std::vector<std::uint8_t> bytes = readFile(file), palette = readFile(paletteFile);
     Reader in{bytes, displayPath(file)};
     if (palette.size() != 768)
@@ -150,6 +150,10 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
     std::vector<std::uint32_t> places(positions.size());                // where each vertex lies, packed
     std::unordered_map<std::uint32_t, std::vector<std::size_t>> around; // the faces that meet at a place
     const auto readFrame = [&] {
+        if (model.frames.size() >= frameLimit) {
+            in.block(2 * sizeof(PackedVertex) + 16 + positions.size() * sizeof(PackedVertex));
+            return;
+        }
         in.block(2 * sizeof(PackedVertex) + 16); // bounding box and name
         for (std::size_t i = 0; i < positions.size(); ++i) {
             const auto v = in.take<PackedVertex>();

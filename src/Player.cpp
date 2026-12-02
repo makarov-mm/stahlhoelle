@@ -33,6 +33,12 @@ bool Player::wading() const {
 void Player::move(const Scene &scene, Movement input, float dt) {
     punch_ *= std::exp(-9.f * dt);
     previousEyeBase_ = feet_ + Vec3{0, stairOffset_, 0};
+    for (const auto &lift : scene.lifts) {
+        const Box &platform = scene.collision[lift.collider];
+        if (!scene.freezeFx && grounded_ && footprint(feet_, platform) &&
+            std::abs(feet_.y - (platform.hi.y - lift.delta)) < .018f)
+            feet_.y += lift.delta;
+    }
     const float startY = feet_.y;
     const bool startedGrounded = grounded_;
     const Vec3 forward{std::sin(yaw_), 0, -std::cos(yaw_)}, right{std::cos(yaw_), 0, std::sin(yaw_)};

@@ -2,7 +2,8 @@
 // Written without out-parameters and swizzles, so that the same text can be run on the CPU to check it.
 #include "typeface.h"
 // Sixteen by eight dots for each weapon, two rows to a component, the left-most dot in the top bit.
-const uvec4 arms[7] = uvec4[](
+const uvec4 arms[8] = uvec4[](
+    uvec4(0x001c003eu,0x007e00fcu,0x01c00380u,0x07000e00u), // axe
     uvec4(0x00000000u,0x7ffeffffu,0xf3c0e180u,0xc0000000u), // shotgun
     uvec4(0x00007ffeu,0xffff7ffeu,0xfffff3c0u,0xe180c000u), // super shotgun
     uvec4(0x000007feu,0x0e00ffffu,0xffff0e00u,0x07fe0c00u), // nailgun
@@ -101,7 +102,7 @@ vec2 blockHit(vec2 ground,vec4 block,float top,float lean) {
 vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     const vec2 extent=vec2(120.,76.);
     vec2 middle=vec2(extent.x+12.,res.y-extent.y-12.);
-    c=panel(c,p,middle-extent,extent*2.);
+    c=mix(c,panel(c,p,middle-extent,extent*2.),.38);
     vec2 q=p-middle;
     if(abs(q.x)>extent.x-2.||abs(q.y)>extent.y-2.)return c;
     float across=hud.map.z,down=across*.5,rise=across*.62; // pixels per metre: along the screen, down it, and up
@@ -122,10 +123,10 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
         float edge=min(min(at.x-block.x,block.z-at.x),min(at.y-block.y,block.w-at.y));
         float line=1.2/across;
         nearest=hit.x;
-        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line||seen>.5?1.:.4;}
+        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line?.91:(seen>1.5?.46:seen>.5?.24:.08);}
         else {
             bool rim=hit.x>top-line*1.6||hit.x<line*1.6;
-            ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=seen>.5||rim?1.:.4;
+            ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=rim?.82:seen>.5?.35:.13;
         }
     }
     for(uint i=0u;i<hud.counts.y;i++) {
@@ -137,6 +138,11 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
         ink=(door.z>1.5?vec3(1.,.16,.08):door.z>.5?vec3(.50,1.,.78):vec3(1.,.62,.22))*(hit.y<.5?1.:.55);
     }
     c=mix(c,ink,cover);
+    for(int i=0;i<4;i++)if(hud.guards[i].w>0.){
+        vec2 at=hud.guards[i].xy-hud.map.xy;
+        vec2 d=abs(q-vec2((at.x-at.y)*across,(at.x+at.y)*down-hud.guards[i].z*rise));
+        if(d.x+d.y<3.1)c=vec3(.98,.26,.17);
+    }
     // The player: a white pin over the sector he is in, with a tick along his heading.
     vec2 me=vec2(hud.navigation.x-hud.map.x,hud.navigation.y-hud.map.y);
     vec2 pin=vec2((me.x-me.y)*across,(me.x+me.y)*down-22.*rise);

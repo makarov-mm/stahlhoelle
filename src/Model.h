@@ -20,4 +20,4 @@ enum class Stance { Standing, Held };
 // Reads `file`; its skin is coloured through the 256-colour `palette` (768 bytes of RGB). A standing model is
 // moved up to put its feet on Y = 0. The skin is made `detail` times finer than in the file: see Skin.h.
 [[nodiscard]] Model loadModel(const std::filesystem::path &file, const std::filesystem::path &palette, Stance stance,
-                              unsigned detail);
+                              unsigned detail, unsigned frameLimit);

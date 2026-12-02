@@ -196,9 +196,11 @@ void ContactWorld::find_candidates(std::span<Body *const> bodies, double dt, Vec
     for (Body *b : bodies) {
         if (!b->isStatic() && !b->sleeping)
             b->v += gravity * dt;
-        const double extent = b->circle ? b->radius : std::hypot(b->halfW, b->halfH);
-        const int x0 = cell(b->p.x - extent), x1 = cell(b->p.x + extent);
-        const int z0 = cell(b->p.z - extent), z1 = cell(b->p.z + extent);
+        const double c = std::abs(std::cos(b->angle)), s = std::abs(std::sin(b->angle));
+        const double width = b->circle ? b->radius : c * b->halfW + s * b->halfH;
+        const double depth = b->circle ? b->radius : s * b->halfW + c * b->halfH;
+        const int x0 = cell(b->p.x - width), x1 = cell(b->p.x + width);
+        const int z0 = cell(b->p.z - depth), z1 = cell(b->p.z + depth);
         for (int z = z0; z <= z1; z++)
             for (int x = x0; x <= x1; x++) {
                 const auto key = (std::uint64_t{static_cast<std::uint32_t>(x)} << 32) | static_cast<std::uint32_t>(z);

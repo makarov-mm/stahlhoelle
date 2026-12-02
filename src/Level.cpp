@@ -15,7 +15,9 @@ int sectorAt(Vec3 p) {
     for (int i = 0; i < sector::count; ++i) {
         const Sector &s = sectors[i];
         const float dx = std::max({s.x0 - p.x, 0.f, p.x - s.x1}), dz = std::max({s.z0 - p.z, 0.f, p.z - s.z1});
-        if (const float d = std::hypot(dx, dz); d < best) {
+        if (dx == 0 && dz == 0)
+            return i;
+        if (const float d = dx * dx + dz * dz; d < best) {
             best = d;
             nearest = i;
         }

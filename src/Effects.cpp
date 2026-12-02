@@ -37,16 +37,16 @@ void Effects::sparks(Vec3 at, Vec3 normal, unsigned count) {
 }
 
 void Effects::burst(Vec3 centre, float radius) {
-    // The core flashes white and is gone; lobes of fire roll outwards and up and darken to smoke.
-    puff({.at = centre, .age = 0, .life = .38f, .size = radius * .45f, .growth = radius * 2.2f, .to = .55f});
+    // Puff geometry has radius 0.5. The core reaches diameter 2*radius, the damage boundary.
+    puff({.at = centre, .age = 0, .life = .38f, .size = radius * .35f, .growth = radius * 1.65f, .to = .55f});
     for (int i = 0; i < 6; ++i) {
         const Vec3 way = scatter(.35f);
         puff({.at = centre + way * (radius * .12f),
-              .velocity = way * (radius * (1.6f + 1.2f * random())),
+              .velocity = way * (radius * (.65f + .35f * random())),
               .age = 0,
               .life = .75f + .5f * random(),
               .size = radius * .28f,
-              .growth = radius * (.7f + .4f * random()),
+              .growth = radius * (.52f + .24f * random()),
               .from = .04f * float(i)});
     }
     for (int i = 0; i < 3; ++i)
@@ -55,7 +55,7 @@ void Effects::burst(Vec3 centre, float radius) {
               .age = -.15f * float(i + 1),
               .life = 1.9f + .5f * random(),
               .size = radius * .35f,
-              .growth = radius * .45f,
+              .growth = radius * .32f,
               .from = .58f});
     for (int i = 0; i < 16; ++i)
         sparks_[sparkHead_++ % sparks_.size()] = {centre, scatter(.4f) * (5 + 9 * random()), .45f + .5f * random()};
@@ -65,6 +65,7 @@ void Effects::burst(Vec3 centre, float radius) {
 }
 
 void Effects::tick(Scene &scene, float dt) {
+    bloodStep(scene, dt);
     for (std::size_t i = 0; i < puffs_.size(); ++i) {
         Puff &p = puffs_[i];
         Placement placement{};

@@ -1,5 +1,6 @@
 #include "Hud.h"
 
+#include "Items.h"
 #include "Scene.h"
 
 #include <algorithm>
@@ -24,12 +25,11 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         z0 = std::min(z0, s.z0);
         z1 = std::max(z1, s.z1);
         packet.nodes[rooms] = {s.x0, s.z0, s.x1, s.z1};
-        packet.visits[rooms++] = {int(j) == state.room ? 2.f : ((state.visited >> j) & 1u) ? 1.f : 0.f, s.roof, 0, 0};
+        packet.visits[rooms++] = {int(j) == state.room ? 2.f : state.visited[j] ? 1.f : 0.f, s.roof, 0, 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
         if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
-            packet.links[links++] = {doors[i].x, doors[i].z,
-                                     (state.lockedDoors >> i) & 1u ? 2.f : float((state.openDoors >> i) & 1u),
+            packet.links[links++] = {doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
                                      float(doors[i].alongX)};
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
     // Seen from the south-east, a base of X by Z metres is (X + Z) / 2 across and half as much down; the
@@ -42,9 +42,29 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
-    const auto half = [](std::uint64_t bits, int which) { return static_cast<std::uint32_t>(bits >> (32 * which)); };
-    packet.doorBits = {half(state.openDoors, 0), half(state.openDoors, 1), half(state.lockedDoors, 0),
-                       half(state.lockedDoors, 1)};
+    static_assert(doors.size() <= gpu::kDoorWords * 32);
+    for (std::size_t i = 0; i < doors.size(); ++i) {
+        packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);
+        const auto bit = 1u << (i % 32);
+        if (state.openDoors[i])
+            packet.openDoors[i / 32] |= bit;
+        if (state.lockedDoors[i])
+            packet.lockedDoors[i / 32] |= bit;
+    }
+    const Vec3 goal = kGoals[level];
+    const auto encounter = encounters[level];
+    if (state.room == encounter.approach || state.room == encounter.chamber) {
+        unsigned count = 0;
+        for (std::size_t i = 0; i < spawns.size() && count < std::size(packet.guards); ++i) {
+            if (!spawns[i].portalGuard || spawnRooms[i] != encounter.approach)
+                continue;
+            const auto &p = scene.placements[scene.slots.enemies + i];
+            if (p.shown && scene.collision[scene.firstMovingBox + i].hi.y > floorY)
+                packet.guards[count++] = {p.origin.x, p.origin.z, 4.f + sectors[sectorAt(p.origin)].roof * 1.1f, 1};
+        }
+    }
+    packet.terminal = scene.activeTerminal;
+    packet.portal = {goal.x, goal.y, goal.z, state.portalReady ? 1.f : 0.f};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -96,7 +116,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
          : i % 4 == 1 ? group.y
          : i % 4 == 2 ? group.z
                       : group.w) = static_cast<std::uint32_t>(state.arsenal[i]);
-        line(gpu::kRoundsRow + i, std::format("{}", state.rounds[i]));
+        line(gpu::kRoundsRow + i, i == 0 ? "-" : std::format("{}", state.rounds[i]));
         line(gpu::kKeyRow + i, std::format("{}", i + 1));
     }
     for (std::size_t i = 0; i < std::min(state.lines.size(), std::size_t{gpu::kMenuRows}); i++)
@@ -105,7 +125,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                                         "MOUSE - LOOK          ESC - MENU",
                                         "WASD - MOVE           SHIFT - RUN",
                                         "SPACE - JUMP          W, S - CLIMB",
-                                        "LEFT BUTTON - FIRE    1 TO 7 - WEAPON",
+                                        "LEFT BUTTON - FIRE    1 TO 8 - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",
                                         "F4 - FRAME RATE       F11 - FULL SCREEN",
                                         "M - SOUND             R - RESTART"};

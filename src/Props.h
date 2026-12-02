@@ -23,9 +23,10 @@ class Props {
     // Advances the bodies by `dt` and returns where barrels of fuel have just blown up.
     std::vector<Vec3> tick(Scene &scene, std::span<const Walker> walkers, float dt);
     // Distance at which the ray meets a prop, or `limit`; `which` receives its number or kNone.
-    [[nodiscard]] float nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *which = nullptr) const;
+    [[nodiscard]] float nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *which = nullptr,
+                                Vec3 *normal = nullptr) const;
     // A shot or a blow of `damage` along `direction`.
-    void hit(std::size_t which, Vec3 direction, float damage);
+    void hit(std::size_t which, Vec3 point, Vec3 direction, float damage);
     // An explosion throws everything within `radius` outwards and sets off the fuel.
     void blast(Vec3 centre, float radius, float damage);
 
@@ -43,7 +44,7 @@ class Props {
     Promzona::ContactWorld world_;
     std::vector<Item> items_;                     // one per Scene::props
     std::vector<Promzona::Body> walls_, walkers_; // the collision boxes of the level; who is on foot
-    std::vector<std::size_t> doors_;              // indices in walls_ of the door panels
+    std::vector<std::size_t> wallIds_;
     std::vector<Promzona::Body *> bodies_;
     const Scene *scene_{};
 };

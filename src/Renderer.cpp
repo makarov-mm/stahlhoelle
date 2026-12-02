@@ -275,8 +275,17 @@ void Renderer::createSceneResources(const Scene &scene) {
             std::size_t offset = 0;
             for (int j = 0; j < sector::count; j++) {
                 const std::size_t n = scene.lightCounts[j];
-                if (own ? j == r : j != r && adjoining(r, j))
+                if (own && j == r)
                     local.append_range(std::span{scene.lamps}.subspan(offset, n));
+                if (!own && j != r) {
+                    const auto gate = std::ranges::find_if(
+                        doors, [&](const Door &d) { return (d.a == r && d.b == j) || (d.b == r && d.a == j); });
+                    if (gate != doors.end())
+                        for (auto lamp : std::span{scene.lamps}.subspan(offset, n)) {
+                            lamp.gate.x = 1u + static_cast<unsigned>(gate - doors.begin());
+                            local.push_back(lamp);
+                        }
+                }
                 offset += n;
             }
             if (own)
@@ -316,7 +325,7 @@ void Renderer::createSceneResources(const Scene &scene) {
         gpu::InstanceData &data = instanceData.back();
         if (m == gpu::kInterlock)
             data.albedo.x = float(instance.motionIndex);
-        if (m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
+        if (m == gpu::kTerminal || m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
             data.albedo = toVec4(instance.pivot);
     }
     constexpr VkBufferUsageFlags kGeometryUsage =
@@ -415,6 +424,17 @@ void Renderer::createSceneResources(const Scene &scene) {
     }
     // The buffer has room for every instance; only those near the current room are in the structure.
     templates_ = tlasInstances;
+    pictures_.resize(scene.placements.size());
+    for (unsigned i = 0; const Instance &instance : scene.instances) {
+        if (instance.motion == Motion::Placed) {
+            auto &frames = pictures_[instance.motionIndex];
+            if (frames.size() <= instance.frame)
+                frames.resize(instance.frame + 1);
+            frames[instance.frame].push_back(i);
+        } else
+            scenery_.push_back(i);
+        ++i;
+    }
     const auto initial = visibleInstances(FrameState{});
     std::ranges::copy(initial, tlasInstances.begin());
     tlasInstances_ =
@@ -617,22 +637,12 @@ std::array<bool, sector::count> sectorsInView(const FrameState &state) {
 
 std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const FrameState &state) const {
     std::vector<VkAccelerationStructureInstanceKHR> visible;
-    visible.reserve(templates_.size());
+    visible.reserve(512);
     const auto inView = sectorsInView(state);
     const auto seen = [&](int room) { return inView[static_cast<std::size_t>(room)]; };
-    for (std::size_t i = 0; i < templates_.size(); ++i) {
+    for (const unsigned i : scenery_) {
         const Instance &part = level_.instances[i];
-        VkAccelerationStructureInstanceKHR e = templates_[i];
-        if (part.motion == Motion::Placed) {
-            // Of the key frames of a model only the one on show is in the structure.
-            const Placement &place = level_.placements[part.motionIndex];
-            if (!place.shown || place.frame != part.frame || (place.room >= 0 && !seen(place.room)))
-                continue;
-            const Vec3 x = place.x, y = place.y, z = place.z, o = place.origin;
-            e.transform = {{{x.x, y.x, z.x, o.x}, {x.y, y.y, z.y, o.y}, {x.z, y.z, z.z, o.z}}};
-            visible.push_back(e);
-            continue;
-        }
+        auto e = templates_[i];
         if (!seen(part.firstRoom) && !seen(part.lastRoom))
             continue;
         const Vec3 p = part.pivot;
@@ -648,6 +658,9 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
             break;
         }
+        case Motion::Lift:
+            e.transform.matrix[1][3] = level_.lifts[part.motionIndex].offset;
+            break;
         case Motion::Door:
             e.transform.matrix[1][3] = state.lift[part.motionIndex];
             break;
@@ -656,6 +669,18 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             break;
         }
         visible.push_back(e);
+    }
+    for (std::size_t slot = 0; slot < pictures_.size(); ++slot) {
+        const auto &p = level_.placements[slot];
+        if (!p.shown || (p.room >= 0 && !seen(p.room)) || p.frame >= pictures_[slot].size())
+            continue;
+        for (const unsigned i : pictures_[slot][p.frame]) {
+            auto e = templates_[i];
+            e.transform = {{{p.x.x, p.y.x, p.z.x, p.origin.x},
+                            {p.x.y, p.y.y, p.z.y, p.origin.y},
+                            {p.x.z, p.y.z, p.z.z, p.origin.z}}};
+            visible.push_back(e);
+        }
     }
     return visible;
 }

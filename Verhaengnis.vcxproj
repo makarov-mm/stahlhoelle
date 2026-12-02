@@ -40,7 +40,7 @@
 
   <PropertyGroup>
     <OutDir>$(ProjectDir)bin\$(Configuration)\</OutDir>
-    <IntDir>$(ProjectDir)obj\$(Configuration)\</IntDir>
+    <IntDir>$(ProjectDir)obj\$(ProjectName)\$(Configuration)\</IntDir>
   </PropertyGroup>
 
   <ItemDefinitionGroup>
@@ -60,7 +60,7 @@
     <PreBuildEvent>
       <Command>call "$(ProjectDir)compile_shaders.bat" "$(OutDir)shaders"
 if errorlevel 1 exit /b 1
-xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
+"$(SystemRoot)\System32\xcopy.exe" /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
       <Message>Compiling ray tracing shaders to SPIR-V and copying assets...</Message>
     </PreBuildEvent>
 
@@ -93,6 +93,18 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="tests\CampaignCheck.cpp" />
+    <ClCompile Include="src\Blood.cpp" />
+    <ClCompile Include="src\CampaignRooms.cpp" />
+    <ClCompile Include="src\levels\BaseWing.cpp" />
+    <ClCompile Include="src\levels\FoundryWing.cpp" />
+    <ClCompile Include="src\levels\TempleWing.cpp" />
+    <ClCompile Include="src\levels\GlacierWing.cpp" />
+    <ClCompile Include="src\levels\OrbitalWing.cpp" />
+    <ClCompile Include="src\levels\InfernoWing.cpp" />
+    <ClCompile Include="src\levels\ReservoirWing.cpp" />
+    <ClCompile Include="src\levels\ArchiveWing.cpp" />
+    <ClCompile Include="src\levels\CitadelWing.cpp" />
     <ClCompile Include="src\Annexes.cpp" />
     <ClCompile Include="src\Builder.cpp" />
     <ClCompile Include="src\Checkpoint.cpp" />
@@ -127,9 +139,23 @@ xcopy /Y /I /E /D /Q "$(ProjectDir)assets" "$(OutDir)assets"</Command>
     <ClCompile Include="src\Swapchain.cpp" />
     <ClCompile Include="src\Vulkan.cpp" />
     <ClCompile Include="src\VulkanContext.cpp" />
+    <ClCompile Include="src\WallPanels.cpp" />
     <ClCompile Include="src\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\CampaignRooms.h" />
+    <ClInclude Include="src\Population.h" />
+    <ClInclude Include="src\PopulationTypes.h" />
+    <ClInclude Include="src\levels\BasePopulation.h" />
+    <ClInclude Include="src\levels\FoundryPopulation.h" />
+    <ClInclude Include="src\levels\TemplePopulation.h" />
+    <ClInclude Include="src\levels\GlacierPopulation.h" />
+    <ClInclude Include="src\levels\OrbitalPopulation.h" />
+    <ClInclude Include="src\levels\InfernoPopulation.h" />
+    <ClInclude Include="src\levels\ReservoirPopulation.h" />
+    <ClInclude Include="src\levels\ArchivePopulation.h" />
+    <ClInclude Include="src\levels\CitadelPopulation.h" />
+    <ClInclude Include="tests\CampaignCheck.h" />
     <ClInclude Include="src\Builder.h" />
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Checkpoint.h" />

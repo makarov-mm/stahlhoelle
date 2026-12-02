@@ -35,6 +35,7 @@ enum class Motion {
     Fixed,
     Rotor, // the intake turbine
     Fan,   // spins about the Z axis through Instance::pivot
+    Lift,
     Door,  // rises by the lift of door Instance::motionIndex
     Placed // follows Scene::placements[Instance::motionIndex] and shows only while that shows Instance::frame
 };
@@ -62,6 +63,10 @@ struct Placement {
 
     // Upright, with local +X turned by `yaw` about Y: X goes to (cos yaw, 0, sin yaw).
     void stand(Vec3 at, float yaw);
+    [[nodiscard]] Vec3 toLocal(Vec3 v) const {
+        return {dot(v, x) / dot(x, x), dot(v, y) / dot(y, y), dot(v, z) / dot(z, z)};
+    }
+    [[nodiscard]] Vec3 toWorld(Vec3 v) const { return x * v.x + y * v.y + z * v.z; }
     // With local +X along `direction` and the other two axes anywhere across it.
     void aim(Vec3 at, Vec3 direction);
     friend bool operator==(const Placement &, const Placement &) = default;
@@ -95,8 +100,9 @@ struct PoolSurface {
 // Groups of Scene::placements; each number is the first placement of its group.
 struct Slots {
     unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, props{}, rockets{}, puffs{}, sparks{}, debris{}, beam{},
-        body{}, packs{};
+        body{}, packs{}, stains{}, drops{};
 };
+inline constexpr unsigned kStains = 64, kDrops = 32;
 inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = 40, kSparks = 32, kDebris = 16;
 // A puff of fire is drawn in this many stages from white heat to thin smoke.
 inline constexpr unsigned kPuffAges = 16;
@@ -119,13 +125,14 @@ struct Scene {
     // Distance along the ray to the nearest static obstacle, or `limit` if there is none before it.
     [[nodiscard]] float castRay(Vec3 origin, Vec3 direction, float limit) const;
     // The same with the surface normal; the normal is zero if nothing was hit.
+    [[nodiscard]] bool strikeProp(std::size_t, Vec3 origin, Vec3 direction, float &distance, Vec3 &normal) const;
     [[nodiscard]] Hit strike(Vec3 origin, Vec3 direction, float limit) const;
 
     // ---- Effects ----
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
     unsigned rippleHead{};
     float rippleClock{}; // stands still while a path-traced image converges
-    bool freezeFx{};     // path tracing: hold ripples and enemies still
+    bool freezeFx{};     // hold the simulation for a still capture
 
     // Starts a ripple on a decorative pool.
     void disturb(Vec3 point, float strength);
@@ -134,6 +141,13 @@ struct Scene {
     std::vector<PoolSurface> pools;
     std::array<std::vector<std::size_t>, sector::count> solids; // boxes that can be touched from each sector
     std::vector<Vec3> ladders;                                  // foot of each ladder
+    struct Lift {
+        std::size_t collider;
+        float base, offset, delta;
+    };
+    std::vector<Lift> lifts;
+    std::vector<Vec3> terminals;
+    gpu::vec4 activeTerminal{};
     std::vector<Prop> props;
     std::vector<Box> lava; // whoever stands in one of these burns
     std::vector<Mesh> meshes;
@@ -147,6 +161,8 @@ struct Scene {
     std::array<unsigned, sector::count> lightCounts{};
     std::array<std::size_t, doors.size()> doorColliders{}; // index of each door's box in `collision`
 };
+
+void addWallPanels(Scene &, const std::filesystem::path &assets);
 
 inline constexpr Vec3 kTurbineHub{0, 4.95f, -16.95f};
 

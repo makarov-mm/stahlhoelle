@@ -125,11 +125,39 @@ vec3 starfield(vec2 sky) {
 }
 // A lamp with a failing ballast drops out for a moment now and then.
 // A flame or a tired tube does not burn evenly: its light wavers a little, and never goes out.
-float flicker(float t,float seed){return .88+.12*sin(t*7.3+seed*17.)*sin(t*3.1+seed*5.)+.05*sin(t*23.+seed*11.);}
-vec3 lampEnergy(Lamp lamp){return lamp.energy.rgb*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.energy.w):1.);}
+float flicker(float t,float seed) {
+    float drift=noise3(vec3(t*.74,seed,4.));
+    float dip=smoothstep(.72,.91,noise3(vec3(t*1.6,seed,9.)));
+    return .965+.045*drift-.085*dip;
+}
+vec3 lampEnergy(Lamp lamp){float opening=lamp.gate.x==0u?1.:smoothstep(0.,1.,hud.transmission[lamp.gate.x-1u]);
+    return lamp.energy.rgb*opening*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.energy.w):1.);}
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
+#include "lettering.h"
+// Fixed-width status messages scroll through the same five-by-seven font as the wall signs.
+vec3 terminalImage(HitPayload h,vec3 p) {
+    vec3 n=h.normal, local=p-h.albedo;
+    vec2 uv=vec2(dot(local,vec3(n.z,0.,-n.x)), -local.y)+vec2(.84,.235);
+    vec2 pix=uv*96.;
+    bool diagnostics=distance(h.albedo,hud.terminal.xyz)<.035 && hud.terminal.w>.5;
+    const uint message[32]=uint[](83,89,83,32,79,78,76,73,78,69,32,32,32,32,32,32,
+        68,73,65,71,32,66,85,83,32,79,75,32,32,32,32,32);
+    pix.y+=mod(frame.effects.x*(diagnostics?6.:3.),9.);
+    ivec2 cell=ivec2(floor(pix/vec2(6.,9.)));
+    ivec2 dotAt=ivec2(mod(floor(pix),vec2(6.,9.)));
+    int line=(cell.y+int(floor(frame.effects.x*(diagnostics?6.:3.)/9.)))%5;
+    uint ch=cell.x<16?message[(diagnostics?16:0)+clamp(cell.x,0,15)]:
+        uint(48+((line*7+cell.x*3+int(abs(h.albedo.z)))%10));
+    uvec2 bits=glyphs[ch-32u];
+    uint row=(dotAt.y<4?bits.x:bits.y)>>(5*(dotAt.y%4));
+    bool ink=dotAt.x<5 && dotAt.y<7 && (row&(16u>>dotAt.x))!=0u;
+    float filterWidth=(1.-smoothstep(3.,12.,h.t));
+    return vec3(.024,.043,.039)+(diagnostics?vec3(1.,.61,.17):vec3(.22,.91,.64))*
+        mix(.12,ink?1.:.018,filterWidth);
+}
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;
+    if(m==kTerminal)return terminalImage(h,p);
     if(m==kLava){
         // Molten rock: a dark crust that drifts and cracks over the glow beneath.
         float t=frame.effects.x;
@@ -163,7 +191,8 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     if(m==kPortal){
         // The rift: arms of light that wind into a bright middle.
-        vec2 q=p.xy-vec2(p.z>kTempleZ?kFinalX:p.z>kFoundryZ?kExitX:kPortalX,kPortalY);
+        vec2 q=p.xy-vec2(hud.portal.x,kPortalY);
+        if(hud.portal.w<.5)return vec3(.08,.017,.012)*(1.+.4*cos(length(q)*8.));
         float r=length(q),a=atan(q.y,q.x),t=frame.effects.x,turn=a+r*1.5-t*.8;
         float arms=noise3(vec3(cos(turn)*1.6,sin(turn)*1.6,r*1.7-t*.6))+.5*noise3(vec3(q*2.7,t*.45));
         vec3 c=mix(vec3(.30,.04,1.1),vec3(.08,.85,1.2),clamp(arms*.62,0.,1.))*(.35+1.5*arms*arms);
@@ -171,7 +200,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     if(m==kInterlock){
         uint door=uint(h.albedo.x+.5),bit=1u<<(door&31u); // red: locked, green: open, amber: shut
-        bool locked=((door<32u?hud.doorBits.z:hud.doorBits.w)&bit)!=0u,open=((door<32u?hud.doorBits.x:hud.doorBits.y)&bit)!=0u;
+        bool locked=(hud.lockedDoors[door/32u]&bit)!=0u,open=(hud.openDoors[door/32u]&bit)!=0u;
         return locked?vec3(4.2,.12,.05):open?vec3(.08,3.8,.62):vec3(3.4,1.5,.12);
     }
     if(m==kPlanet)return planetView(paneView(p,d,h.normal,h.albedo,2.4));
@@ -183,7 +212,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     return h.albedo;
 }
-bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
+bool emissive(uint m){return m==kTerminal || m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
 // A ball of burning gas, seen from outside: what it gives off, and how much of what lies behind it hides.
 // The stage runs from white heat (0) through flame to thin smoke (1) and arrives as the gloss of the instance.
 vec4 fire(HitPayload h,vec3 p,vec3 d) {
@@ -333,7 +362,17 @@ vec3 earthProfile(uint m,vec2 uv) {
 // Gives a hit on one of these materials its colour, relief and shine. The relief tilts the normal against the
 // slope of the height, taken over a step that grows with the distance so that far walls do not sparkle.
 void dress(inout HitPayload h,vec3 p,vec3 d) {
-    if(!earthen(h.material))return;
+    if(h.material==kMirror) {
+        float haze=.07+.17*smoothstep(.34,.78,noise3(p*2.7))+.05*noise3(p*vec3(17.,.8,17.));
+        h.glow=haze;
+        h.albedo*=1.-haze;
+        return;
+    }
+    if(!earthen(h.material)){
+        if(h.normal.y>.85 && (h.material==kSteel || h.material==kDeck || h.material==kCeramic || h.material==kBasinTile))
+            h.reflectivity*=.32;
+        return;
+    }
     vec3 n=abs(h.normal);
     vec3 right=n.y>.68?vec3(1,0,0):(n.x>n.z?vec3(0,0,1):vec3(1,0,0));
     vec3 up=n.y>.68?vec3(0,0,1):vec3(0,1,0);
@@ -401,7 +440,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
     }
     // Light does not reach the bottom of a joint.
     h.albedo=c*(.55+.45*smoothstep(0.,.5,height));
-    h.reflectivity=shine;
+    h.reflectivity=shine*(n.y>.85?(h.material==kIce?.62:.35):1.);
     h.glow=glow;
 }
 // How tight the highlight of a material is.

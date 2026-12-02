@@ -14,7 +14,7 @@ struct FinishData {
     float gloss;
     unsigned material, mask;
 };
-// Ray masks: 1 opaque, 2 water, 4 emitters, 8 glass. Only opaque surfaces cast shadows.
+// Opaque geometry casts shadows; water, glazing and luminous volumes transmit light.
 constexpr FinishData finishes[]{
     {{.245f, .229f, .19f}, .025f, kConcrete, 1}, // Wall
     {{.19f, .23f, .22f}, .16f, kSteel, 1},       // Iron
@@ -68,6 +68,8 @@ constexpr FinishData finishes[]{
     {{.42f, .68f, .8f}, .3f, kIce, 1},           // Ice
     {{.13f, .12f, .13f}, .04f, kBasalt, 1},      // Basalt
     {{.55f, .17f, .17f}, .1f, kFlesh, 1},        // Flesh
+    {{.27f, .008f, .009f}, .035f, kPaint, 1},    // Blood
+    {{.2f, .8f, .59f}, 0, kTerminal, 1},         // Terminal
 };
 static_assert(std::size(finishes) == Count);
 

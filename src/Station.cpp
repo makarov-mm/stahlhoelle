@@ -36,20 +36,21 @@ constexpr std::array<std::array<int, static_cast<std::size_t>(Ammo::Count)>, bre
     {4, 0, 2, 0},    // Ogre
     {6, 15, 0, 0},   // Fiend
     {6, 15, 0, 0},   // HellKnight
+    {8, 15, 2, 8},   // Shambler
     {10, 25, 3, 12}, // Shambler
 }};
 
 } // namespace
 
-std::uint64_t Station::openDoors() const {
-    std::uint64_t mask = 0;
+DoorSet Station::openDoors() const {
+    DoorSet mask;
     for (std::size_t i = 0; i < phase_.size(); ++i)
-        mask |= std::uint64_t{phase_[i] > 0} << i;
+        mask.set(i, phase_[i] > 0);
     return mask;
 }
 
-std::uint64_t Station::lockedDoors() const {
-    std::uint64_t mask = 0;
+DoorSet Station::lockedDoors() const {
+    DoorSet mask;
     for (std::size_t level = 0; level < kLocks.size(); ++level)
         if (!((loadout.keys >> level) & 1u))
             mask |= kLocks[level].doors;
@@ -57,10 +58,13 @@ std::uint64_t Station::lockedDoors() const {
 }
 
 void Station::drop(std::vector<Combat::Fall> &falls) {
-    for (const Combat::Fall &fall : falls)
+    for (const Combat::Fall &fall : falls) {
+        if (fall.kind == Kind::Tarspawn)
+            detonations_.push_back(fall.at + Vec3{0, .45f, 0});
         if (std::ranges::any_of(kPackRounds[static_cast<std::size_t>(fall.kind)],
                                 [](int rounds) { return rounds > 0; }))
             packs_[packHead_++ % packs_.size()] = {fall.at, fall.kind, true};
+    }
     falls.clear();
 }
 
@@ -72,8 +76,11 @@ void Station::notify(std::string_view text) {
 void Station::flash(Vec3 at, Vec3 rgb, float span) { flashes_[flashHead_++ % flashes_.size()] = {at, rgb, span, span}; }
 
 void Station::hurt(float damage) {
+    if (protection > 0 || damage <= 0)
+        return;
     // Armour takes its share of every wound for as long as it lasts.
     const float absorbed = std::min(loadout.armour, damage * kArmourShare);
+    effects_.bleed(feet_ + kChest, {0, .6f, 0});
     loadout.armour -= absorbed;
     loadout.health -= damage - absorbed;
     combat.damage += damage;
@@ -92,6 +99,8 @@ void Station::collect(Scene &scene, Vec3 feet) {
         return true;
     };
     const auto arm = [&](Weapon weapon) {
+        if (loadout.owned[static_cast<std::size_t>(weapon)])
+            return stock(gunOf(weapon).ammo);
         stock(gunOf(weapon).ammo);
         loadout.owned[static_cast<std::size_t>(weapon)] = true;
         loadout.weapon = weapon;
@@ -100,6 +109,8 @@ void Station::collect(Scene &scene, Vec3 feet) {
     };
     for (std::size_t i = 0; i < pickups.size(); ++i) {
         const Pickup &pickup = pickups[i];
+        if (sectors[pickupRooms[i]].level != level())
+            continue;
         const Vec3 d = feet - pickup.at;
         bool take = !taken_[i] && std::hypot(d.x, d.z) < kGrab && std::abs(d.y) < 1.2f;
         if (take)
@@ -122,11 +133,18 @@ void Station::collect(Scene &scene, Vec3 feet) {
             case Item::Cells:
                 take = stock(Ammo::Cells);
                 break;
+            case Item::Ward:
+                protection = 30.f;
+                notify("INVULNERABILITY - 30 SECONDS");
+                break;
             case Item::Armour:
                 if ((take = loadout.armour < kArmourSuit)) {
                     loadout.armour = kArmourSuit;
                     notify("ARMOUR");
                 }
+                break;
+            case Item::Shotgun:
+                take = arm(Weapon::Shotgun);
                 break;
             case Item::SuperShotgun:
                 take = arm(Weapon::SuperShotgun);
@@ -156,14 +174,16 @@ void Station::collect(Scene &scene, Vec3 feet) {
         if (take) {
             taken_[i] = true;
             ++score.items;
-            taken.push_back(pickup.item == Item::Health    ? Take::Health
-                            : pickup.item == Item::Armour  ? Take::Armour
-                            : pickup.item == Item::Keycard ? Take::Key
-                            : pickup.item <= Item::Cells   ? Take::Ammo
-                                                           : Take::Weapon);
+            taken.push_back(pickup.item == Item::Shotgun                                  ? Take::Weapon
+                            : pickup.item == Item::Ward                                   ? Take::Ward
+                            : pickup.item == Item::Health                                 ? Take::Health
+                            : pickup.item == Item::Armour                                 ? Take::Armour
+                            : pickup.item == Item::Keycard                                ? Take::Key
+                            : (pickup.item >= Item::Shells && pickup.item <= Item::Cells) ? Take::Ammo
+                                                                                          : Take::Weapon);
         }
         // What is left turns slowly and bobs above the floor.
-        Placement placement{.shown = !taken_[i], .room = sectorAt(pickup.at)};
+        Placement placement{.shown = !taken_[i], .room = pickupRooms[i]};
         if (placement.shown)
             placement.stand(pickup.at + Vec3{0, .12f + .06f * std::sin(spin_ * 1.7f + float(i)), 0}, spin_ + float(i));
         scene.place(scene.slots.items + static_cast<unsigned>(i), placement);
@@ -174,7 +194,14 @@ void Station::collect(Scene &scene, Vec3 feet) {
         if (const Vec3 d = feet - pack.at; pack.lies && std::hypot(d.x, d.z) < kGrab && std::abs(d.y) < 1.2f) {
             const auto &rounds = kPackRounds[static_cast<std::size_t>(pack.kind)];
             for (std::size_t kind = 0; kind < rounds.size(); ++kind)
-                if (int &carried = loadout.ammo[kind]; rounds[kind] > 0 && carried < supplies[kind].most) {
+                if (int &carried = loadout.ammo[kind]; rounds[kind] > 0 && carried < supplies[kind].most &&
+                                                       std::ranges::any_of(
+                                                           guns,
+                                                           [&](const Gun &gun) {
+                                                               return gun.perShot > 0 &&
+                                                                      static_cast<std::size_t>(gun.ammo) == kind &&
+                                                                      loadout.owned[&gun - guns.data()];
+                                                           })) {
                     carried = std::min(supplies[kind].most, carried + rounds[kind]);
                     pack.lies = false;
                 }
@@ -193,6 +220,9 @@ void Station::collect(Scene &scene, Vec3 feet) {
 void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share) {
     combat.heard.push_back({Noise::Blast, centre});
     garrison_.blast(centre, radius, damage, combat);
+    for (const auto wound : combat.blastWounds)
+        effects_.bleed(wound, normalize(wound - centre));
+    combat.blastWounds.clear();
     drop(combat.falls);
     props_.blast(centre, radius, damage);
     if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0) {
@@ -243,7 +273,8 @@ void Station::fly(Scene &scene, float dt) {
             if (burst) {
                 missile.life = 0;
                 const Gun &gun = gunOf(missile.grenade ? Weapon::GrenadeLauncher : Weapon::RocketLauncher);
-                explode(scene, missile.position - direction * .1f, kRocketRadius, gun.damage, kOwnShare);
+                explode(scene, missile.position - direction * .1f, missile.grenade ? kGrenadeRadius : kRocketRadius,
+                        gun.damage, kOwnShare);
             }
         }
         Placement placement{.shown = missile.life > 0, .frame = missile.grenade ? 1u : 0u};
@@ -254,17 +285,19 @@ void Station::fly(Scene &scene, float dt) {
 }
 
 void Station::tick(Scene &scene, Vec3 feet, float dt) {
-    const Vec3 walked = placed_ ? (feet - feet_) * (1 / dt) : Vec3{};
+    const Vec3 walked = placed_ && dt > 0 ? (feet - feet_) * (1 / dt) : Vec3{};
     speed_ = std::hypot(walked.x, walked.z);
     placed_ = true;
     feet_ = feet;
-    visited |= std::uint64_t{1} << sectorAt(feet);
+    visited.set(sectorAt(feet));
     if (!std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
     if (messageLife_ <= 0 && !complete && !dead)
         message.clear();
     sinceShot_ += dt;
+    if (dead && !scene.freezeFx)
+        effects_.tick(scene, dt);
     if (complete || dead)
         fade = std::min(1.f, fade + dt / kFadeTime);
     // An empty weapon is put away for the strongest of the weaker ones that has rounds, or failing that
@@ -272,8 +305,11 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     if (!loadout.ready(loadout.weapon)) {
         constexpr int count = static_cast<int>(Weapon::Count);
         const int held = static_cast<int>(loadout.weapon);
+        loadout.weapon = Weapon::Axe;
         for (int step = 1; step < count; ++step) {
-            const int next = step <= held ? held - step : step;
+            const int next = step < held ? held - step : step + 1;
+            if (next >= count)
+                break;
             if (loadout.ready(static_cast<Weapon>(next))) {
                 loadout.weapon = static_cast<Weapon>(next);
                 break;
@@ -284,13 +320,26 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
     if (!scene.freezeFx && !complete && !dead) {
         elapsed += dt;
+        for (auto &platform : scene.lifts) {
+            const float height = 1.475f * (1.f - std::cos(elapsed * .82f));
+            platform.delta = height - platform.offset;
+            platform.offset = height;
+            auto &box = scene.collision[platform.collider];
+            box.lo.y = platform.base + height;
+            box.hi.y = box.lo.y + .2f;
+        }
+        protection = std::max(0.f, protection - dt);
         // Nobody is left without a single round: shells turn up one by one.
-        spare_ = std::ranges::any_of(
-                     guns, [&](const Gun &gun) { return loadout.ready(static_cast<Weapon>(&gun - guns.data())); })
-                     ? 0
-                     : spare_ + dt;
+        spare_ =
+            std::ranges::any_of(guns,
+                                [&](const Gun &gun) {
+                                    return gun.perShot > 0 && loadout.ready(static_cast<Weapon>(&gun - guns.data()));
+                                })
+                ? 0
+                : spare_ + dt;
         if (spare_ >= kSpareShell) {
-            ++loadout.rounds(Ammo::Shells);
+            if (loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)])
+                ++loadout.rounds(Ammo::Shells);
             spare_ = 0;
         }
         spin_ = std::fmod(spin_ + dt, 2000.f);
@@ -304,13 +353,18 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         for (const Vec3 at : round.grenades)
             explode(scene, at, kGrenadeRadius, breedOf(Kind::Ogre).damage);
         fly(scene, dt);
+        while (!detonations_.empty()) {
+            const Vec3 at = detonations_.back();
+            detonations_.pop_back();
+            explode(scene, at, kGrenadeRadius, 45);
+        }
 
         // ---- Whoever is on foot pushes the loose props aside ----
         std::vector<Props::Walker> walkers{{feet, walked, kPlayerRadius, kPlayerHeight}};
-        const std::vector<Garrison::Body> enemies = garrison_.standing();
+        const std::vector<Garrison::Body> enemies = garrison_.standing(level());
         for (std::size_t i = 0; i < enemies.size(); ++i) {
             const Vec3 was = i < trodden_.size() ? trodden_[i] : enemies[i].feet;
-            Vec3 speed = (enemies[i].feet - was) * (1 / dt);
+            Vec3 speed = dt > 0 ? (enemies[i].feet - was) * (1 / dt) : Vec3{};
             if (length(speed) > 9) // the list has shifted because somebody fell
                 speed = {};
             walkers.push_back({enemies[i].feet, speed, enemies[i].radius + .08f, enemies[i].height});
@@ -320,6 +374,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         for (const Vec3 at : props_.tick(scene, walkers, dt))
             explode(scene, at, kBarrelRadius, kBarrelDamage);
         effects_.tick(scene, dt);
+        effects_.track(scene, feet, walked, dt);
         collect(scene, feet);
         // Lava burns whoever stands in it.
         scald_ = std::max(0.f, scald_ - dt);
@@ -333,10 +388,15 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         }
         if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
             std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
-            complete = true;
-            const Garrison::Tally tally = garrison_.tally(level());
-            message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", tally.fallen, tally.all,
-                                  static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
+            if (portalReady() && !dead) {
+                complete = true;
+                const Garrison::Tally tally = garrison_.tally(level());
+                message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", tally.fallen, tally.all,
+                                      static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
+            } else if (!dead && messageLife_ <= 0) {
+                notify((loadout.keys & (1u << level())) ? "PORTAL SEALED - DEFEAT THE GUARDS"
+                                                        : "PORTAL SEALED - FIND THE KEY");
+            }
         }
     }
 
@@ -371,10 +431,11 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     garrison_.glow(scene.flashes);
 
     // ---- Doors: open for the player and for an enemy on the hunt, unless locked ----
+    const DoorSet locks = lockedDoors();
     for (std::size_t i = 0; i < doors.size(); ++i) {
         const float within = opening_[i] ? kStayOpenWithin : kOpenWithin;
         const bool player = std::abs(feet.y - floorY) < kStorey && doors[i].distance(feet) < within;
-        const bool locked = (lockedDoors() >> i) & 1u;
+        const bool locked = locks.test(i);
         if (player && locked && !opening_[i] && messageLife_ <= 0) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
             refused = static_cast<int>(i);
@@ -387,6 +448,12 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         panel.hi.y = panel.lo.y + doorHeight;
     }
 }
+
+bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
+    return (keys & (1u << stage)) && !garrison.guardsLeft(stage);
+}
+
+bool Station::portalReady() const { return portalOpen(level(), loadout.keys, garrison_); }
 
 void Station::advance() {
     complete = false;
@@ -405,23 +472,24 @@ void Station::select(Weapon weapon) {
 float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach) {
     const Scene::Hit wall = scene.strike(eye, direction, reach);
     std::size_t prop = Props::kNone;
-    const float limit = props_.nearest(eye, direction, wall.distance, &prop);
+    Vec3 normal = wall.normal;
+    const float limit = props_.nearest(eye, direction, wall.distance, &prop, &normal);
     if (const float enemy = garrison_.nearest(scene, eye, direction, limit); enemy < limit) {
         garrison_.shoot(scene, eye, direction, limit, damage, combat);
+        effects_.bleed(eye + direction * enemy, direction);
         drop(combat.falls);
         flash(eye + direction * (enemy - .2f), kWoundFlash, kFlashLife * 2); // the wound shows red for a moment
         return enemy;
     }
     if (limit >= reach)
         return reach;
-    const Vec3 normal = prop == Props::kNone ? wall.normal : direction * -1.f;
     const Vec3 at = eye + direction * limit + normal * .012f;
     flash(at + normal * .1f, kImpactFlash, kFlashLife);
     effects_.sparks(at, normal, 3);
     if (marks_ % 3 == 0) // not every round sings as it glances off
         combat.heard.push_back({Noise::Ricochet, at});
     if (prop != Props::kNone) {
-        props_.hit(prop, direction, damage);
+        props_.hit(prop, eye + direction * limit, direction, damage);
         return limit;
     }
     // A miss leaves a scorch mark on whatever stopped it.
@@ -443,8 +511,12 @@ bool Station::fire(Scene &scene, const CameraView &view) {
     recoil += gun.kick;
     const Vec3 direction = normalize(view.forward), right = normalize(view.right);
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;
-    flash(muzzle, gun.fire == Fire::Beam ? kArcFlash : kMuzzleFlash, kFlashLife);
+    if (gun.fire != Fire::Melee)
+        flash(muzzle, gun.fire == Fire::Beam ? kArcFlash : kMuzzleFlash, kFlashLife);
     switch (gun.fire) {
+    case Fire::Melee:
+        shot(scene, view.eye, direction, gun.damage, 1.8f);
+        break;
     case Fire::Ray:
         shot(scene, view.eye, direction, gun.damage, kReach);
         break;

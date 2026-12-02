@@ -1,6 +1,6 @@
 // The third level: a temple of sandstone and marble, with a hall of pillars, an atrium open to the sky, a
 // treasury and the tomb behind it, a pit of lava, and beyond that the catacombs and the library through
-// which the sanctum with the last portal is reached.
+// which the sanctum with the temple portal is reached.
 #include "Builder.h"
 #include "Items.h"
 
@@ -298,7 +298,7 @@ void buildTomb(Builder &b) {
     const Sector &s = sectors[id];
     b.group(id);
     shell(b, id, Marble, false, kStone);
-    // The lesser kings lie in two rows; the greatest on a dais at the far end, with the key at his feet.
+    // The lesser kings lie in two rows; the greatest on a dais at the far end.
     for (const float x : {123.5f, 130.f, 136.5f})
         for (const float z : {277.f, 295.f})
             sarcophagus(b, {x, F, z}, false);

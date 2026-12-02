@@ -307,7 +307,12 @@ void desk(Builder &b, const Frame &front, Finish display) {
     b.box(Gunmetal, front.at(0, .425f, 0), front.size(2.2f, .85f, .9f), true);
     b.box(Black, front.at(0, .88f, 0), front.size(2.3f, .06f, 1.f));
     b.box(Black, front.at(0, 1.24f, -.32f), front.size(1.9f, .66f, .12f), true);
-    b.box(display, front.at(0, 1.24f, -.25f), front.size(1.7f, .48f, .02f));
+    const Vec3 screen = front.at(0, 1.24f, -.25f);
+    b.scene.terminals.push_back(screen);
+    b.group(b.room, Motion::Fixed, -1, 0, screen);
+    b.box(Terminal, screen, front.size(1.7f, .48f, .02f));
+    b.group(b.room);
+    b.box(display, front.at(.9f, 1.00f, -.245f), front.size(.035f, .025f, .02f));
     b.box(Pearl, front.at(0, .92f, .2f), front.size(1.2f, .03f, .3f));
 }
 
