@@ -99,6 +99,11 @@ vec2 blockHit(vec2 ground,vec4 block,float top,float lean) {
     if(enter<=leave)return vec2(-1.,0.);
     return vec2(enter,enter==top?0.:enter==east?1.:2.);
 }
+bool inRect(vec2 p,vec4 rect) {
+    return all(greaterThanEqual(p,rect.xy)) && all(lessThanEqual(p,rect.zw));
+}
+bool inRoom(vec2 p,vec4 hall,vec4 bay) { return inRect(p,hall)||inRect(p,bay); }
+
 vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     const vec2 extent=vec2(120.,76.);
     vec2 middle=vec2(extent.x+12.,res.y-extent.y-12.);
@@ -117,11 +122,24 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
         vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
         float seen=hud.visits[j].x,top=4.+hud.visits[j].y*1.1+(seen>1.5?6.:0.);
         vec2 hit=blockHit(ground,block,top,lean);
+        bool compound=hud.visits[j].z>.5;
+        vec4 bay=hud.bays[j]-hud.map.xyxy;
+        if(compound) {
+            vec2 second=blockHit(ground,bay,top,lean);
+            if(second.x>hit.x)hit=second;
+        }
         if(hit.x<=nearest)continue;
         vec2 at=ground+vec2(lean*hit.x);
         vec3 metal=seen>1.5?vec3(.98,.80,.42):seen>.5?vec3(.16,.62,.50):vec3(.22,.31,.37);
         float edge=min(min(at.x-block.x,block.z-at.x),min(at.y-block.y,block.w-at.y));
         float line=1.2/across;
+        if(compound && hit.y<.5) {
+            // A join is interior on both sides, so it contributes no line to the top face.
+            vec2 dx=vec2(line,0.),dz=vec2(0.,line);
+            bool inside=inRoom(at+dx,block,bay)&&inRoom(at-dx,block,bay)&&
+                        inRoom(at+dz,block,bay)&&inRoom(at-dz,block,bay);
+            edge=inside?2.*line:0.;
+        }
         nearest=hit.x;
         if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line?.91:(seen>1.5?.46:seen>.5?.24:.08);}
         else {

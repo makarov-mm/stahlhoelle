@@ -37,7 +37,7 @@ struct Loadout {
 
 class Station {
   public:
-    std::array<float, doors.size()> lift{}; // how far each door has risen
+    std::array<float, doorCapacity> lift{}; // how far each door has risen
     SectorSet visited = 1;                  // one bit per sector
     Loadout loadout;
     Combat combat;           // what has happened since the caller last cleared it
@@ -107,8 +107,8 @@ class Station {
     void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1);
     void fly(Scene &scene, float dt);
 
-    std::array<bool, doors.size()> opening_{};
-    std::array<float, doors.size()> phase_{}; // 0 shut .. 1 open
+    std::array<bool, doorCapacity> opening_{};
+    std::array<float, doorCapacity> phase_{}; // 0 shut .. 1 open
     Garrison garrison_;
     Props props_;
     Effects effects_;

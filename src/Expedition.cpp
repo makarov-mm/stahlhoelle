@@ -49,9 +49,11 @@ Door join(int a, int b, float stagger) {
 } // namespace
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls, LayoutVersion version) {
     currentLayout = version;
+    sectors.resize(version == LayoutVersion::Compound ? sector::count : sector::previousCount);
+    doors.resize(version == LayoutVersion::Compound ? doorCapacity : previousDoorCount);
     kGoals = originalGoals;
     kLocks = originalLocks;
-    if (version == LayoutVersion::WholeLevel) {
+    if (version != LayoutVersion::Wings) {
         generateWholeCampaign(seed, skill, savedRolls);
         return;
     }
@@ -214,6 +216,6 @@ void setDifficulty(Difficulty skill) {
     }
 }
 void buildGeneratedRooms(Builder &b) {
-    for (int i = sector::authoredCount; i < sector::count; ++i)
+    for (int i = sector::authoredCount; i < std::ssize(sectors); ++i)
         buildChamber(b, i, chambers[i - sector::authoredCount], palettes[sectors[i].level]);
 }

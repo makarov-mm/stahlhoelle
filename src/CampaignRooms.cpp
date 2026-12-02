@@ -11,7 +11,7 @@ void freightLift(Builder &b, Vec3 base, float slide = 0) {
     b.group(b.room);
 }
 void inspectionGlass(Builder &b, const Frame &wall) {
-    const float along = currentLayout == LayoutVersion::WholeLevel ? 8.f : 5.f;
+    const float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
     b.box(Iron, wall.at(along, 3.8f, .12f), wall.size(4.5f, 2.4f, .18f));
     b.box(Silver, wall.at(along, 3.8f, .24f), wall.size(4.26f, 2.16f, .055f));
     for (float end : {along - 2, along + 2})
@@ -30,10 +30,15 @@ void buildChamber(Builder &b, int room, Chamber type, const Palette &p) {
             b.box(p.trim, c + Vec3{-5.f + float(i), -.88f + .31f * i, .37f}, {1, .35f, 1}, true);
     } else
         shell(b, room, p.floor, false, {p.wall, p.wall, p.trim});
+    const Side intactSide = s.compound() && s.bay.x0 == s.x0 ? Side::xHi : Side::xLo;
+    if (s.compound()) {
+        const auto bay = s.bay.centre();
+        hangingLamp(b, {bay.x, s.roof - 2, bay.z}, s.roof, true, p.lamp, p.light * .55f);
+    }
     const Frame back = wallFrame(room, Side::zHi);
     plaque(b, s.name, back, 0, s.roof - 1, .095f);
     hangingLamp(b, c + Vec3{-3, 4.7f, 0}, s.roof, true, p.lamp, p.light);
-    wallLamp(b, wallFrame(room, Side::xLo), currentLayout == LayoutVersion::WholeLevel ? 8.f : 5.f, 4, p.lamp,
+    wallLamp(b, wallFrame(room, intactSide), currentLayout != LayoutVersion::Wings ? 8.f : 5.f, 4, p.lamp,
              p.light * .55f);
     looseCrate(b, c + Vec3{6, 0, -5}, .8f, .72f);
     barrel(b, c + Vec3{7, 0, 6}, room % 4 == 0 ? Crimson : Olive);
@@ -41,7 +46,7 @@ void buildChamber(Builder &b, int room, Chamber type, const Palette &p) {
     case Chamber::Workshop:
         desk(b, facing(c + Vec3{4, 0, 6}, {0, 0, -1}), Jade);
         rack(b, facing(c + Vec3{-6, 0, 7}, {0, 0, -1}));
-        inspectionGlass(b, wallFrame(room, Side::xHi));
+        inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
     case Chamber::Gallery:
         for (float x : {-6.f, 6.f}) {
@@ -65,13 +70,13 @@ void buildChamber(Builder &b, int room, Chamber type, const Palette &p) {
         break;
     case Chamber::Machinery:
         blower(b, c + Vec3{5, 3.5f, 8.9f}, 1.7f);
-        pipes(b, wallFrame(room, Side::xLo), -7, 7, currentLayout == LayoutVersion::WholeLevel ? 5.4f : 3.3f, 3);
+        pipes(b, wallFrame(room, intactSide), -7, 7, currentLayout != LayoutVersion::Wings ? 5.4f : 3.3f, 3);
         break;
     case Chamber::Vault:
         b.scene.props.push_back(
             {s.level == 3 ? Prop::Kind::Crystal : Prop::Kind::Relic, c + Vec3{5, 0, -4}, .7f, 1.55f});
         desk(b, facing(c + Vec3{-6, 0, 4}, {1, 0, 0}), Amber);
-        inspectionGlass(b, back);
+        inspectionGlass(b, s.compound() ? wallFrame(room, intactSide) : back);
         break;
     case Chamber::Tanks:
         for (float side : {-6.f, 6.f}) {

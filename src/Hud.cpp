@@ -24,8 +24,13 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         x1 = std::max(x1, s.x1);
         z0 = std::min(z0, s.z0);
         z1 = std::max(z1, s.z1);
-        packet.nodes[rooms] = {s.x0, s.z0, s.x1, s.z1};
-        packet.visits[rooms++] = {int(j) == state.room ? 2.f : state.visited[j] ? 1.f : 0.f, s.roof, 0, 0};
+        const auto hall = s.hall();
+        packet.nodes[rooms] = {hall.x0, hall.z0, hall.x1, hall.z1};
+        packet.bays[rooms] = {s.bay.x0, s.bay.z0, s.bay.x1, s.bay.z1};
+        packet.visits[rooms++] = {int(j) == state.room ? 2.f
+                                  : state.visited[j]   ? 1.f
+                                                       : 0.f,
+                                  s.roof, float(s.compound()), 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
         if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
@@ -45,7 +50,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
-    static_assert(doors.size() <= gpu::kDoorWords * 32);
+    static_assert(doorCapacity <= gpu::kDoorWords * 32);
     for (std::size_t i = 0; i < doors.size(); ++i) {
         packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);
         const auto bit = 1u << (i % 32);

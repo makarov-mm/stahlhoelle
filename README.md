@@ -1,6 +1,6 @@
 # Verhängnis
 
-Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 236 sectors and 510 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 308 rooms and 510 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. L-shaped halls, T-shaped galleries and rooms with side alcoves share an open floor across their sections. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
 
 ## Building and running
 
@@ -33,7 +33,7 @@ The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acqu
 
 ## Checkpoints
 
-The game saves on sector changes, at 15-second intervals and on normal exit. The version 10 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
+The game saves on sector changes, at 15-second intervals and on normal exit. The version 11 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
 
 ## Checking a build
 

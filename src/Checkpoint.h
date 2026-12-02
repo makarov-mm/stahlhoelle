@@ -36,8 +36,8 @@ class Checkpoint {
     std::filesystem::path file_;
     void *lock_{}; // handle of the lock file
     bool preserveDamaged_{}, useBackup_{};
-    template <class Visit> static void fields(Visit &, Player &, Station &, bool old = false);
-    template <class Visit> static bool simulation(Visit &, Player &, Station &);
+    template <class Visit> static void fields(Visit &, Player &, Station &, LayoutVersion, bool old = false);
+    template <class Visit> static bool simulation(Visit &, Player &, Station &, LayoutVersion);
     std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild_;
     bool restore(const std::filesystem::path &, Player &, Station &, Scene &);
 };

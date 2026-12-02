@@ -25,18 +25,16 @@ Frame wallFrame(int room, Side side) {
     }
 }
 
-void wall(Builder &b, int room, Side side, float base, Finish finish) {
+namespace {
+void wallSpan(Builder &b, int room, const Frame &f, bool alongX, float half, float base, Finish finish) {
     const Sector &s = sectors[room];
-    const Frame f = wallFrame(room, side);
-    const bool alongX = side == Side::zLo || side == Side::zHi;
-    const float half = (alongX ? s.x1 - s.x0 : s.z1 - s.z0) * .5f;
     // Doors of this sector in this wall, as positions along the frame.
     std::vector<float> openings;
     for (const Door &d : doors) {
         if ((d.a != room && d.b != room) || d.alongX != alongX)
             continue;
         const Vec3 delta = Vec3{d.x, 0, d.z} - f.origin;
-        if (std::abs(dot(delta, f.n) + kHalfWall) < .01f)
+        if (std::abs(dot(delta, f.n) + kHalfWall) < .01f && std::abs(dot(delta, f.u)) < half)
             openings.push_back(dot(delta, f.u));
     }
     std::ranges::sort(openings);
@@ -52,6 +50,42 @@ void wall(Builder &b, int room, Side side, float base, Finish finish) {
         from = opening + doorHalfWidth;
     }
     slab(from, half, base, s.roof);
+}
+
+void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
+    const Sector &s = sectors[room];
+    const auto hall = s.hall(), bay = s.bay;
+    const bool west = bay.x0 == s.x0;
+    for (const RoomRect &part : {hall, bay}) {
+        const auto c = part.centre();
+        b.box(floor, {c.x, floorY - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
+        b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {part.x1 - part.x0, .44f, part.z1 - part.z0}, true);
+    }
+    const auto edge = [&](bool alongX, float plane, float from, float to, float inward) {
+        if (to <= from)
+            return;
+        const float mid = (from + to) * .5f, inner = plane + kHalfWall * inward;
+        const auto face = alongX ? facing({mid, 0, inner}, {0, 0, inward}) : facing({inner, 0, mid}, {inward, 0, 0});
+        wallSpan(b, room, face, alongX, (to - from) * .5f, floorY - .68f, trim.wall);
+    };
+    // Trace only the perimeter. The shared edge between the two floors stays completely open.
+    for (const auto &part : {hall, bay}) {
+        edge(true, part.z0, part.x0, part.x1, 1);
+        edge(true, part.z1, part.x0, part.x1, -1);
+    }
+    edge(false, s.x0, west ? bay.z0 : hall.z0, west ? bay.z1 : hall.z1, 1);
+    edge(false, s.x1, west ? hall.z0 : bay.z0, west ? hall.z1 : bay.z1, -1);
+    const float seam = west ? hall.x0 : hall.x1, inward = west ? 1.f : -1.f;
+    edge(false, seam, hall.z0, bay.z0, inward);
+    edge(false, seam, bay.z1, hall.z1, inward);
+}
+} // namespace
+
+void wall(Builder &b, int room, Side side, float base, Finish finish) {
+    const auto &s = sectors[room];
+    const bool alongX = side == Side::zLo || side == Side::zHi;
+    const float half = (alongX ? s.x1 - s.x0 : s.z1 - s.z0) * .5f;
+    wallSpan(b, room, wallFrame(room, side), alongX, half, base, finish);
 }
 
 void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
@@ -89,6 +123,10 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
 
 void shell(Builder &b, int room, Finish floor, bool pilasters, const Trim &trim) {
     const Sector &s = sectors[room];
+    if (s.compound()) {
+        compoundShell(b, room, floor, trim);
+        return;
+    }
     const Vec3 c = s.centre();
     b.box(floor, {c.x, floorY - .34f, c.z}, {s.x1 - s.x0, .68f, s.z1 - s.z0}, true);
     enclosure(b, room, pilasters, trim);

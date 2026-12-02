@@ -163,7 +163,7 @@ void run(const Options &opt) {
     Scene scene;
     std::optional<Renderer> render;
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                          LayoutVersion format = LayoutVersion::WholeLevel) {
+                          LayoutVersion format = LayoutVersion::Compound) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
@@ -182,7 +182,7 @@ void run(const Options &opt) {
         const auto &start = kArrivals[opt.captureLevel];
         player.arrive(start.feet, start.yaw);
     }
-    std::array<int, doors.size()> doorDirection{};
+    std::array<int, doorCapacity> doorDirection{};
     Vec3 lastEye{};
     FrameState state{};
     state.flags = (opt.pt ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);

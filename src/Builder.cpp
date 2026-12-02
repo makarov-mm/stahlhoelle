@@ -183,7 +183,7 @@ Scene Builder::finish() {
     }
     // Per-sector lists of the boxes a player in that sector can touch: everything within a metre of its floor plan.
     constexpr float margin = 1;
-    for (int r = 0; r < sector::count; ++r)
+    for (int r = 0; r < std::ssize(sectors); ++r)
         for (std::size_t i = 0; i < scene.collision.size(); ++i) {
             const Box &b = scene.collision[i];
             const Sector &s = sectors[r];

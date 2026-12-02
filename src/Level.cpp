@@ -12,12 +12,17 @@ float Door::distance(Vec3 p) const {
 int sectorAt(Vec3 p) {
     int nearest = 0;
     float best = std::numeric_limits<float>::max();
-    for (int i = 0; i < sector::count; ++i) {
+    for (int i = 0; i < std::ssize(sectors); ++i) {
         const Sector &s = sectors[i];
-        const float dx = std::max({s.x0 - p.x, 0.f, p.x - s.x1}), dz = std::max({s.z0 - p.z, 0.f, p.z - s.z1});
-        if (dx == 0 && dz == 0)
+        if (s.contains(p.x, p.z))
             return i;
-        if (const float d = dx * dx + dz * dz; d < best) {
+        const auto distance = [&](RoomRect rect) {
+            const float dx = std::max({rect.x0 - p.x, 0.f, p.x - rect.x1}),
+                        dz = std::max({rect.z0 - p.z, 0.f, p.z - rect.z1});
+            return dx * dx + dz * dz;
+        };
+        const float d = s.compound() ? std::min(distance(s.hall()), distance(s.bay)) : distance(s.hall());
+        if (d < best) {
             best = d;
             nearest = i;
         }

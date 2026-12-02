@@ -28,7 +28,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 10; // of the field list in Checkpoint::fields
+constexpr int kVersion = 11; // of the field list in Checkpoint::fields
 constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
 
 // FNV-1a.
@@ -95,9 +95,19 @@ Checkpoint::~Checkpoint() {
 bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
-template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, bool old) {
+template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-          p.ladderDirection_, s.visited);
+          p.ladderDirection_);
+    if (format == LayoutVersion::Compound)
+        visit(s.visited);
+    else {
+        std::bitset<sector::previousCount> visits;
+        for (std::size_t i = 0; i < visits.size(); ++i)
+            visits[i] = s.visited[i];
+        visit(visits);
+        for (std::size_t i = 0; i < visits.size(); ++i)
+            s.visited[i] = visits[i];
+    }
     auto weapon = static_cast<unsigned>(s.loadout.weapon);
     visit(s.loadout.health, s.loadout.armour, s.loadout.keys, weapon, s.protection, s.elapsed, s.score.shots,
           s.score.items, s.score.wounds);
@@ -115,7 +125,9 @@ template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station 
         if (dead && Garrison::alive(enemy.mode))
             enemy.mode = Garrison::Mode::Dead;
     }
-    const auto count = old ? authoredDoors.size() : doors.size();
+    const auto count = old                                 ? authoredDoors.size()
+                       : format == LayoutVersion::Compound ? doorCapacity
+                                                           : previousDoorCount;
     for (std::size_t i = 0; i < count; ++i)
         visit(s.phase_[i]);
     for (std::size_t i = 0; i < count; ++i)
@@ -164,7 +176,7 @@ struct WorldImage {
             v(w);
         return sequence(v, placements, 16000,
                         [&](Placement &p) { v(p.shown, p.frame, p.room, p.origin, p.x, p.y, p.z); }) &&
-               sequence(v, actors, spawns.size(), box) && sequence(v, panels, doors.size(), box) &&
+               sequence(v, actors, spawns.size(), box) && sequence(v, panels, doorCapacity, box) &&
                sequence(v, platforms, 500, [&](Platform &l) {
                    v(l.offset, l.shift);
                    box(l.box);
@@ -175,7 +187,7 @@ struct WorldImage {
             sc.lifts.size() != platforms.size() || panels.size() != doors.size())
             return false;
         for (auto &p : placements)
-            if (p.room < -1 || p.room >= sector::count)
+            if (p.room < -1 || p.room >= std::ssize(sectors))
                 return false;
         sc.placements = placements;
         ++sc.revision;
@@ -216,11 +228,12 @@ template <class IO, class T> void component(IO &io, T &value) {
         io(value);
 }
 } // namespace
-template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station &s) {
+template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station &s, LayoutVersion format) {
     v(p.punch_, p.poolWading_, p.previousEyeBase_, s.feet_, s.beamFrom_, s.beamEnd_, s.marks_, s.shots_, s.flashHead_,
       s.packHead_, s.sinceShot_, s.spin_, s.speed_, s.scald_, s.spare_, s.briefed_, s.placed_, s.messageLife_, s.recoil,
       s.message, s.fade, s.dead, s.complete);
-    for (auto &phase : s.lift)
+    const auto panelCount = format == LayoutVersion::Compound ? doorCapacity : previousDoorCount;
+    for (auto &phase : std::span(s.lift).first(panelCount))
         v(phase);
     for (auto &rounds : s.remaining_)
         v(rounds);
@@ -304,12 +317,12 @@ bool Checkpoint::save(Player &p, Station &s) {
     write(campaignSeed, difficulty, currentLayout);
     if (!sequence(write, campaignRolls, 16000, [&](unsigned &n) { write(n); }))
         return false;
-    fields(write, p, s);
+    fields(write, p, s, currentLayout);
     WorldImage image;
     if (!s.props_.scene_)
         return false;
     image.capture(*s.props_.scene_);
-    if (!simulation(write, p, s) || !image.fields(write))
+    if (!simulation(write, p, s, currentLayout) || !image.fields(write))
         return false;
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
@@ -356,7 +369,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const bool legacy = header == std::format("VERHAENGNIS 7 {}", sum);
     const bool version8 = header == std::format("VERHAENGNIS 8 {}", sum);
     const bool version9 = header == std::format("VERHAENGNIS 9 {}", sum);
-    if (!legacy && !version8 && !version9 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
+    const bool version10 = header == std::format("VERHAENGNIS 10 {}", sum);
+    if (!legacy && !version8 && !version9 && !version10 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
@@ -383,7 +397,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         read(savedSeed, savedSkill);
         if (!version9)
             read(format);
-        if (format != LayoutVersion::Wings && format != LayoutVersion::WholeLevel)
+        if (format != LayoutVersion::Wings && format != LayoutVersion::WholeLevel &&
+            (version10 || format != LayoutVersion::Compound))
             return false;
         if (savedSkill > Difficulty::Hell || !sequence(read, layout, 16000, [&](unsigned &n) { read(n); }) ||
             layout.empty())
@@ -403,8 +418,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         s.loadout.weapon = Weapon::Shotgun;
         s.loadout.rounds(Ammo::Shells) = 25;
     } else {
-        fields(read, p, s, version8);
-        if (full && (!simulation(read, p, s) || !image.fields(read)))
+        fields(read, p, s, format, version8);
+        if (full && (!simulation(read, p, s, format) || !image.fields(read)))
             return false;
     }
     if (!values || !valid)
@@ -423,7 +438,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         if (s.loadout.ammo[i] < 0 || s.loadout.ammo[i] > supplies[i].most)
             return false;
     if (full) {
-        if (format != currentLayout || savedSeed != campaignSeed || savedSkill != difficulty || layout != campaignRolls) {
+        if (format != currentLayout || savedSeed != campaignSeed || savedSkill != difficulty ||
+            layout != campaignRolls) {
             if (!rebuild_)
                 return false;
             rebuild_(savedSeed, savedSkill, layout, format);

@@ -7,9 +7,11 @@
 #include <chrono>
 #include <fstream>
 
+#include "../src/Hud.h"
 #include <algorithm>
 #include <format>
 #include <print>
+#include <ranges>
 #include <stdexcept>
 #include <tuple>
 
@@ -71,6 +73,12 @@ auto checkPlan() {
         const auto left = sectorAt(at - normal), right = sectorAt(at + normal);
         require(a.level == b.level && ((left == d.a && right == d.b) || (left == d.b && right == d.a)),
                 "Door does not join the two rooms on its faces");
+        const Vec3 jamb = d.alongX ? Vec3{doorHalfWidth, 0, 0} : Vec3{0, 0, doorHalfWidth};
+        for (float sign : {-1.f, 1.f}) {
+            const auto corner = at + jamb * sign;
+            require(a.contains(corner.x, corner.z, .01f) && b.contains(corner.x, corner.z, .01f),
+                    "Door frame extends into a missing room corner");
+        }
         connections[a.level].emplace_back(std::min(rank[d.a], rank[d.b]), std::max(rank[d.a], rank[d.b]));
     }
     for (std::size_t i = 0; i < sectors.size(); ++i)
@@ -100,6 +108,40 @@ auto checkPlan() {
         require(keys == 1, "Expected one reachable key per level");
     }
     return connections;
+}
+void checkCompoundRooms(const Scene &scene) {
+    std::array<int, kLevels> tested{};
+    for (int id = 0; id < std::ssize(sectors); ++id) {
+        const auto &s = sectors[id];
+        if (!s.compound())
+            continue;
+        ++tested[s.level];
+        const auto hall = s.hall();
+        const auto middle = s.bay.centre() + Vec3{0, floorY, 0};
+        const auto seam = Vec3{s.bay.x0 == s.x0 ? hall.x0 : hall.x1, floorY, middle.z};
+        require(sectorAt(middle) == id && sectorAt(s.centre()) == id && s.contains(seam.x, seam.z, -.4f),
+                "A bay changed the logical room at its join");
+        const float gapZ = s.bay.z0 > s.z0 ? (s.z0 + s.bay.z0) * .5f : (s.z1 + s.bay.z1) * .5f;
+        require(!s.contains(middle.x, gapZ), "Missing room corner still counted inside");
+        require(scene.navigation->walkable(seam - Vec3{1, 0, 0}, seam + Vec3{1, 0, 0}),
+                "Solid wall or missing floor at the join");
+        FrameState state{};
+        state.room = id;
+        const auto packet = hudPacket({}, state, scene);
+        int selected = 0;
+        for (unsigned j = 0; j < packet.counts.x; ++j) {
+            if (packet.visits[j].x != 2)
+                continue;
+            ++selected;
+            require(packet.visits[j].z == 1 && packet.nodes[j].x == hall.x0 && packet.nodes[j].z == hall.x1 &&
+                        packet.bays[j].x == s.bay.x0 && packet.bays[j].w == s.bay.z1,
+                    "Wrong compound outline on HUD");
+        }
+        require(selected == 1 && packet.counts.x == std::ranges::count(sectors, s.level, &Sector::level),
+                "Map counted one room twice or truncated this level");
+    }
+    require(std::ranges::all_of(tested, [](int n) { return n >= 12; }), "Missing compound rooms");
+    std::println("Open floor joins and single-room HUD outlines: PASS");
 }
 void checkPhysicsAndEffects(Scene &scene) {
     constexpr float step = 1.f / 120;
@@ -224,7 +266,10 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
             require(!scene.placements[scene.slots.items + i].shown, "Owned shotgun still displayed");
     game.tick(scene, ward->at, 0);
     require(game.protection == 30, "Ward pickup");
-    player.arrive(kArrivals[7].feet, kArrivals[7].yaw);
+    const auto bay = std::ranges::find_if(sectors | std::views::reverse,
+                                          [](const Sector &s) { return s.level == 7 && s.compound(); });
+    player.arrive(bay->bay.centre() + Vec3{0, floorY, 0}, kArrivals[7].yaw);
+    const int savedRoom = sectorAt(player.position());
     game.tick(scene, player.position(), 0);
     game.loadout.keys |= 1u << 7;
     // Save mid-encounter with active AI, recoil, transient effects and a moving lift.
@@ -255,7 +300,8 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     require(slot.load(again, restored, scene) == Checkpoint::Resume::loaded && restored.level() == 7 &&
                 restored.loadout.health == 88 && restored.loadout.weapon == Weapon::Shotgun &&
                 restored.loadout.keys == game.loadout.keys && restored.protection == game.protection &&
-                restored.visited == game.visited,
+                restored.visited == game.visited && restored.visited[savedRoom] &&
+                again.position() == player.position() && sectorAt(again.position()) == savedRoom,
             "Checkpoint round trip");
     require(rebuilt && campaignSeed == originalSeed && difficulty == Difficulty::Normal &&
                 campaignRolls == originalLayout && originalActors == scene.placements,
@@ -274,14 +320,14 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
             "Backup restore");
     std::println("Weapon introductions, repeat caches, ammunition, ward and checkpoint recovery: PASS");
 }
-void checkWingCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed) {
+void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed, LayoutVersion layout) {
     auto rebuild = [&](unsigned worldSeed, Difficulty skill, std::span<const unsigned> decisions,
                        LayoutVersion format) {
         generateCampaign(worldSeed, skill, decisions, format);
         scene = Scene{};
         scene = buildBase(assets);
     };
-    rebuild(seed, Difficulty::Hard, {}, LayoutVersion::Wings);
+    rebuild(seed, Difficulty::Hard, {}, layout);
     const auto oldGoal = kGoals[4];
     Player player;
     Station game;
@@ -298,21 +344,24 @@ void checkWingCheckpoint(Scene &scene, const std::filesystem::path &assets, unsi
     input.close();
     auto data = bytes.substr(bytes.find('\n') + 1);
     const auto format = data.find(' ', data.find(' ') + 1) + 1;
-    require(data.substr(format, 2) == "9 ", "Unexpected legacy fixture prefix");
-    data.erase(format, 2);
+    if (layout == LayoutVersion::Wings) {
+        require(data.substr(format, 2) == "9 ", "Unexpected legacy fixture prefix");
+        data.erase(format, 2);
+    }
     std::uint32_t hash = 2166136261u;
     for (unsigned char c : data)
         hash = (hash ^ c) * 16777619u;
-    std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("VERHAENGNIS 9 {}\n{}", hash, data);
-    for (int version : {9, 10}) {
+    std::ofstream(path, std::ios::binary | std::ios::trunc)
+        << std::format("VERHAENGNIS {} {}\n{}", static_cast<unsigned>(layout), hash, data);
+    for (int pass : {0, 1}) {
         generateCampaign(seed, Difficulty::Hard);
-        require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == LayoutVersion::Wings &&
-                    kGoals[4] == oldGoal && scene.placements == oldActors,
+        require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == layout &&
+                    sectors.size() == sector::previousCount && kGoals[4] == oldGoal && scene.placements == oldActors,
                 "Old wing checkpoint changed layout or actors");
-        if (version == 9)
+        if (pass == 0)
             require(slot.save(player, game), "Cannot upgrade old wing checkpoint");
     }
-    std::println("Version 9 wing save and version 10 re-save: PASS");
+    std::println("Version {} checkpoint and upgraded re-save: PASS", static_cast<unsigned>(layout));
 }
 } // namespace
 void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
@@ -329,7 +378,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
             }
             for (int stage = 0; stage < kLevels; ++stage) {
                 require(std::ranges::count(sectors, stage, &Sector::level) ==
-                            2 * std::ranges::count(authoredSectors, stage, &Sector::level),
+                            2 * std::ranges::count(authoredSectors, stage, &Sector::level) + sector::extraPerLevel,
                         "Incorrect room count");
                 float demand = 0;
                 int crates = 0;
@@ -436,9 +485,11 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(!scene.placements[scene.slots.props + crystal].shown && props.shards.size() == 1,
                 "Crystal did not shatter");
     }
+    checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkPhysicsAndEffects(scene);
-    checkWingCheckpoint(scene, assets, seed);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }

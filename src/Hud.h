@@ -22,7 +22,7 @@ struct FrameState {
     float time{};       // animation clock, seconds; stands still while a path-traced image converges
     float rotorAngle{}; // turbine
     int room{};         // sector of the camera
-    std::array<float, doors.size()> lift{};
+    std::array<float, doorCapacity> lift{};
     DoorSet openDoors{};         // Station::openDoors
     SectorSet visited{};         // Station::visited
     DoorSet lockedDoors{};       // Station::lockedDoors

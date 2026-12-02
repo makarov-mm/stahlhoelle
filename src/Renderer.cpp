@@ -270,10 +270,10 @@ void Renderer::createSceneResources(const Scene &scene) {
     // From any sector only its own lamps and those of its neighbours are lit, so every sector
     // gets its own contiguous copy of the lamps it can see, its own first.
     std::vector<gpu::Lamp> local;
-    for (int r = 0; r < sector::count; r++) {
+    for (int r = 0; r < std::ssize(sectors); r++) {
         for (const bool own : {true, false}) {
             std::size_t offset = 0;
-            for (int j = 0; j < sector::count; j++) {
+            for (int j = 0; j < std::ssize(sectors); j++) {
                 const std::size_t n = scene.lightCounts[j];
                 if (own && j == r)
                     local.append_range(std::span{scene.lamps}.subspan(offset, n));

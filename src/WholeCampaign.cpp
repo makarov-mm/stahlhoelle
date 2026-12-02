@@ -43,12 +43,28 @@ struct Plan {
     void link(int a, int b, LayoutRandom &random) {
         const auto &s = sectors[a], &t = sectors[b];
         const float offset = float(random.draw(7) - 3);
-        if (std::abs(s.x1 - t.x0) < .01f || std::abs(t.x1 - s.x0) < .01f)
-            links.push_back(
-                {a, b, std::min(s.x1, t.x1), (std::max(s.z0, t.z0) + std::min(s.z1, t.z1)) / 2 + offset, false});
-        else
-            links.push_back(
-                {a, b, (std::max(s.x0, t.x0) + std::min(s.x1, t.x1)) / 2 + offset, std::min(s.z1, t.z1), true});
+        const auto centreOfOpening = [&](float lo, float hi) {
+            // Reserve both jambs on the common face, even when two offset arms meet.
+            constexpr float jamb = doorHalfWidth + .8f;
+            if (hi - lo < 2 * jamb)
+                throw std::logic_error("No shared wall wide enough for a door");
+            return std::clamp((lo + hi) * .5f + offset, lo + jamb, hi - jamb);
+        };
+        if (std::abs(s.x1 - t.x0) < .01f || std::abs(t.x1 - s.x0) < .01f) {
+            const float plane = std::min(s.x1, t.x1);
+            const auto face = [&](const Sector &room) {
+                if (room.compound() && (std::abs(room.bay.x0 - plane) < .01f || std::abs(room.bay.x1 - plane) < .01f))
+                    return room.bay;
+                return room.hall();
+            };
+            const auto left = face(s), right = face(t);
+            const float z = centreOfOpening(std::max(left.z0, right.z0), std::min(left.z1, right.z1));
+            links.push_back({a, b, plane, z, false});
+        } else {
+            const auto first = s.hall(), second = t.hall();
+            const float x = centreOfOpening(std::max(first.x0, second.x0), std::min(first.x1, second.x1));
+            links.push_back({a, b, x, std::min(s.z1, t.z1), true});
+        }
     }
     auto distances(int from) const {
         std::array<int, sector::count> distance;
@@ -67,6 +83,17 @@ struct Plan {
     }
 };
 
+// The central landing on every exterior face must accommodate the door, its frame and the turn into the hall.
+void shapeChamber(Sector &room, int variant, LayoutRandom &random) {
+    const bool alcove = variant == 3;
+    const float depth = (alcove ? 5.f : 15.f) + random.draw(3);
+    const bool west = random.draw(2) != 0;
+    const float middle = (room.z0 + room.z1) * .5f;
+    const float reach = (variant < 2 ? 3.5f : 5.f) + random.draw(2);
+    room.bay = {west ? room.x0 : room.x1 - depth, west ? room.x0 + depth : room.x1,
+                variant == 0 ? room.z0 : middle - reach, variant == 1 ? room.z1 : middle + reach};
+}
+
 // The outer contour and the graph are independent. Shared grid lines keep both sides of each door flush.
 Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firstDoor) {
     const auto [guard, exit] = encounters[stage];
@@ -81,6 +108,10 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
         }
     for (int i = 0; i < originals; ++i)
         plan.interior.push_back(firstExtra + i);
+    const bool expanded = currentLayout == LayoutVersion::Compound;
+    if (expanded)
+        for (int i = 0; i < sector::extraPerLevel; ++i)
+            plan.interior.push_back(sector::previousCount + stage * sector::extraPerLevel + i);
     random.shuffle(plan.interior);
     const int foyer = plan.foyer = plan.interior.back();
     const auto &entry = sectors[start] = authoredSectors[start];
@@ -122,7 +153,7 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
     random.shuffle(features);
     int index = 0;
     for (int col = 0; col < columns; ++col) {
-        const float w = 24.f + random.draw(8);
+        const float w = (expanded ? 41.f : 24.f) + random.draw(8);
         for (int row = 0; row < rows; ++row) {
             if (col >= lengths[row])
                 continue;
@@ -145,6 +176,11 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
                 style = Chamber::Vault;
             plan.place(id, edge + direction * w / 2, (z[row] + z[row + 1]) / 2, w, z[row + 1] - z[row],
                        8.f + random.draw(5), style);
+            if (expanded) {
+                const auto rank = std::ranges::find(features, index) - features.begin();
+                if (rank >= 4 && rank < 4 + (gridCount - 4) * 2 / 3)
+                    shapeChamber(sectors[id], static_cast<int>(rank % 4), random);
+            }
             if (col)
                 edges.emplace_back(grid[col - 1][row], id);
             if (row && col < lengths[row - 1])
@@ -281,6 +317,28 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
     }
     auto supplied = plan.interior;
     supplied.insert(supplied.end(), {plan.start, plan.guard, plan.exit});
+    if (currentLayout == LayoutVersion::Compound) {
+        // Each room gets shells and one more supply. Share the rest of the level's budget across its branches.
+        std::size_t slot = authoredPickups.size() + (firstExtra - sector::authoredCount) * 6;
+        const auto end = slot + extraCount * 6;
+        auto ammunition = [&] {
+            if (plan.stage >= 6 && random.draw(3) == 0)
+                return Item::Cells;
+            if (plan.stage >= 3 && random.draw(3) == 0)
+                return Item::Rockets;
+            return plan.stage > 0 ? Item::Nails : Item::Shells;
+        };
+        for (int room : supplied) {
+            pickups[slot++] = {Item::Shells, drop(room)};
+            const auto &s = sectors[room];
+            const Vec3 at = s.compound() ? s.bay.centre() + Vec3{0, floorY, 0} : drop(room);
+            pickups[slot++] = room == plan.loft ? Pickup{Item::Armour, floor(room) + Vec3{-5.5f, 3.15f, -6}}
+                                                : Pickup{random.draw(2) ? Item::Health : ammunition(), at};
+        }
+        for (std::size_t i = 0; slot < end; ++i)
+            pickups[slot++] = {ammunition(), drop(deposits[i % deposits.size()])};
+        return;
+    }
     for (int room : supplied) {
         const auto slot = authoredPickups.size() + 3 * room;
         const auto ammo = plan.stage >= 6 && random.draw(3) == 0   ? Item::Cells
@@ -325,7 +383,7 @@ void buildWholeCampaign(Builder &b) {
     styles[starts[6]] = Chamber::Gallery;
     styles[starts[7]] = Chamber::Workshop;
     styles[starts[8]] = Chamber::Arena;
-    for (int id = 0; id < sector::count; ++id) {
+    for (int id = 0; id < std::ssize(sectors); ++id) {
         const auto stage = sectors[id].level;
         if (stage < 6 && id == starts[stage])
             continue;

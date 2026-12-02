@@ -312,7 +312,7 @@ void buildCommandDeck(Builder &b) {
     b.box(Black, east.at(board, 3.3f, .05f), east.size(7, 3.4f, .1f));
     b.box(Slate, east.at(board, 3.3f, .11f), east.size(6.6f, 3.f, .02f));
     label(b, "SECTOR MAP", east.at(board, 5.3f, .02f), east.n, .07f);
-    for (int i = 0; i < sector::count; ++i) {
+    for (int i = 0; i < std::ssize(sectors); ++i) {
         // The plan of the base, north up: one outlined rectangle per sector.
         const Sector &room = sectors[i];
         if (room.level != 0)

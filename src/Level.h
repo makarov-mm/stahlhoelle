@@ -1,5 +1,5 @@
 #pragma once
-// Floor plan of the base: rectangular sectors joined by sliding doors.
+// Floor plan of the base: sectors joined by sliding doors.
 
 #include "Vec3.h"
 
@@ -9,16 +9,40 @@
 #include <string_view>
 #include <vector>
 
-// A sector between the centre planes of its four walls.
+struct RoomRect {
+    float x0{}, x1{}, z0{}, z1{};
+    [[nodiscard]] constexpr Vec3 centre() const { return {(x0 + x1) * .5f, 0, (z0 + z1) * .5f}; }
+    [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
+        return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
+    }
+};
+
+// A logical room occupies its main hall and, optionally, a bay sharing an open edge.
 struct Sector {
     std::string_view name;
     float x0, x1, z0, z1;
     float roof;  // underside of the ceiling
     int level{}; // index into the campaign arrivals, goals and encounters
 
-    [[nodiscard]] constexpr Vec3 centre() const { return {(x0 + x1) * .5f, 0, (z0 + z1) * .5f}; }
+    RoomRect bay{};
+    [[nodiscard]] constexpr bool compound() const { return bay.x1 > bay.x0; }
+    [[nodiscard]] constexpr RoomRect hall() const {
+        if (!compound())
+            return {x0, x1, z0, z1};
+        return bay.x0 == x0 ? RoomRect{bay.x1, x1, z0, z1} : RoomRect{x0, bay.x0, z0, z1};
+    }
+    [[nodiscard]] constexpr Vec3 centre() const { return hall().centre(); }
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
-        return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
+        const auto core = hall();
+        if (!compound())
+            return core.contains(x, z, margin);
+        if (margin >= 0)
+            return core.contains(x, z, margin) || bay.contains(x, z, margin);
+        for (float dx : {margin, -margin})
+            for (float dz : {margin, -margin})
+                if (!core.contains(x + dx, z + dz) && !bay.contains(x + dx, z + dz))
+                    return false;
+        return true;
     }
 };
 
@@ -143,7 +167,9 @@ enum : int {
     praetorians,
     lastGate,
     authoredCount,
-    count = authoredCount * 2
+    previousCount = authoredCount * 2,
+    extraPerLevel = 8,
+    count = previousCount + 9 * extraPerLevel
 };
 }
 
@@ -405,8 +431,10 @@ inline constexpr std::array<Door, 119> authoredDoors{{
     {sector::breach, sector::bellTower, 40, 1153, true},
 }};
 
-inline std::array<Sector, sector::count> sectors{};
-inline std::array<Door, authoredDoors.size() + sector::authoredCount> doors{};
+inline constexpr std::size_t previousDoorCount = authoredDoors.size() + sector::authoredCount;
+inline constexpr std::size_t doorCapacity = previousDoorCount + sector::count - sector::previousCount;
+inline std::vector<Sector> sectors(sector::previousCount);
+inline std::vector<Door> doors(previousDoorCount);
 inline unsigned campaignSeed = 1;
 enum class Difficulty : unsigned { Easy, Normal, Hard, Hell };
 inline Difficulty difficulty = Difficulty::Normal;
@@ -414,15 +442,15 @@ inline std::array<int, 9> shellBox{};
 inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
 void setDifficulty(Difficulty skill);
 inline std::vector<unsigned> campaignRolls;
-enum class LayoutVersion : unsigned { Wings = 9, WholeLevel = 10 };
-inline LayoutVersion currentLayout=LayoutVersion::WholeLevel;
+enum class LayoutVersion : unsigned { Wings = 9, WholeLevel = 10, Compound = 11 };
+inline LayoutVersion currentLayout = LayoutVersion::Compound;
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
-                      LayoutVersion version = LayoutVersion::WholeLevel);
+                      LayoutVersion version = LayoutVersion::Compound);
 
-using SectorSet = std::bitset<sectors.size()>;
+using SectorSet = std::bitset<sector::count>;
 inline std::array<SectorSet, sector::count> neighbours{};
 inline std::array<std::vector<std::size_t>, sector::count> roomDoors{};
-using DoorSet = std::bitset<doors.size()>;
+using DoorSet = std::bitset<doorCapacity>;
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector
 inline constexpr float doorHeight = 3.5f, doorHalfWidth = 1.9f, doorTravel = 3.82f; // metres

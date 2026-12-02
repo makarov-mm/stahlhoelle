@@ -540,7 +540,7 @@ void buildStables(Builder &b) {
 
 void dressFoundryRoom(Builder &b, int room) {
     const auto &s = sectors[room];
-    furnace(b, {s.x0 + 4, floorY, s.z0 + 3}, {0, 0, 1}, s.roof);
+    furnace(b, {s.hall().x0 + 4, floorY, s.z0 + 3}, {0, 0, 1}, s.roof);
 }
 
 void buildFoundryEntrance(Builder &b) { buildCellar(b); }

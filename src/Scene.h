@@ -161,7 +161,7 @@ struct Scene {
     // Lamps are sorted by sector; lightCounts[r] of them belong to sector r.
     std::vector<gpu::Lamp> lamps;
     std::array<unsigned, sector::count> lightCounts{};
-    std::array<std::size_t, doors.size()> doorColliders{}; // index of each door's box in `collision`
+    std::vector<std::size_t> doorColliders = std::vector<std::size_t>(doors.size()); // index of each door's box in `collision`
 };
 
 void addWallPanels(Scene &, const std::filesystem::path &assets);

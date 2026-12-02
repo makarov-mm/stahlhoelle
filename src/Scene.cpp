@@ -415,7 +415,7 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     };
     report(0);
     Builder base;
-    if (currentLayout == LayoutVersion::WholeLevel)
+    if (currentLayout != LayoutVersion::Wings)
         buildWholeCampaign(base);
     else {
         buildIntake(base);
@@ -496,7 +496,7 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
             }
     }
     // Fit supply drops to solid ground and keep them clear of furniture, door sensors and pits.
-    for (std::size_t i = currentLayout == LayoutVersion::WholeLevel ? 0 : authoredPickups.size(); i < pickups.size();
+    for (std::size_t i = currentLayout != LayoutVersion::Wings ? 0 : authoredPickups.size(); i < pickups.size();
          ++i) {
         auto &p = pickups[i].at;
         if (p.y > floorY + .1f)
