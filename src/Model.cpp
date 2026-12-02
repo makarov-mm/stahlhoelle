@@ -12,12 +12,14 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 
 namespace {
 
 constexpr float kMetresPerUnit = 1.f / 32; // a Quake soldier is 56 units tall
 constexpr float kFeet = 24;                // units from the floor to the origin of a monster
 constexpr std::int32_t kMaxSkinSide = 4096, kMaxElements = 1 << 16;
+constexpr float kCrease = .34f; // cosine of the angle beyond which two faces meet in an edge: 70 degrees
 
 std::string displayPath(const std::filesystem::path &path) {
     const std::u8string utf8 = path.u8string();
@@ -144,22 +146,25 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
         }
 
     // ---- Frames; groups of frames are flattened into the same list ----
-    std::vector<Vec3> positions(static_cast<std::size_t>(vertexCount)), normals(positions.size());
+    std::vector<Vec3> positions(static_cast<std::size_t>(vertexCount)), faces(triangles.size());
+    std::vector<std::uint32_t> places(positions.size());                // where each vertex lies, packed
+    std::unordered_map<std::uint32_t, std::vector<std::size_t>> around; // the faces that meet at a place
     const auto readFrame = [&] {
         in.block(2 * sizeof(PackedVertex) + 16); // bounding box and name
-        for (Vec3 &p : positions) {
+        for (std::size_t i = 0; i < positions.size(); ++i) {
             const auto v = in.take<PackedVertex>();
-            p = fromQuake(Vec3{float(v.x) * scale.x, float(v.y) * scale.y, float(v.z) * scale.z} + origin,
-                          stance == Stance::Standing ? kFeet : 0.f);
+            positions[i] = fromQuake(Vec3{float(v.x) * scale.x, float(v.y) * scale.y, float(v.z) * scale.z} + origin,
+                                     stance == Stance::Standing ? kFeet : 0.f);
+            places[i] = std::uint32_t{v.x} | std::uint32_t{v.y} << 8 | std::uint32_t{v.z} << 16;
         }
-        // Smooth normals: the face normals around every vertex, weighted by area.
-        std::ranges::fill(normals, Vec3{});
-        for (const Triangle &t : triangles) {
-            const auto at = [&](int k) -> Vec3 & { return positions[static_cast<std::size_t>(t.vertex[k])]; };
-            // Quake winds its triangles clockwise.
-            const Vec3 n = cross(at(2) - at(0), at(1) - at(0));
-            for (const std::int32_t v : t.vertex)
-                normals[static_cast<std::size_t>(v)] = normals[static_cast<std::size_t>(v)] + n;
+        // The file has a vertex for every place on the skin, so that wherever the skin has a seam two or more
+        // of them share a place in space: the faces are gathered by place, not by vertex.
+        around.clear();
+        for (std::size_t i = 0; i < triangles.size(); ++i) {
+            const auto at = [&](int k) { return positions[static_cast<std::size_t>(triangles[i].vertex[k])]; };
+            faces[i] = cross(at(2) - at(0), at(1) - at(0)); // Quake winds its triangles clockwise
+            for (const std::int32_t v : triangles[i].vertex)
+                around[places[static_cast<std::size_t>(v)]].push_back(i);
         }
         Mesh &mesh = model.frames.emplace_back();
         mesh.vertices.reserve(triangles.size() * 3);
@@ -167,9 +172,15 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
         for (std::size_t i = 0; i < triangles.size(); ++i)
             for (std::size_t k = 0; k < 3; ++k) {
                 const auto v = static_cast<std::size_t>(triangles[i].vertex[k]);
+                // Smooth normals: of the faces around the corner, weighted by area, those that are not
+                // turned away from its own face by more than the crease angle. A blade keeps its edge.
+                const Vec3 own = normalize(faces[i]);
+                Vec3 normal{};
+                for (const std::size_t face : around[places[v]])
+                    if (face == i || dot(normalize(faces[face]), own) > kCrease)
+                        normal = normal + faces[face];
                 mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
-                mesh.vertices.push_back(
-                    {positions[v], normalize(normals[v]), corners[i * 3 + k].u, corners[i * 3 + k].v});
+                mesh.vertices.push_back({positions[v], normalize(normal), corners[i * 3 + k].u, corners[i * 3 + k].v});
             }
     };
     for (std::int32_t i = 0; i < frameCount; ++i) {

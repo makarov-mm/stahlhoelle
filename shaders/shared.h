@@ -1,5 +1,5 @@
-#ifndef UNDERTOW_SHARED_H
-#define UNDERTOW_SHARED_H
+#ifndef VERHAENGNIS_SHARED_H
+#define VERHAENGNIS_SHARED_H
 #ifdef __cplusplus
 #include <cstdint>
 namespace gpu {
@@ -21,6 +21,7 @@ CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5
               kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
               kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u;
 CONSTANT float kGlassIor=1.52f;
+CONSTANT float kRimGlow=.22f; // share of its colour that the outline of a model gives off
 // The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
 // south of kFoundryZ belongs to the second level.
 CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;

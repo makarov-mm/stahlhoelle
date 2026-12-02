@@ -425,6 +425,6 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 
-# Undertow local builds and compiled Vulkan shaders
+# Verhaengnis local builds and compiled Vulkan shaders
 /bin/
 *.spv

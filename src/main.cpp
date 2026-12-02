@@ -128,7 +128,7 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 void run(const Options &opt) {
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
-    Window window{L"Undertow | Intake 07", 1920, 1080, capture};
+    Window window{L"Verhängnis", 1920, 1080, capture};
     // Loading takes a while; the window shows how far it has got.
     window.showProgress(0, L"STARTING VULKAN");
     VulkanContext context{window.instance(), window.handle()};
@@ -148,6 +148,8 @@ void run(const Options &opt) {
     unsigned count = 0, displayFrames = 0;
     float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
     bool jumping = false, wasDead = false, wasComplete = false;
+    bool showRate = true; // F4
+    int framesPerSecond = 0;
     float sinceArc = 10, sincePain = 10; // seconds
     float hurt = 0;
     gpu::vec4 pendingSplash{};
@@ -176,7 +178,7 @@ void run(const Options &opt) {
         if (!saveWarning)
             MessageBoxW(window.handle(),
                         L"Could not write the game save. Check available disk space and folder access.",
-                        L"Undertow / save", MB_OK | MB_ICONWARNING);
+                        L"Verhängnis / save", MB_OK | MB_ICONWARNING);
         saveWarning = true;
     };
     int savedRoom = sectorAt(player.position());
@@ -209,6 +211,8 @@ void run(const Options &opt) {
         }
         if (input.hud)
             state.flags ^= kHudHidden;
+        if (input.rate)
+            showRate = !showRate;
         // Starts again at the intake with a fresh garrison.
         const auto restart = [&] {
             player = Player{};
@@ -272,7 +276,7 @@ void run(const Options &opt) {
                 chosen = 0;
             }
         } else if (mode == Mode::About) {
-            lines = {"ABOUT UNDERTOW",
+            lines = {"ABOUT VERHÄNGNIS",
                      "A FIRST-PERSON SHOOTER IN C++ AND VULKAN",
                      "WITH HARDWARE RAY TRACING",
                      "",
@@ -453,6 +457,7 @@ void run(const Options &opt) {
         state.fade = playing ? station.fade : 0;
         state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
+        state.framesPerSecond = showRate ? framesPerSecond : 0;
         state.screen = mode == Mode::Menu     ? Screen::Menu
                        : mode == Mode::About  ? Screen::About
                        : mode == Mode::Ending ? Screen::Ending
@@ -546,8 +551,9 @@ void run(const Options &opt) {
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
             const std::wstring mode = pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
-            window.setTitle(std::format(L"Undertow  |  {}  |  {:.0f} FPS  |  {}", mode, displayFrames / elapsed,
-                                        widen(context.deviceName())));
+            framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
+            window.setTitle(
+                std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", mode, framesPerSecond, widen(context.deviceName())));
             displayFrames = 0;
             report = now;
         }
@@ -586,7 +592,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             OutputDebugStringA(e.what());
             std::println(stderr, "{}", e.what());
         } else {
-            MessageBoxW(nullptr, widen(e.what()).c_str(), L"Undertow", MB_OK | MB_ICONERROR);
+            MessageBoxW(nullptr, widen(e.what()).c_str(), L"Verhängnis", MB_OK | MB_ICONERROR);
         }
 
         return 1;

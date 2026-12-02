@@ -8,7 +8,7 @@
 
 namespace {
 
-constexpr wchar_t kClassName[] = L"UndertowStationWindow";
+constexpr wchar_t kClassName[] = L"VerhaengnisStationWindow";
 constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW;
 constexpr LONG kMinTrackSize = 160;            // keeps the swapchain from degenerating
 constexpr LPARAM kKeyRepeat = LPARAM{1} << 30; // WM_KEYDOWN: the key was already down
@@ -102,7 +102,7 @@ bool Window::confirmRestart() {
     const bool captured = grabbed_;
     grabMouse(false);
     const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?",
-                                   L"Restart Undertow", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+                                   L"Restart Verhängnis", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
     if (captured && GetForegroundWindow() == hwnd_)
         grabMouse(true);
     return choice == IDYES;
@@ -206,6 +206,9 @@ void Window::onKeyDown(WPARAM key) {
     case VK_F3:
         input_.hud = true;
         break;
+    case VK_F4:
+        input_.rate = true;
+        break;
     case VK_F11:
         setFullscreen(!fullscreen_);
         break;
@@ -246,7 +249,7 @@ void Window::paintProgress(HDC dc) const {
         SelectObject(dc, previous);
         DeleteObject(font);
     };
-    write(L"UNDERTOW", height / 9, height * 36 / 100, RGB(255, 204, 107));
+    write(L"VERHÄNGNIS", height / 9, height * 36 / 100, RGB(255, 204, 107));
     write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
 }
 

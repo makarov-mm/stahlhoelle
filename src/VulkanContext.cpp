@@ -117,8 +117,8 @@ VulkanContext::VulkanContext(HINSTANCE instance, HWND window) {
 }
 
 void VulkanContext::createInstance() {
-    // Debug builds validate; a release build does if UNDERTOW_VALIDATE is set to anything.
-    const bool requested = kWantValidation || GetEnvironmentVariableW(L"UNDERTOW_VALIDATE", nullptr, 0) > 0;
+    // Debug builds validate; a release build does if VERHAENGNIS_VALIDATE is set to anything.
+    const bool requested = kWantValidation || GetEnvironmentVariableW(L"VERHAENGNIS_VALIDATE", nullptr, 0) > 0;
     const bool validation = requested && hasInstanceLayer(kValidationLayer);
     if (requested && !validation) {
         std::println(stderr, "{} is not installed; running without validation.", kValidationLayer);
@@ -137,7 +137,7 @@ void VulkanContext::createInstance() {
         .pfnUserCallback = debugCallback,
     };
     const VkApplicationInfo appInfo{
-        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Undertow", .apiVersion = VK_API_VERSION_1_3};
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Verhängnis", .apiVersion = VK_API_VERSION_1_3};
     const VkInstanceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .pNext = validation ? &messengerInfo : nullptr, // also covers vkCreateInstance itself
@@ -188,8 +188,12 @@ void VulkanContext::pickPhysicalDevice() {
         }
     }
     if (physicalDevice_ == VK_NULL_HANDLE) {
-        throw std::runtime_error("No GPU with Vulkan 1.3 and VK_KHR_ray_tracing_pipeline was found.\n"
-                                 "A ray-tracing capable GPU and current drivers are required.");
+        throw std::runtime_error(
+            "Verhängnis needs a graphics card with hardware ray tracing, and none was found.\n\n"
+            "Supported: NVIDIA GeForce RTX 20 series or newer, AMD Radeon RX 6000 series or newer, Intel Arc.\n"
+            "Older cards and most integrated graphics are not supported.\n\n"
+            "If your card is on this list, install the latest graphics driver (Vulkan 1.3 or newer). "
+            "On a laptop, make sure the game runs on the dedicated GPU and not the integrated one.");
     }
 
     accelerationStructureProperties_ = {.sType =

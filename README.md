@@ -1,225 +1,241 @@
-# Undertow · Intake 07
+# Verhängnis
 
-Undertow — шутер от первого лица на C++ и Vulkan с аппаратной трассировкой лучей. База из двенадцати секторов, по которой можно ходить, прыгать и лазать. Двери открываются сами, когда к ним подходит игрок или преследующий его противник.
+Verhängnis is a first-person shooter in C++ and Vulkan with hardware ray tracing. The base has twelve sectors that you can walk, jump and climb through. Doors open by themselves when the player or an enemy chasing him comes up to them.
 
-Игра начинается с меню: **New game**, **Load game**, **About**, **Quit**. Стрелки выбирают строку, Enter подтверждает; Esc во время игры возвращает в меню, где появляется **Resume**.
+The game starts with a menu: **New game**, **Load game**, **About**, **Quit**. The arrow keys choose a row and Enter confirms; Esc during play returns to the menu, where **Resume** appears.
 
-Игра состоит из шести уровней. На базе нужно найти ключ-карту на командном помосте и дойти до портала в секторе Gateway. Без карты заперты обе двери ангара и дверь Gateway; их лампы горят красным. Когда игрок входит в портал, картинка гаснет и появляется надпись LEVEL COMPLETE со счётом и временем; Enter переносит на второй уровень с тем же снаряжением. Второй уровень — старый литейный завод: серебряный ключ лежит в шахте за депо, он открывает конюшню, через которую идёт путь к порталу в склепе, и короткую дорогу из шахты в котельную. Третий — храм: золотой ключ лежит в гробнице за сокровищницей и открывает огненную яму; оттуда путь идёт через катакомбы и библиотеку к порталу в святилище. Парадная дверь святилища в зале колонн замурована. Дальше идут ледник, орбитальная станция и преисподняя; на каждом уровне свой ключ, без которого путь к порталу закрыт.
+The game has six levels. On the base you have to find the key card on the command dais and reach the portal in the Gateway sector. Without the card both hangar doors and the Gateway door are locked; their lamps are red. When the player enters the portal the picture fades and LEVEL COMPLETE appears with the score and the time; Enter carries you to the second level with the same equipment. The second level is an old foundry: the silver key lies in the mine behind the depot, and it opens the stables, through which the way leads to the portal in the crypt, and the short way from the mine to the boiler house. The third is a temple: the gold key lies in the tomb behind the treasury and opens the fire pit; from there the way leads through the catacombs and the library to the portal in the sanctum. The main door of the sanctum in the Hall of Pillars is walled up. Then come the glacier, the orbital station and the inferno; each level has its own key, without which the way to the portal is closed.
 
-После последнего портала появляется итоговый экран: время, убитые противники, найденные предметы, число выстрелов, полученный урон и оставшееся здоровье за всю игру. Enter возвращает в меню.
+After the last portal a final screen appears with the time, enemies killed, items found, shots fired, damage taken and the health left over for the whole game. Enter returns to the menu.
 
-Убитый противник (кроме собаки) оставляет рюкзак с патронами. Если патронов не осталось ни к одному оружию, раз в 2,5 секунды появляется один патрон для дробовика.
+A killed enemy (except the dog) leaves a backpack with ammunition. If there is no ammunition left for any weapon, one shotgun shell appears every 2.5 seconds.
 
-На базе 32 противника восьми видов. Пока игрока не заметили, они стоят или ходят по маршруту. Заметив, идут за ним кратчайшим путём через секторы и двери. Попасть на антресоль или вышку по лестнице они не могут, в ров не спускаются.
+The base holds 32 enemies of eight kinds. While the player has not been noticed they stand still or walk a route. Once they notice him they follow him by the shortest way through the sectors and doors. They cannot climb the stairs to the mezzanine or the tower, and they do not go down into the moat.
 
-| Противник | Здоровье | Атака |
+| Enemy | Health | Attack |
 | --- | --- | --- |
-| Охранник | 80 | Очередь из двух лазерных зарядов по 12 (19 м/с, можно уйти за укрытие) |
-| Солдат | 30 | Выстрел на 7, заряд летит 34 м/с |
-| Собака | 25 | Укус на 8 вплотную |
-| Рыцарь | 75 | Удар мечом на 14 вплотную |
-| Огр | 200 | Граната по дуге: взрыв на 35 в радиусе 3 м |
-| Изверг | 180 | Быстрый, удар на 22 вплотную |
-| Рыцарь ада | 160 | Два заряда по 10 (16 м/с) |
-| Шамблер | 450 | Два разряда по 18 (60 м/с). Сторожит портал |
+| Enforcer | 80 | A burst of two laser bolts of 12 each (19 m/s, you can dodge behind cover) |
+| Soldier | 30 | A shot for 7, the bolt flies at 34 m/s |
+| Dog | 25 | A bite for 8 at point-blank range |
+| Knight | 75 | A sword blow for 14 at point-blank range |
+| Ogre | 200 | A grenade in an arc: an explosion for 35 within 3 m |
+| Fiend | 180 | Fast, a blow for 22 at point-blank range |
+| Hell knight | 160 | Two bolts of 10 each (16 m/s) |
+| Shambler | 450 | Two lightning discharges of 18 each (60 m/s). Guards the portal |
 
-У игрока 100 единиц здоровья и дробовик; остальное оружие нужно найти. Броня принимает на себя 60 % урона.
+The player has 100 health and a shotgun; the other weapons have to be found. Armour takes 60 % of the damage.
 
-| Клавиша | Оружие | Где лежит | Особенность |
+| Key | Weapon | Where it lies | Notes |
 | --- | --- | --- | --- |
-| 1 | Дробовик | С начала | 28 урона |
-| 2 | Двустволка | Антресоль Loading Bay | Два выстрела по 30, два патрона |
-| 3 | Гвоздомёт | Клетка Armory | 9 урона, 10 выстрелов в секунду |
-| 4 | Супергвоздомёт | Laboratory | 18 урона, два гвоздя за выстрел |
-| 5 | Гранатомёт | Hangar | Граната отскакивает от стен и взрывается через 2,5 с или от попадания во врага |
-| 6 | Ракетница | Generator Hall | Взрыв 110 в радиусе 4,5 м, стрелку достаётся половина |
-| 7 | Молниемёт | Pump Station | Дуга на 22 м, 30 урона 10 раз в секунду, расходует батареи |
+| 1 | Shotgun | From the start | 28 damage |
+| 2 | Double-barrelled shotgun | Loading Bay mezzanine | Two shots of 30, two shells |
+| 3 | Nailgun | Armory cage | 9 damage, 10 shots per second |
+| 4 | Super nailgun | Laboratory | 18 damage, two nails per shot |
+| 5 | Grenade launcher | Hangar | The grenade bounces off walls and explodes after 2.5 s or on hitting an enemy |
+| 6 | Rocket launcher | Generator Hall | Explosion of 110 within 4.5 m, the shooter takes half |
+| 7 | Thunderbolt | Pump Station | An arc of 22 m, 30 damage ten times per second, uses up batteries |
 
-Вверху экрана показано всё найденное оружие: клавиша, значок и число зарядов. Оружие в руках обведено золотом, оружие без зарядов серое, и выбрать его нельзя. Когда заряды в руках кончаются, игрок сам берёт ближайшее более слабое оружие с зарядами, а если такого нет — более сильное.
+All the weapons found are shown along the top of the screen: the key, an icon and the number of charges. The weapon in hand is outlined in gold; a weapon without charges is grey and cannot be selected. When the charges in hand run out, the player automatically takes the nearest weaker weapon with charges, or, if there is none, a stronger one.
 
-Когда игрока убивают, картинка гаснет в красное, появляется надпись YOU ARE DEAD, и Enter возвращает в меню.
+When the player is killed the picture fades to red, YOU ARE DEAD appears, and Enter returns to the menu.
 
-У игрока есть тело (`player.mdl` из LibreQuake): камера его не видит, а зеркала и полированные полы отражают — оно стоит или бежит вместе с игроком. Зеркала висят в казарме, лаборатории и преддверии храма. Оружие в руках, наоборот, видит только камера.
+The player has a body (`player.mdl` from LibreQuake): the camera does not see it, but mirrors and polished floors reflect it, and it stands or runs along with the player. There are mirrors in the barracks, the laboratory and the temple antechamber. The weapon in hand, on the contrary, is seen only by the camera.
 
-## Литейный завод
+## The foundry
 
-Десять секторов из кирпича, дерева и ржавого железа вокруг мощёного двора под вечерним небом; 44 противника, у портала — шамблер.
+Ten sectors of brick, wood and rusty iron around a cobbled yard under an evening sky; 44 enemies, a shambler at the portal.
 
-| Сектор | Что внутри |
+| Sector | What is inside |
 | --- | --- |
-| Cellar | Кирпичный подвал с бочками; сюда выводит портал |
-| Warehouse | Дощатый пол, деревянные стойки, штабеля ящиков |
-| Courtyard | Двор с колодцем, телегой и фонарями, открытое небо |
-| Foundry | Две печи, жёлоб с расплавом, ковш на кране |
-| Workshop | Верстаки, станки, оштукатуренные стены |
-| Boiler House | Два котла, медные трубы, уголь |
-| Rail Yard | Два пути, вагонетки, водонапорный бак, уголь |
-| Coal Mine | Низкий забой с крепью и целиками породы; в дальнем углу серебряный ключ |
-| Stables | Стойла, телеги, поилка; открывается ключом, отсюда вход в склеп |
-| Crypt | Портал на помосте. Конец уровня |
+| Cellar | A brick cellar with barrels; the portal brings you out here |
+| Warehouse | Plank floor, wooden posts, stacks of crates |
+| Courtyard | A yard with a well, a cart and lanterns, open sky |
+| Foundry | Two furnaces, a trough of molten metal, a ladle on a crane |
+| Workshop | Workbenches, machine tools, plastered walls |
+| Boiler House | Two boilers, copper pipes, coal |
+| Rail Yard | Two tracks, wagons, a water tower, coal |
+| Coal Mine | A low working face with props and pillars of rock; the silver key is in the far corner |
+| Stables | Stalls, carts, a drinking trough; opens with the key, the way into the crypt starts here |
+| Crypt | The portal on a dais. The end of the level |
 
-Материалы уровня процедурные, без файлов текстур (`shaders/surfaces.glsl`): кирпич, доски, ржавый лист с заклёпками, булыжник и штукатурка считаются по мировым координатам как высота и цвет. Высота наклоняет нормаль (бамп-маппинг; шаг растёт с расстоянием, чтобы дальние стены не рябили), затемняет швы и задаёт блеск: у каждого материала своя ширина блика, вытертые макушки булыжников и лак на досках блестят, ржавчина и кирпич — нет. Освещение — те же трассированные тени и отражённый свет, что на базе; свет дают фонари, огонь печей и расплав.
+The materials of the level are procedural, with no texture files (`shaders/surfaces.glsl`): brick, planks, riveted rusty sheet, cobbles and plaster are computed from world coordinates as height and colour. The height tilts the normal (bump mapping; the step grows with distance so that far walls do not shimmer), darkens the seams and sets the gloss: each material has its own highlight width, the worn tops of the cobbles and the varnish on the planks shine, rust and brick do not. The lighting is the same traced shadows and reflected light as on the base; the light comes from lanterns, the fire of the furnaces and the molten metal.
 
-## Храм
+## The temple
 
-Девять секторов из песчаника и мрамора; 38 противников, шамблеры — в гробнице и в святилище.
+Nine sectors of sandstone and marble; 38 enemies, shamblers in the tomb and in the sanctum.
 
-| Сектор | Что внутри |
+| Sector | What is inside |
 | --- | --- |
-| Antechamber | Каменные стражи с золотыми головами; сюда выводит портал |
-| Hall of Pillars | Два ряда мраморных колонн, красная дорожка, жаровни |
-| Atrium | Открытое небо, замшелые стены, светящийся бассейн |
-| Fire Pit | Яма с лавой, каменный мост к алтарю с идолом. Лава отнимает 12 единиц здоровья каждые 0,3 с |
-| Treasury | Груды золота, сундуки, вазы; дверь в гробницу |
-| Tomb of Kings | Саркофаги в два ряда, на помосте у дальней стены золотой ключ |
-| Catacombs | Низкий склеп, две стены делят его на проход в три колена |
-| Library | Шесть книжных шкафов, столы, золотой глобус; дверь в святилище |
-| Sanctum | Портал на помосте. Конец уровня |
+| Antechamber | Stone guardians with golden heads; the portal brings you out here |
+| Hall of Pillars | Two rows of marble columns, a red carpet, braziers |
+| Atrium | Open sky, mossy walls, a glowing pool |
+| Fire Pit | A pit of lava and a stone bridge to the altar with an idol. Lava takes 12 health every 0.3 s |
+| Treasury | Heaps of gold, chests, vases; the door to the tomb |
+| Tomb of Kings | Sarcophagi in two rows, the gold key on the dais by the far wall |
+| Catacombs | A low crypt, two walls divide it into a passage with three turns |
+| Library | Six bookcases, tables, a golden globe; the door to the sanctum |
+| Sanctum | The portal on a dais. The end of the level |
 
-Материалы тоже процедурные: песчаник — тёсаные блоки со слоями и резным поясом в каждом пятом ряду, мрамор — полированные плиты с прожилками (на полу в шахматном порядке, отражают зал), замшелая кладка, лава с дрейфующей коркой. Свет дают жаровни, лава и бассейн.
+The materials are procedural too: sandstone is dressed blocks with layers and a carved band in every fifth course, marble is polished slabs with veins (laid chequerwise on the floor, reflecting the hall), mossy masonry, lava with a drifting crust. The light comes from the braziers, the lava and the pool.
 
-## Ледник
+## The glacier
 
-Семь секторов полярной станции под северным сиянием; 29 противников. Снег и лёд — новые процедурные материалы: снег с синими тенями в ложбинах и искрами наста, лёд с трещинами, в котором отражается зал.
+Seven sectors of a polar station under the northern lights; 29 enemies. Snow and ice are new procedural materials: snow with blue shadows in the hollows and sparkles on the crust, cracked ice that reflects the hall.
 
-| Сектор | Что внутри |
+| Sector | What is inside |
 | --- | --- |
-| Landing | Ледяной грот; сюда выводит портал |
-| Ice Field | Открытое небо, ледяные глыбы, вездеход, мачта антенны |
-| Radio Hut | Стойки аппаратуры, печь, койки |
-| Ice Cave | Колонны и сосульки, светящееся замёрзшее озеро |
-| Crevasse | Трещина с ледяной водой (обжигает, как лава), дощатый мост; за ней ключ-карта |
-| Drill Hall | Буровая вышка, керны на стеллажах, генератор; открывается картой |
-| Ice Vault | Портал на помосте. Конец уровня |
+| Landing | An ice grotto; the portal brings you out here |
+| Ice Field | Open sky, ice blocks, a snow vehicle, an antenna mast |
+| Radio Hut | Equipment racks, a stove, bunks |
+| Ice Cave | Columns and icicles, a glowing frozen lake |
+| Crevasse | A crevasse with icy water (it burns like lava), a plank bridge; the key card is beyond it |
+| Drill Hall | A drilling rig, cores on racks, a generator; opens with the card |
+| Ice Vault | The portal on a dais. The end of the level |
 
-## Орбитальная станция
+## The orbital station
 
-Семь секторов из белых панелей с полосами голубого света и окнами на планету и звёзды; 29 противников.
+Seven sectors of white panels with strips of blue light and windows onto the planet and the stars; 29 enemies.
 
-| Сектор | Что внутри |
+| Sector | What is inside |
 | --- | --- |
-| Airlock | Шкафы со скафандрами, окно; сюда выводит портал |
-| Concourse | Колонны со световыми полосами, два окна на планету, справочная стойка |
-| Hydroponics | Грядки под фиолетовыми лампами, баки с раствором |
-| Cryo Bay | Капсулы вдоль трёх стен, часть погасла |
-| Observatory | Телескоп на помосте перед окном во всю стену; здесь ключ-карта |
-| Engine Room | Два двигателя со светящимися кольцами; открывается картой |
-| Jump Gate | Портал на помосте. Конец уровня |
+| Airlock | Cabinets of spacesuits, a window; the portal brings you out here |
+| Concourse | Columns with light strips, two windows onto the planet, an information desk |
+| Hydroponics | Beds under violet lamps, tanks of nutrient solution |
+| Cryo Bay | Capsules along three walls, some of them dark |
+| Observatory | A telescope on a dais in front of a wall-sized window; the key card is here |
+| Engine Room | Two engines with glowing rings; opens with the card |
+| Jump Gate | The portal on a dais. The end of the level |
 
-## Преисподняя
+## The inferno
 
-Семь секторов из базальта, в швах которого тлеет огонь, под небом из дыма; 41 противник, в тронном зале два шамблера. Базальт и плоть — тоже процедурные материалы.
+Seven sectors of basalt with fire smouldering in its seams, under a sky of smoke; 41 enemies, two shamblers in the throne room. Basalt and flesh are procedural materials too.
 
-| Сектор | Что внутри |
+| Sector | What is inside |
 | --- | --- |
-| Threshold | Сюда выводит портал |
-| Burning Plain | Река лавы от стены до стены, две каменные плиты через неё, клетки на цепях |
-| Flesh Pits | Стены и пол из плоти, жилы до потолка, колодцы |
-| Forge of Souls | Тигель с лавой, наковальня на перемычке, печи; здесь золотой ключ |
-| Cathedral | Два ряда колонн, скамьи, алтарь, горящие окна; открывается ключом |
-| Ossuary | Полки черепов; запас патронов и броня |
-| Throne | Трон из кости за последним порталом. Конец игры |
+| Threshold | The portal brings you out here |
+| Burning Plain | A river of lava from wall to wall, two stone slabs across it, cages on chains |
+| Flesh Pits | Walls and floor of flesh, veins up to the ceiling, wells |
+| Forge of Souls | A crucible of lava, an anvil on a bridge, furnaces; the gold key is here |
+| Cathedral | Two rows of columns, benches, an altar, burning windows; opens with the key |
+| Ossuary | Shelves of skulls; a stock of ammunition and armour |
+| Throne | A throne of bone behind the last portal. The end of the game |
 
-## Физика
+## Physics
 
-Бочки и незакреплённые ящики — твёрдые тела: игрок и противники толкают их на ходу, выстрел сдвигает и разворачивает, взрыв разбрасывает, стены и другие предметы останавливают. Движение по настилу считает контактный решатель `ContactWorld` из предыдущей игры (круги и повёрнутые прямоугольники, импульсы с трением, засыпание неподвижных тел); падение с края площадки считается отдельно. Гранаты, обломки и искры летят по баллистике и отскакивают от уровня.
+Barrels and loose crates are rigid bodies: the player and the enemies push them as they walk, a shot moves and turns them, an explosion scatters them, and walls and other objects stop them. Movement across the floor is computed by the `ContactWorld` contact solver from the previous game (circles and rotated rectangles, impulses with friction, resting bodies falling asleep); a fall from the edge of a platform is computed separately. Grenades, debris and sparks fly on ballistic paths and bounce off the level.
 
-Красные бочки с топливом взрываются после двух попаданий из дробовика (50 единиц урона): до 90 единиц всем в радиусе 4 м, включая игрока и соседние бочки, которые детонируют по цепочке. Оливковые бочки пустые.
+Red fuel barrels explode after two hits from the shotgun (50 damage): up to 90 damage to everything within 4 m, the player and the neighbouring barrels included, which detonate in a chain. Olive barrels are empty.
 
-Взрыв — это ядро и шесть клубов огня, которые расходятся, поднимаются и темнеют до дыма, искры, обломки, вспышка света, пятно гари на полу и толчок камеры. Клуб — шар с шумовым материалом: шейдер по стадии (от белого каления до редкого дыма) считает свечение и прозрачность, луч идёт сквозь него дальше. За ракетой тянется дымный след.
+An explosion is a core and six puffs of fire that spread out, rise and darken to smoke, plus sparks, debris, a flash of light, a scorch mark on the floor and a jolt of the camera. A puff is a sphere with a noise material: the shader computes the glow and the transparency by stage (from white heat to thin smoke), and the ray carries on through it. A rocket trails smoke.
 
-## План базы
+## Plan of the base
 
-![План двенадцати секторов: двери отмечены оранжевым, север сверху](docs/base-plan.png)
+![Plan of the twelve sectors: doors are marked in orange, north is up](docs/base-plan.png)
 
-| № | Сектор | Размер, м | Что внутри |
+| No. | Sector | Size, m | What is inside |
 | --- | --- | --- | --- |
-| 01 | Intake | 22 × 37 | Затопленный канал между двумя галереями и турбина. Старт |
-| 02 | Loading Bay | 32 × 34 | Штабеля ящиков, грузовой док со ступенями, антресоль с лестницей, козловой кран |
-| 03 | Reactor Core | 36 × 36 | Реактор на острове посреди рва с водой, четыре моста, галерея с двумя маршами |
-| 04 | Command Deck | 32 × 26 | Командный помост, пульты операторов, бронестекло, окно на планету |
-| 05 | Armory | 36 × 28 | Стойки с оружием, клетка, складская платформа, тир на три дорожки |
-| 06 | Hangar | 34 × 30 | Десантный корабль на площадке, топливные цистерны, контейнеры, диспетчерская вышка |
-| 07 | Barracks | 28 × 26 | Спальня с двухъярусными койками и столами за двумя перегородками, караульная у двери |
-| 08 | Generator Hall | 34 × 31 | Два турбогенератора с проходом между ними, трансформаторы, щиты |
-| 09 | Cargo Depot | 34 × 28 | Ряды контейнеров, стеллажи, мостовой кран |
-| 10 | Laboratory | 36 × 26 | Резервуары с образцами, стеклянный бокс, лабораторные столы |
-| 11 | Pump Station | 34 × 28 | Два насоса, баки, магистраль охлаждения под потолком |
-| 12 | Gateway | 24 × 24 | Портал на помосте, колонны. Конец уровня |
+| 01 | Intake | 22 × 37 | A flooded channel between two galleries and a turbine. The start |
+| 02 | Loading Bay | 32 × 34 | Stacks of crates, a loading dock with steps, a mezzanine with a staircase, a gantry crane |
+| 03 | Reactor Core | 36 × 36 | A reactor on an island in the middle of a water moat, four bridges, a gallery with two flights of stairs |
+| 04 | Command Deck | 32 × 26 | The command dais, operator consoles, armoured glass, a window onto the planet |
+| 05 | Armory | 36 × 28 | Weapon racks, a cage, a storage platform, a three-lane shooting range |
+| 06 | Hangar | 34 × 30 | A landing ship on a pad, fuel tanks, containers, a control tower |
+| 07 | Barracks | 28 × 26 | A dormitory with bunk beds and tables behind two partitions, a guardroom by the door |
+| 08 | Generator Hall | 34 × 31 | Two turbogenerators with a passage between them, transformers, switchboards |
+| 09 | Cargo Depot | 34 × 28 | Rows of containers, shelving, an overhead crane |
+| 10 | Laboratory | 36 × 26 | Tanks of specimens, a glass cell, laboratory tables |
+| 11 | Pump Station | 34 × 28 | Two pumps, tanks, a cooling main under the ceiling |
+| 12 | Gateway | 24 × 24 | The portal on a dais, columns. The end of the level |
 
-Секторы 02–05 замкнуты в кольцо. Казарма примыкает к командному помосту, генераторный зал — к арсеналу, насосная — к генераторному залу. Лаборатория соединяет реактор со складом, так что на склад можно попасть и без карты; ангар и Gateway открывает только карта. Карта слева внизу — трёхмерная, в изометрии: секторы показаны блоками, золотой — текущий, зелёные пройдены, у остальных виден только контур; двери — столбики (оранжевый закрыта, зелёный открыта, красный заперта), белая метка — игрок.
+Sectors 02–05 form a ring. The barracks adjoin the command dais, the generator hall adjoins the armory, and the pump station adjoins the generator hall. The laboratory links the reactor with the depot, so the depot can be reached without the card; the hangar and the Gateway are opened only by the card. The map at the bottom left is three-dimensional, in isometric view: the sectors are shown as blocks, the gold one is the current sector, the green ones have been passed, and the rest show only an outline; the doors are posts (orange closed, green open, red locked), and the white marker is the player.
 
-## Сборка и запуск
+## System requirements
 
-Для запуска нужны Windows x64, драйвер Vulkan 1.3 и видеокарта с аппаратной трассировкой лучей (`VK_KHR_ray_tracing_pipeline` и `VK_KHR_acceleration_structure`). Для сборки установите Visual Studio 2026 с компонентами разработки классических приложений на C++, набором инструментов v145 и Windows SDK. Установщик Vulkan SDK задаёт переменную `VULKAN_SDK`, по которой проект находит заголовки, библиотеки и компилятор шейдеров.
+| | |
+| --- | --- |
+| Operating system | Windows 10 or 11, 64-bit |
+| Graphics card | Hardware ray tracing: NVIDIA GeForce RTX 20 series or newer, AMD Radeon RX 6000 series or newer, or Intel Arc. Older cards and most integrated graphics are not supported |
+| Driver | A current graphics driver with Vulkan 1.3 and the extensions `VK_KHR_ray_tracing_pipeline`, `VK_KHR_acceleration_structure` and `VK_KHR_deferred_host_operations` |
+| Runtime | Nothing to install: the C++ runtime is linked into the executable, and the Vulkan loader comes with the graphics driver |
 
-Откройте `Undertow.slnx`, выберите **Release | x64** и нажмите **F5**. В Developer PowerShell for Visual Studio сборку и запуск можно выполнить из корня репозитория.
+The game does not run without ray tracing: on an unsupported computer it shows an error message and exits. On a laptop with two graphics chips make sure it runs on the dedicated GPU.
+
+## Building and running
+
+To build it, install Visual Studio 2026 with the C++ desktop development workload, the v145 toolset and the Windows SDK. The Vulkan SDK installer sets the `VULKAN_SDK` variable, from which the project finds the headers, the libraries and the shader compiler.
+
+Open `Verhaengnis.slnx`, choose **Release | x64** and press **F5**. In the Developer PowerShell for Visual Studio you can build and run from the root of the repository.
 
 ```powershell
-msbuild .\Undertow.slnx /m /p:Configuration=Release /p:Platform=x64
-.\bin\Release\Undertow.exe
+msbuild .\Verhaengnis.slnx /m /p:Configuration=Release /p:Platform=x64
+.\bin\Release\Verhaengnis.exe
 ```
 
-Сборка компилирует шесть шейдеров в SPIR-V и проверяет их через `spirv-val`. Для переноса игры на другой компьютер скопируйте папку `bin\Release` целиком. Игра открывается на весь экран без рамки; F11 или Alt+Enter переводит её в окно с областью вывода **1920 × 1080** и обратно.
+The build compiles six shaders to SPIR-V and checks them with `spirv-val`. To move the game to another computer copy the whole `bin\Release` folder. The game opens full screen without a frame; F11 or Alt+Enter switches it to a window with a **1920 × 1080** output area and back.
 
-Запуск с `--capture FILE.bmp [--pt] [--frames N] [--clean]` рендерит заданное число кадров со старта, сохраняет последний и завершается. Сохранение игры при этом не читается и не пишется.
+Running with `--capture FILE.bmp [--pt] [--frames N] [--clean]` renders the given number of frames from the start, saves the last one and exits. The game save is neither read nor written in this mode.
 
-## Сохранение
+## Saving
 
-Сохранение загружается из меню командой **Load game**; **New game** начинает уровень заново. Игра запоминает положение игрока (но не здоровье, снаряжение и состояние противников) при переходе в другой сектор, каждые 15 секунд и при обычном выходе. Основной файл `base.sav` и предыдущая копия лежат в `%LOCALAPPDATA%\Undertow`. Для отдельного профиля задайте каталог переменной `UNDERTOW_SAVE_DIR`. Если после пересборки уровня сохранённая точка оказалась внутри стены или ящика, игра начинается со старта.
+A save is loaded from the menu with **Load game**; **New game** starts the level again. The game remembers the position of the player (but not the health, equipment and state of the enemies) when he moves to another sector, every 15 seconds and on a normal exit. The main file `base.sav` and the previous copy are kept in `%LOCALAPPDATA%\Verhaengnis`. For a separate profile set the folder with the variable `VERHAENGNIS_SAVE_DIR`. If after a rebuild of the level the saved point turns out to be inside a wall or a crate, the game starts from the beginning.
 
-## Управление
+## Controls
 
-| Клавиши | Действие |
+| Keys | Action |
 | --- | --- |
-| Клик по окну, мышь | Захватить мышь и осматриваться |
-| WASD, Shift, пробел | Идти, бежать, прыгать |
-| W / S на лестнице | Подойдите к нижней перекладине или шагните с площадки к лестнице. Продолжайте движение для подъёма или спуска |
-| ЛКМ | Выстрел; гвоздомёты и молниемёт стреляют, пока кнопка нажата. Выстрел по воде пускает волну |
-| 1–7 | Оружие, см. таблицу выше |
-| M | Включить или выключить музыку и звуковые эффекты |
-| F2 | Переключаться между Live RT и Path Trace |
-| F1, F3 | Показать управление, скрыть или вернуть интерфейс |
-| F11, Alt+Enter | Полный экран или окно |
-| R | Начать заново после подтверждения |
-| Esc | Освободить мышь и открыть меню |
-| Стрелки, Enter | Выбор и подтверждение в меню |
+| Click on the window, mouse | Capture the mouse and look around |
+| WASD, Shift, Space | Walk, run, jump |
+| W / S on a ladder | Go up to the bottom rung, or step from the platform towards the ladder. Keep moving to climb up or down |
+| Left button | Fire; the nailguns and the thunderbolt fire while the button is held. A shot at water makes a wave |
+| 1–7 | Weapon, see the table above |
+| M | Turn the music and the sound effects on or off |
+| F2 | Switch between Live RT and Path Trace |
+| F1, F3 | Show the controls, hide or restore the interface |
+| F4 | Show or hide the frame rate (top right, next to the mode) |
+| F11, Alt+Enter | Full screen or window |
+| R | Start again after confirmation |
+| Esc | Release the mouse and open the menu |
+| Arrows, Enter | Choose and confirm in the menu |
 
-## Графика
+## Graphics
 
-В **Live RT** лучи рассчитывают тени, отражения на мокром металле и преломление в стекле и воде. В **Path Trace** свет отражается и от матовых поверхностей. Если задержать камеру на месте, изображение накапливает сэмплы. В рендеринг входят текущий сектор и секторы за его дверями.
+In **Live RT** the rays compute shadows, reflections on wet metal and refraction in glass and water. In **Path Trace** light is also bounced off matt surfaces. If you hold the camera still, the image accumulates samples. The rendering covers the current sector and the sectors behind its open doors.
 
-Вода в канале водозабора реагирует на шаги и щелчки. Вся геометрия процедурная: уровень собирается при запуске из коробок, труб и надписей.
+The water in the intake channel reacts to footsteps and clicks. All the geometry is procedural: the level is assembled at start-up from boxes, pipes and lettering.
 
-## Звук
+## Performance
 
-Эффекты — записи из LibreQuake (`assets/sounds`, 82 файла WAV, та же лицензия BSD): оружие, взрывы, рикошеты, двери, замки и ключи, предметы, телепорт, меню, голос игрока и свой набор голосов у каждого из восьми видов противников. Музыка — семь треков LibreQuake в Ogg Vorbis (`assets/music`): один для меню и по одному на уровень, каждый играет по кругу. Декодер — `third_party/stb_vorbis.c` (общественное достояние). Шаги и плеск воды синтезируются на лету; если файла записи нет, вместо него звучит простой тон, а без музыки — синтезированные аккорды. Выстрелы, взрывы, крики противников и двери слышны оттуда, где происходят: панорама зависит от направления взгляда, громкость падает с расстоянием (вдвое на 10 м), стена глушит звук в пять раз, закрытая дверь в соседний сектор — в два с половиной, открытая — на треть. С другого уровня ничего не слышно. Свои выстрелы, шаги и подбор предметов звучат по центру.
+Only the sector the player stands in and the neighbouring sectors whose door is not closed go into the acceleration structure each frame; the lamps of the neighbours also count only while the door is open. A frame costs as many rays as it contains: per pixel that is a primary ray, shadow rays and, on glossy floors, a reflection with its own shadows. The soft edge of a shadow (5–9 rays) in Live RT is computed only for the strongest lamp at the point; the others cast a hard shadow with a single ray, and a lamp weaker than one twentieth of the strongest casts no shadow at all.
 
-## Модели
+## Sound
 
-Модели взяты из проекта [LibreQuake](https://github.com/lavenderdotpet/LibreQuake): противники (`enforcer.mdl`, `soldier.mdl`, `dog.mdl`, `knight.mdl`, `ogre.mdl`, `fiend.mdl`, `hellknight.mdl`, `shambler.mdl`; последние три в оригинале `demon.mdl`, `hknight.mdl`, `shambler.mdl`), оружие в руках (`shotgun.mdl`, `supershotgun.mdl`, `nailgun.mdl`, `supernailgun.mdl`, `grenadelauncher.mdl`, `rocketlauncher.mdl`, `thunderbolt.mdl`; в оригинале `v_shot`, `v_shot2`, `v_nail`, `v_nail2`, `v_rock`, `v_rock2`, `v_light`), оружие на полу (`g_*.mdl`), броня, ракета, граната, рюкзак (`backpack.mdl`) и ключи (`m_s_key.mdl`, `m_g_key.mdl`). Формат — Quake MDL с вершинной анимацией. Модели Quake анимированы с частотой 10 ключевых кадров в секунду; при загрузке между каждой парой соседних кадров строятся два промежуточных, так что анимация идёт с частотой 30 кадров в секунду. Каждый кадр получает свою структуру ускорения, и в сцену попадает только текущий. Аптечки, коробки с боеприпасами и ключ-карта собраны процедурно.
+The effects are recordings from LibreQuake (`assets/sounds`, 82 WAV files, the same BSD licence): weapons, explosions, ricochets, doors, locks and keys, items, the teleport, the menu, the player's voice, and a set of voices of its own for each of the eight kinds of enemy. The music is seven LibreQuake tracks in Ogg Vorbis (`assets/music`): one for the menu and one for each level, each looping. The decoder is `third_party/stb_vorbis.c` (public domain). Footsteps and splashes are synthesised on the fly; if a recording is missing a simple tone sounds in its place, and without the music synthesised chords play. Shots, explosions, the cries of enemies and doors are heard from where they happen: the panning depends on the direction of view, the volume falls with distance (by half at 10 m), a wall muffles the sound five times, a closed door into the next sector two and a half times, an open one by a third. Nothing is heard from another level. Your own shots, footsteps and pickups sound in the centre.
 
-Скин улучшается при загрузке (`src/Skin.cpp`): индексы палитры увеличиваются вчетверо алгоритмом Scale2x, который сохраняет чёткие контуры пиксельной графики без лесенок; результат слегка размывается, поверх добавляется мелкое зерно, а из яркости получается карта высот. Последние 32 цвета палитры Quake помечаются как светящиеся. Шейдер читает скин с билинейной фильтрацией и использует это для освещения: нормаль наклоняется по карте высот (рельеф швов, заклёпок и складок), светлая краска блестит сильнее тёмной, светящиеся тексели излучают сами (огни на броне, глаза). Нормали вершин пересчитываются по геометрии каждого кадра, а не берутся из таблицы Quake.
+## Models
 
-Папка `assets` копируется при сборке рядом с исполняемым файлом. Ассеты LibreQuake распространяются по лицензии BSD: её текст и список авторов лежат в `assets/LibreQuake-COPYING.txt` и `assets/LibreQuake-CREDITS.txt` и должны оставаться рядом с моделями.
+The models come from the [LibreQuake](https://github.com/lavenderdotpet/LibreQuake) project: the enemies (`enforcer.mdl`, `soldier.mdl`, `dog.mdl`, `knight.mdl`, `ogre.mdl`, `fiend.mdl`, `hellknight.mdl`, `shambler.mdl`; the last three are `demon.mdl`, `hknight.mdl` and `shambler.mdl` in the original), the weapons in hand (`shotgun.mdl`, `supershotgun.mdl`, `nailgun.mdl`, `supernailgun.mdl`, `grenadelauncher.mdl`, `rocketlauncher.mdl`, `thunderbolt.mdl`; `v_shot`, `v_shot2`, `v_nail`, `v_nail2`, `v_rock`, `v_rock2`, `v_light` in the original), the weapons on the floor (`g_*.mdl`), armour, the rocket, the grenade, the backpack (`backpack.mdl`) and the keys (`m_s_key.mdl`, `m_g_key.mdl`). The format is Quake MDL with vertex animation. Quake models are animated at 10 keyframes per second; on loading, two in-between frames are built between each pair of neighbouring frames, so the animation runs at 30 frames per second. Each frame gets its own acceleration structure, and only the current one goes into the scene. The normals are smoothed on loading: by position in space and not by file vertex (in MDL a vertex is split at every seam of the unwrap), with a crease threshold of 70° so that blades and barrels keep their edges. Light and shadow on a model are computed from a point lifted from the flat triangle towards the rounded surface that the normals describe, so the edge of a shadow does not follow the polygons. The outline of a model glows slightly in its own colour (`kRimGlow`), so that a dark figure does not merge with a dark wall. The medikits, the ammunition boxes and the key card are built procedurally.
 
-## Исходники
+The skin is improved on loading (`src/Skin.cpp`): the palette indices are enlarged four times with the Scale2x algorithm, which keeps the sharp outlines of pixel art without stair-steps; the result is slightly blurred, a fine grain is added on top, and a height map is made from the brightness. The last 32 colours of the Quake palette are marked as glowing. The shader reads the skin with bilinear filtering and uses it for lighting: the normal is tilted by the height map (the relief of seams, rivets and folds), light paint shines more than dark, and glowing texels emit light themselves (the lights on armour, the eyes). The vertex normals are recomputed from the geometry every frame instead of being taken from the Quake table.
 
-| Файл | Назначение |
+The `assets` folder is copied next to the executable during the build. The LibreQuake assets are distributed under the BSD licence: its text and the list of authors are in `assets/LibreQuake-COPYING.txt` and `assets/LibreQuake-CREDITS.txt` and must stay next to the models.
+
+## Source files
+
+| File | Purpose |
 | --- | --- |
-| `src/Level.h` | Таблицы секторов и дверей. Новый сектор начинается здесь |
-| `src/Builder.h`, `Builder.cpp` | Сборка геометрии по видам отделки |
-| `src/Kit.cpp` | Общие детали: стены с проёмами, двери, ящики, бочки, лестницы, настилы, лампы |
-| `src/Intake.cpp`, `Sectors.cpp`, `Annexes.cpp`, `Outskirts.cpp` | Обстановка секторов базы |
-| `src/Foundry.cpp`, `Temple.cpp`, `Glacier.cpp`, `Orbital.cpp`, `Inferno.cpp` | Уровни со второго по шестой |
-| `src/Station.cpp` | Двери, предметы, оружие игрока, ракеты и гранаты, задание |
-| `src/Props.cpp`, `ContactWorld.cpp` | Физика бочек и ящиков: тела, контакты, толчки, детонация |
-| `src/Effects.cpp` | Огонь, дым, искры и обломки взрыва |
-| `src/Skin.cpp` | Улучшение скинов моделей при загрузке |
-| `src/Hud.cpp`, `shaders/hud.glsl`, `shaders/typeface.h` | Интерфейс: меню, шрифт, карта, строка состояния |
-| `src/Items.h` | Таблица предметов, параметры оружия |
-| `src/Navigation.cpp` | Сетка проходимости и поиск пути для противников |
-| `src/Model.cpp` | Загрузчик Quake MDL |
-| `src/Garrison.h`, `Garrison.cpp` | Расстановка и породы противников, клипы анимации, поведение, бой |
-| `src/Player.cpp` | Ходьба, прыжки, лестницы, столкновения |
-| `src/Renderer.cpp`, `shaders/` | Трассировка лучей, материалы, интерфейс |
+| `src/Level.h` | The tables of sectors and doors. A new sector starts here |
+| `src/Builder.h`, `Builder.cpp` | Building the geometry by kind of finish |
+| `src/Kit.cpp` | Shared parts: walls with openings, doors, crates, barrels, stairs, platforms, lamps |
+| `src/Intake.cpp`, `Sectors.cpp`, `Annexes.cpp`, `Outskirts.cpp` | The furnishing of the sectors of the base |
+| `src/Foundry.cpp`, `Temple.cpp`, `Glacier.cpp`, `Orbital.cpp`, `Inferno.cpp` | Levels two to six |
+| `src/Station.cpp` | Doors, items, the player's weapons, rockets and grenades, the objective |
+| `src/Props.cpp`, `ContactWorld.cpp` | The physics of barrels and crates: bodies, contacts, pushes, detonation |
+| `src/Effects.cpp` | Fire, smoke, sparks and debris of an explosion |
+| `src/Skin.cpp` | Improving the skins of the models on loading |
+| `src/Hud.cpp`, `shaders/hud.glsl`, `shaders/typeface.h` | The interface: menu, typeface, map, status bar |
+| `src/Items.h` | The table of items, the weapon parameters |
+| `src/Navigation.cpp` | The walkability grid and path finding for the enemies |
+| `src/Model.cpp` | The Quake MDL loader |
+| `src/Garrison.h`, `Garrison.cpp` | Placement and breeds of the enemies, animation clips, behaviour, combat |
+| `src/Player.cpp` | Walking, jumping, ladders, collisions |
+| `src/Renderer.cpp`, `shaders/` | Ray tracing, materials, the interface |

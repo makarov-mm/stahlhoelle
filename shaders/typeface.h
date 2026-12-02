@@ -10,7 +10,7 @@ inline constexpr Pair glyphs[] = {
 #else
 #undef PAIR
 #define PAIR(a,b) uvec2(a,b)
-const uvec2 heavy[59] = uvec2[](
+const uvec2 heavy[60] = uvec2[](
 #endif
     PAIR(0x00000000u,0x00000000u), //  
     PAIR(0x30303030u,0x30003000u), // !
@@ -70,7 +70,8 @@ const uvec2 heavy[59] = uvec2[](
     PAIR(0xc6c6c6d6u,0xfeeec600u), // W
     PAIR(0xc66c3838u,0x386cc600u), // X
     PAIR(0xcccc7830u,0x30303000u), // Y
-    PAIR(0xfe0c1830u,0x60c0fe00u) // Z
+    PAIR(0xfe0c1830u,0x60c0fe00u), // Z
+    PAIR(0x6c007cc6u,0xfec6c600u) // Ä, which takes the place of [
 #ifdef __cplusplus
 };
 }

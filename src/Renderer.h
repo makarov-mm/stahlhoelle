@@ -62,8 +62,10 @@ class Renderer {
     Buffer waves_, lamps_, hudBuffer_; // hudBuffer_: gpu::HudPacket
     const Scene &level_;
     std::function<void(float)> progress_; // only while the constructor runs
-    // lamps_ holds, for every sector, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]).
+    // lamps_ holds, for every sector, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]). Its own
+    // come first, ownLamps_[r] of them; those of its neighbours shine in only through an open door.
     std::array<unsigned, sector::count + 1> lampOffsets_{};
+    std::array<unsigned, sector::count> ownLamps_{};
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.

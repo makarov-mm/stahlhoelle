@@ -18,7 +18,7 @@ bool inked(ivec2 g,int row) {
     if(g.x<0||g.y<0||g.y>6||g.x>=rowLength(row)*8||g.x%8>6)return false;
     int j=g.x/8;
     uint ch=hud.text[row*int(kTextRowWords)+j/4][j%4];
-    if(ch<32u||ch>90u)return false;
+    if(ch<32u||ch>91u)return false;
     uvec2 bits=heavy[ch-32u];
     uint word=g.y<4?bits.x:bits.y;
     return ((word>>uint(24-8*(g.y%4)+7-g.x%8))&1u)!=0u;

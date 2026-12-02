@@ -50,9 +50,9 @@ fs::path suffix(fs::path file, const wchar_t *ending) {
 } // namespace
 
 fs::path Checkpoint::user_directory() {
-    if (const DWORD size = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", nullptr, 0)) {
+    if (const DWORD size = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", nullptr, 0)) {
         std::wstring path(size, L'\0');
-        DWORD n = GetEnvironmentVariableW(L"UNDERTOW_SAVE_DIR", path.data(), size);
+        DWORD n = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", path.data(), size);
 
         if (n && n < size) {
             path.resize(n);
@@ -65,7 +65,7 @@ fs::path Checkpoint::user_directory() {
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir)))
         return {};
 
-    fs::path result = fs::path(dir) / L"Undertow";
+    fs::path result = fs::path(dir) / L"Verhaengnis";
     CoTaskMemFree(dir);
     return result;
 }
@@ -123,7 +123,7 @@ bool Checkpoint::save(Player &p, Station &s) {
     if (!finite)
         return false;
     const auto data = values.str();
-    const std::string bytes = std::format("UNDERTOW {} {}\n{}", kVersion, checksum(data), data);
+    const std::string bytes = std::format("VERHAENGNIS {} {}\n{}", kVersion, checksum(data), data);
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
@@ -157,9 +157,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     auto split = bytes.find('\n');
     if (split == bytes.npos)
         return false;
-    // Header: "UNDERTOW <version> <checksum of the rest>".
+    // Header: "VERHAENGNIS <version> <checksum of the rest>".
     const std::string payload = bytes.substr(split + 1);
-    if (std::string_view{bytes}.substr(0, split) != std::format("UNDERTOW {} {}", kVersion, checksum(payload)))
+    if (std::string_view{bytes}.substr(0, split) != std::format("VERHAENGNIS {} {}", kVersion, checksum(payload)))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());

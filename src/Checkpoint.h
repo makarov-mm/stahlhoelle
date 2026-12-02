@@ -20,7 +20,7 @@ class Checkpoint {
     Checkpoint(const Checkpoint &) = delete;
     Checkpoint &operator=(const Checkpoint &) = delete;
 
-    // %LOCALAPPDATA%\Undertow, or UNDERTOW_SAVE_DIR if that is set.
+    // %LOCALAPPDATA%\Verhaengnis, or VERHAENGNIS_SAVE_DIR if that is set.
     [[nodiscard]] static std::filesystem::path user_directory();
     [[nodiscard]] Resume load(Player &, Station &, Scene &);
     // False if the slot is not writable, the state is not finite or the file could not be replaced.

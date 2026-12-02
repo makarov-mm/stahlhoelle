@@ -54,11 +54,14 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     // ---- Text, four characters to a word; the typeface has capitals, digits and a little punctuation ----
     constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
     const auto line = [&](std::size_t row, std::string_view text) {
-        const std::size_t count = std::min(text.size(), rowChars);
-        for (std::size_t j = 0; j < count; j++) {
-            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + j / 4];
-            const std::uint32_t code = static_cast<std::uint8_t>(text[j]);
-            (j % 4 == 0 ? word.x : j % 4 == 1 ? word.y : j % 4 == 2 ? word.z : word.w) = code;
+        // Ä is two bytes in UTF-8 and one glyph, which the typeface keeps at 91.
+        std::size_t count = 0;
+        for (std::size_t i = 0; i < text.size() && count < rowChars; i++, count++) {
+            const bool umlaut = text.substr(i, 2) == "Ä";
+            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + count / 4];
+            const std::uint32_t code = umlaut ? 91u : static_cast<std::uint8_t>(text[i]);
+            (count % 4 == 0 ? word.x : count % 4 == 1 ? word.y : count % 4 == 2 ? word.z : word.w) = code;
+            i += umlaut;
         }
         gpu::uvec4 &lengths = packet.lengths[row / 4];
         (row % 4 == 0   ? lengths.x
@@ -66,14 +69,16 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
          : row % 4 == 2 ? lengths.z
                         : lengths.w) = static_cast<std::uint32_t>(count);
     };
-    line(gpu::kTitleRow, "UNDERTOW");
+    line(gpu::kTitleRow, "VERHÄNGNIS");
     if (state.screen == Screen::Game) {
         line(gpu::kSectorRow,
              std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
-        line(gpu::kModeRow, (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT");
+        const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
+        line(gpu::kModeRow,
+             std::format("{}{}", mode, state.framesPerSecond ? std::format("  {} FPS", state.framesPerSecond) : ""));
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
-        line(gpu::kSectorRow, state.screen == Screen::Ending ? "THE END" : "INTAKE 07");
+        line(gpu::kSectorRow, state.screen == Screen::Ending ? "THE END" : "");
     line(gpu::kHealthRow, std::format("{}", state.health));
     line(gpu::kArmourRow, std::format("{}", state.armour));
     line(gpu::kAmmoRow, std::format("{}", state.ammunition));
@@ -102,8 +107,8 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                                         "SPACE - JUMP          W, S - CLIMB",
                                         "LEFT BUTTON - FIRE    1 TO 7 - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",
-                                        "F11 - FULL SCREEN     M - SOUND",
-                                        "R - RESTART"};
+                                        "F4 - FRAME RATE       F11 - FULL SCREEN",
+                                        "M - SOUND             R - RESTART"};
     static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
     for (std::size_t i = 0; i < std::size(manual); i++)
         line(gpu::kHelpRow + i, manual[i]);

@@ -14,7 +14,7 @@
   <PropertyGroup Label="Globals">
     <VCProjectVersion>17.0</VCProjectVersion>
     <ProjectGuid>{173B9E61-D19F-456F-8A76-2D6042582B63}</ProjectGuid>
-    <RootNamespace>Undertow</RootNamespace>
+    <RootNamespace>Verhaengnis</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
     <!-- Always run MSBuild, so the pre-build step picks up shader-only edits. -->
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>

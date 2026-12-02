@@ -268,15 +268,19 @@ void Renderer::createSceneResources(const Scene &scene) {
     const VkDevice device = context_.device();
     UploadBatch upload{context_};
     // From any sector only its own lamps and those of its neighbours are lit, so every sector
-    // gets its own contiguous copy of the lamps it can see.
+    // gets its own contiguous copy of the lamps it can see, its own first.
     std::vector<gpu::Lamp> local;
     for (int r = 0; r < sector::count; r++) {
-        std::size_t offset = 0;
-        for (int j = 0; j < sector::count; j++) {
-            const std::size_t n = scene.lightCounts[j];
-            if (adjoining(r, j))
-                local.append_range(std::span{scene.lamps}.subspan(offset, n));
-            offset += n;
+        for (const bool own : {true, false}) {
+            std::size_t offset = 0;
+            for (int j = 0; j < sector::count; j++) {
+                const std::size_t n = scene.lightCounts[j];
+                if (own ? j == r : j != r && adjoining(r, j))
+                    local.append_range(std::span{scene.lamps}.subspan(offset, n));
+                offset += n;
+            }
+            if (own)
+                ownLamps_[r] = static_cast<unsigned>(local.size()) - lampOffsets_[r];
         }
         lampOffsets_[r + 1] = static_cast<unsigned>(local.size());
     }
@@ -597,23 +601,39 @@ void Renderer::createFrames() {
     }
 }
 
+namespace {
+
+// The sectors that can be seen: the one the player is in, and those behind its doors that are not shut.
+std::array<bool, sector::count> sectorsInView(const FrameState &state) {
+    std::array<bool, sector::count> inView{};
+    inView[static_cast<std::size_t>(state.room)] = true;
+    for (std::size_t i = 0; i < doors.size(); ++i)
+        if (state.lift[i] > 0 && (doors[i].a == state.room || doors[i].b == state.room))
+            inView[static_cast<std::size_t>(doors[i].a)] = inView[static_cast<std::size_t>(doors[i].b)] = true;
+    return inView;
+}
+
+} // namespace
+
 std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const FrameState &state) const {
     std::vector<VkAccelerationStructureInstanceKHR> visible;
     visible.reserve(templates_.size());
+    const auto inView = sectorsInView(state);
+    const auto seen = [&](int room) { return inView[static_cast<std::size_t>(room)]; };
     for (std::size_t i = 0; i < templates_.size(); ++i) {
         const Instance &part = level_.instances[i];
         VkAccelerationStructureInstanceKHR e = templates_[i];
         if (part.motion == Motion::Placed) {
             // Of the key frames of a model only the one on show is in the structure.
             const Placement &place = level_.placements[part.motionIndex];
-            if (!place.shown || place.frame != part.frame || (place.room >= 0 && !adjoining(state.room, place.room)))
+            if (!place.shown || place.frame != part.frame || (place.room >= 0 && !seen(place.room)))
                 continue;
             const Vec3 x = place.x, y = place.y, z = place.z, o = place.origin;
             e.transform = {{{x.x, y.x, z.x, o.x}, {x.y, y.y, z.y, o.y}, {x.z, y.z, z.z, o.z}}};
             visible.push_back(e);
             continue;
         }
-        if (!adjoining(state.room, part.firstRoom) && !adjoining(state.room, part.lastRoom))
+        if (!seen(part.firstRoom) && !seen(part.lastRoom))
             continue;
         const Vec3 p = part.pivot;
         switch (part.motion) {
@@ -845,9 +865,9 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     check(vkBeginCommandBuffer(commandBuffer, &beginInfo));
 
     // The instances only need rewriting when something has moved: a door, the fans, the turbine or anything
-    // the game places. A change of sector or of the placements changes the list of instances, which takes
-    // a full build.
-    const bool relisted = state.room != previous_.room || state.revision != previous_.revision;
+    // the game places. A change of sector, a door that opens or shuts on another sector, or a change of the
+    // placements changes the list of instances, which takes a full build.
+    const bool relisted = state.revision != previous_.revision || sectorsInView(state) != sectorsInView(previous_);
     if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
         state.lift != previous_.lift)
         updateScene(commandBuffer, state, relisted);
@@ -884,8 +904,12 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
         .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room),
                     state.hurt},
         .splash = state.splash,
+        // Behind shut doors the lamps of the neighbours light nothing here.
         .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
-                     lampOffsets_[static_cast<std::size_t>(state.room) + 1]},
+                     std::ranges::count(sectorsInView(state), true) > 1
+                         ? lampOffsets_[static_cast<std::size_t>(state.room) + 1]
+                         : lampOffsets_[static_cast<std::size_t>(state.room)] +
+                               ownLamps_[static_cast<std::size_t>(state.room)]},
         .state = {state.flags, 0, 0, 0},
     };
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;

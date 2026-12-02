@@ -391,6 +391,7 @@ class Garrison {
         float cooldown{}; // seconds until the next attack
         float replan{};   // seconds until the route is looked up again
         float health{};
+        float struck{};     // seconds left of the start that a wound gives the body
         unsigned strikes{}; // of the current attack
         std::vector<Vec3> way;
     };

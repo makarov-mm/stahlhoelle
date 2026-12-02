@@ -16,7 +16,7 @@
 // One-shot actions and relative mouse motion since the previous frame.
 struct Input {
     float dx{}, dy{};
-    bool audio{}, jump{}, path{}, help{}, hud{}, reset{}, fire{};
+    bool audio{}, jump{}, path{}, help{}, hud{}, rate{}, reset{}, fire{};
     int weapon{};          // 1 to 7 if that key was pressed
     int step{};            // -1 for the up arrow, 1 for the down arrow
     bool accept{}, back{}; // Enter; Esc

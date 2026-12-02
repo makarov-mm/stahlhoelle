@@ -24,7 +24,7 @@ constexpr float kFadeTime = 1.8f;                                   // seconds f
 constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f;         // of the body that pushes props aside
 constexpr float kGrenadeBounce = .45f, kGravity = 9.8f;
 constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{110, 52, 14}, kExhaust{7, 3, .8f},
-    kArcFlash{6, 12, 26};
+    kArcFlash{6, 12, 26}, kWoundFlash{16, 2.2f, 1.4f};
 constexpr Vec3 kChest{0, .9f, 0};
 
 // The rounds in the backpack of each kind of enemy, by Ammo; a dog carries nothing.
@@ -409,6 +409,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     if (const float enemy = garrison_.nearest(scene, eye, direction, limit); enemy < limit) {
         garrison_.shoot(scene, eye, direction, limit, damage, combat);
         drop(combat.falls);
+        flash(eye + direction * (enemy - .2f), kWoundFlash, kFlashLife * 2); // the wound shows red for a moment
         return enemy;
     }
     if (limit >= reach)

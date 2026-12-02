@@ -20,9 +20,11 @@ constexpr float kEngage = 16.f, kHold = 8.f;    // a guard fires within the firs
 constexpr float kBiteReach = 1.35f;
 constexpr float kChest = 1.1f, kPlayerEyes = 1.5f; // heights above the feet
 constexpr float kPlayerRadius = .3f, kPlayerHeight = 1.65f;
-constexpr float kProjectileLife = 3; // seconds
-constexpr float kGravity = 9.8f;     // on a grenade, m/s^2
-constexpr float kReplan = .4f;       // seconds between route look-ups
+constexpr float kProjectileLife = 3;           // seconds
+constexpr float kGravity = 9.8f;               // on a grenade, m/s^2
+constexpr float kReplan = .4f;                 // seconds between route look-ups
+constexpr float kBuild = .08f;                 // no two of a kind are the same size: up to this share either way
+constexpr float kStruck = .12f, kStart = .07f; // seconds a wounded body swells for, and by what share
 
 float planar(Vec3 v) { return std::hypot(v.x, v.z); }
 
@@ -186,6 +188,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
 void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     Enemy &enemy = enemies_[i];
     enemy.health -= damage;
+    enemy.struck = kStruck;
     if (!std::exchange(enemy.aware, true))
         combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
     enemy.clock = 0;
@@ -274,6 +277,11 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
         box.hi = enemy.position + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
         Placement placement{.shown = true, .frame = enemy.picture, .room = sectorAt(enemy.position)};
         placement.stand(enemy.position, enemy.yaw);
+        enemy.struck = std::max(0.f, enemy.struck - dt);
+        const float size = (1 + kBuild * (float(i * 37 % 17) / 8 - 1)) * (1 + kStart * enemy.struck / kStruck);
+        placement.x = placement.x * size;
+        placement.y = placement.y * size;
+        placement.z = placement.z * size;
         scene.place(scene.slots.enemies + static_cast<unsigned>(i), placement);
     }
 

@@ -47,7 +47,23 @@ void main() {
     hit.albedo = instance.albedo.rgb;
     hit.reflectivity = instance.albedo.a;
     hit.glow = 0.0;
+    hit.lift = vec3(0.0);
     if (instance.skin.y != 0u) {
+        // A model has few triangles and is meant to look round. Light and shadow are worked out from a point
+        // lifted off the flat triangle towards the surface that its vertex normals describe; otherwise every
+        // triangle that the smooth normal calls lit but that faces away from the lamp shades itself, and the
+        // edge of the shadow shows the polygons.
+        vec3 onFace = p0 * w.x + p1 * w.y + p2 * w.z;
+        vec3 lift = vec3(0.0);
+        for (int k = 0; k < 3; k++) {
+            vec3 normal = normalize(vertexVector(triangle[k], 3u));
+            vec3 from = onFace - (k == 0 ? p0 : k == 1 ? p1 : p2);
+            lift += w[k] * (from - min(0.0, dot(from, normal)) * normal);
+        }
+        hit.lift = mat3(gl_ObjectToWorldEXT) * lift;
+        // The rim catches a little light of its own, so that a dark figure stands out from a dark wall.
+        float rim = 1.0 - abs(dot(n, dir));
+        hit.glow = kRimGlow * rim * rim * rim;
         vec2 corner[3];
         vec2 uv = vec2(0.0);
         for (int k = 0; k < 3; k++) {
