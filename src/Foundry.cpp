@@ -225,7 +225,7 @@ void buildYard(Builder &b) {
     constexpr int id = sector::yard;
     const Sector &s = sectors[id];
     b.group(id);
-    shell(b, id, Cobble, false, {Brick, Sky, Timber, false});
+    shell(b, id, Cobble, false, {Brick, Iron, Timber, false});
     // Evening light from above, and lamp posts in the corners of the square.
     b.light({62, 13.4f, 146}, kDusk, 1.6f);
     b.light({52, 12.6f, 136}, {22, 15, 10}, 1.2f);
@@ -537,6 +537,13 @@ void buildStables(Builder &b) {
         lantern(b, {x - 2, F + 3.4f, 184.f});
     }
 }
+
+void dressFoundryRoom(Builder &b, int room) {
+    const auto &s = sectors[room];
+    furnace(b, {s.x0 + 4, floorY, s.z0 + 3}, {0, 0, 1}, s.roof);
+}
+
+void buildFoundryEntrance(Builder &b) { buildCellar(b); }
 
 void buildFoundry(Builder &b) {
     buildCellar(b);

@@ -1,5 +1,7 @@
 #pragma once
+#include "Level.h"
 #include <filesystem>
+#include <functional>
 
 class Player;
 class Station;
@@ -15,7 +17,8 @@ class Checkpoint {
         damaged // neither could be read; both are kept until confirmNewGame()
     };
     // An empty directory gives a slot that never loads or saves.
-    explicit Checkpoint(const std::filesystem::path &directory);
+    explicit Checkpoint(const std::filesystem::path &directory,
+                        std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild = {});
     ~Checkpoint();
     Checkpoint(const Checkpoint &) = delete;
     Checkpoint &operator=(const Checkpoint &) = delete;
@@ -33,6 +36,8 @@ class Checkpoint {
     std::filesystem::path file_;
     void *lock_{}; // handle of the lock file
     bool preserveDamaged_{}, useBackup_{};
-    template <class Visit> static void fields(Visit &, Player &, Station &);
-    static bool restore(const std::filesystem::path &, Player &, Station &, Scene &);
+    template <class Visit> static void fields(Visit &, Player &, Station &, bool old = false);
+    template <class Visit> static bool simulation(Visit &, Player &, Station &);
+    std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild_;
+    bool restore(const std::filesystem::path &, Player &, Station &, Scene &);
 };

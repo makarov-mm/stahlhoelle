@@ -120,8 +120,9 @@ class Cast {
                              std::make_move_iterator(part.meshes.end()));
         return parts;
     }
-    void show(const Parts &parts, unsigned slot) {
+    void show(const Parts &parts, unsigned slot, unsigned frame = 0) {
         for (Instance instance : parts.instances) {
+            instance.frame = frame;
             instance.motionIndex = slot;
             scene_.instances.push_back(instance);
         }
@@ -167,6 +168,16 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
         progress(loaded++ / animated);
         return cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
     });
+    for (auto mesh : bodies[static_cast<std::size_t>(Kind::Rotfish)].pictures) {
+        const auto &vertices = scene.meshes[mesh].vertices;
+        Box b{vertices.front().position, vertices.front().position};
+        for (auto &vertex : vertices) {
+            const auto v = vertex.position;
+            b.lo = {std::min(b.lo.x, v.x), std::min(b.lo.y, v.y), std::min(b.lo.z, v.z)};
+            b.hi = {std::max(b.hi.x, v.x), std::max(b.hi.y, v.y), std::max(b.hi.z, v.z)};
+        }
+        scene.fishFrames.push_back(b);
+    }
     scene.slots.enemies = static_cast<unsigned>(scene.placements.size());
     scene.firstMovingBox = scene.collision.size();
     for (const Spawn &spawn : spawns) {
@@ -313,9 +324,35 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     const Cast::Parts fuel = cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }),
                       drum = cast.make([](Builder &b) { barrelParts(b, {}, Olive); }),
                       box = cast.make([](Builder &b) { crate(b, {}, {1, 1, 1}, Olive); });
+    const auto mineral = [&](Finish finish) {
+        return cast.make([&](Builder &b) {
+            for (int branch = 0; branch < 5; ++branch) {
+                const float a = tau * branch / 5.f;
+                const Vec3 foot{.18f * std::cos(a), 0, .18f * std::sin(a)};
+                const float h = branch == 0 ? 1.f : .46f + .10f * branch;
+                const Vec3 crown = foot + Vec3{.1f * std::cos(a), h * .68f, .1f * std::sin(a)};
+                const Vec3 tip = crown + Vec3{.1f * std::cos(a), h * .32f, .1f * std::sin(a)};
+                for (int j = 0; j < 6; ++j) {
+                    const auto ring = [](int n) {
+                        const float t = tau * n / 6.f;
+                        return Vec3{.13f * std::cos(t), 0, .13f * std::sin(t)};
+                    };
+                    const auto u = ring(j), v = ring(j + 1);
+                    b.quad(finish, foot + u, crown + u, crown + v, foot + v);
+                    b.triangle(finish, crown + u, tip, crown + v);
+                }
+            }
+        });
+    };
+    const auto crystal = mineral(Ice), relic = mineral(Gold);
     scene.slots.props = static_cast<unsigned>(scene.placements.size());
     for (const Prop &prop : scene.props)
-        cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, cast.slot());
+        cast.show(prop.kind == Prop::Kind::Fuel      ? fuel
+                  : prop.kind == Prop::Kind::Drum    ? drum
+                  : prop.kind == Prop::Kind::Crystal ? crystal
+                  : prop.kind == Prop::Kind::Relic   ? relic
+                                                     : box,
+                  cast.slot());
 
     // ---- The player's rockets (picture 0) and grenades (picture 1) ----
     const Cast::Loaded missile = cast.load("missile.mdl");
@@ -348,6 +385,18 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     }),
                                     kDebris);
 
+    for (unsigned frame = 1; frame <= 2; ++frame) {
+        auto shard = cast.make([&](Builder &b) {
+            const auto f = frame == 1 ? Ice : Gold;
+            const Vec3 a{-.08f, 0, -.05f}, c{.09f, 0, -.03f}, d{0, .02f, .06f}, tip{.04f, .22f, 0};
+            b.triangle(f, a, tip, c);
+            b.triangle(f, c, tip, d);
+            b.triangle(f, d, tip, a);
+            b.triangle(f, a, c, d);
+        });
+        for (unsigned n = 0; n < kDebris; ++n)
+            cast.show(shard, scene.slots.debris + n, frame);
+    }
     // ---- The arc of the thunderbolt: one metre along +X, stretched to its length ----
     scene.slots.beam = cast.slot();
     cast.show(cast.make([](Builder &b) {
@@ -366,35 +415,123 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     };
     report(0);
     Builder base;
-    buildIntake(base);
-    buildLoadingBay(base);
-    buildReactor(base);
-    buildCommandDeck(base);
-    buildArmory(base);
-    buildHangar(base);
-    buildBarracks(base);
-    buildGenerator(base);
-    buildDepot(base);
-    buildLaboratory(base);
-    buildPumps(base);
-    buildGateway(base);
-    buildFoundry(base);
-    buildTemple(base);
-    buildGlacier(base);
-    buildOrbital(base);
-    buildInferno(base);
-    buildBaseWing(base);
-    buildFoundryWing(base);
-    buildTempleWing(base);
-    buildGlacierWing(base);
-    buildOrbitalWing(base);
-    buildInfernoWing(base);
-    buildReservoirWing(base);
-    buildArchiveWing(base);
-    buildCitadelWing(base);
+    if (currentLayout == LayoutVersion::WholeLevel)
+        buildWholeCampaign(base);
+    else {
+        buildIntake(base);
+        buildLoadingBay(base);
+        buildReactor(base);
+        buildCommandDeck(base);
+        buildArmory(base);
+        buildHangar(base);
+        buildBarracks(base);
+        buildGenerator(base);
+        buildDepot(base);
+        buildLaboratory(base);
+        buildPumps(base);
+        buildGateway(base);
+        buildFoundry(base);
+        buildTemple(base);
+        buildGlacier(base);
+        buildOrbital(base);
+        buildInferno(base);
+        buildBaseWing(base);
+        buildFoundryWing(base);
+        buildTempleWing(base);
+        buildGlacierWing(base);
+        buildOrbitalWing(base);
+        buildInfernoWing(base);
+        buildReservoirWing(base);
+        buildArchiveWing(base);
+        buildCitadelWing(base);
+        buildGeneratedRooms(base);
+    }
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
         portal(base, i);
     Scene scene = base.finish();
+    // Reserve room on both sides of each panel for a player approaching the door sensor.
+    for (auto &prop : scene.props) {
+        const int room = sectorAt(prop.base);
+        const auto obstructsDoor = [&](Vec3 p) {
+            return std::ranges::any_of(
+                doors, [&](const Door &d) { return (d.a == room || d.b == room) && d.distance(p) < 3.2f + prop.half; });
+        };
+        const bool blocks = obstructsDoor(prop.base);
+        const auto clear = [&](Vec3 p) {
+            if (!sectors[room].contains(p.x, p.z, -(prop.half + .5f)) || obstructsDoor(p))
+                return false;
+            for (const auto &box : scene.collision)
+                if (box.hi.y > p.y + .15f && box.lo.y < p.y + prop.height && p.x + prop.half > box.lo.x &&
+                    p.x - prop.half < box.hi.x && p.z + prop.half > box.lo.z && p.z - prop.half < box.hi.z)
+                    return false;
+            return true;
+        };
+        if (!blocks) {
+            if (room < sector::authoredCount && prop.kind <= Prop::Kind::Crate) {
+                const unsigned index = static_cast<unsigned>(&prop - scene.props.data());
+                // Only rearrange floor props that have a clear, supported footprint at the new location.
+                const float a = tau * float((campaignSeed ^ (index * 2654435761u)) % 97) / 97.f;
+                const auto p = prop.base + Vec3{1.7f * std::cos(a), 0, 1.7f * std::sin(a)};
+                const bool supported = std::ranges::any_of(scene.solids[room], [&](std::size_t id) {
+                    const auto &floor = scene.collision[id];
+                    return std::abs(floor.hi.y - p.y) < .06f && p.x - prop.half >= floor.lo.x &&
+                           p.x + prop.half <= floor.hi.x && p.z - prop.half >= floor.lo.z &&
+                           p.z + prop.half <= floor.hi.z;
+                });
+                if (supported && clear(p) && std::ranges::none_of(scene.props, [&](const Prop &other) {
+                        return &other != &prop && length(p - other.base) < prop.half + other.half + .25f;
+                    }))
+                    prop.base = p;
+            }
+            continue;
+        }
+        bool moved = false;
+        for (float radius = 1; radius <= 16 && !moved; radius += 1)
+            for (int i = 0; i < 16 && !moved; ++i) {
+                const auto p = prop.base + Vec3{radius * std::cos(i * tau / 16), 0, radius * std::sin(i * tau / 16)};
+                if (clear(p)) {
+                    prop.base = p;
+                    moved = true;
+                }
+            }
+    }
+    // Fit supply drops to solid ground and keep them clear of furniture, door sensors and pits.
+    for (std::size_t i = currentLayout == LayoutVersion::WholeLevel ? 0 : authoredPickups.size(); i < pickups.size();
+         ++i) {
+        auto &p = pickups[i].at;
+        if (p.y > floorY + .1f)
+            continue;
+        const int room = pickupRooms[i];
+        const auto clear = [&](Vec3 at) {
+            if (!sectors[room].contains(at.x, at.z, -1.2f))
+                return false;
+            for (const auto &door : doors)
+                if ((door.a == room || door.b == room) && door.distance(at) < 2.5f)
+                    return false;
+            bool floor = false;
+            for (auto id : scene.solids[room]) {
+                const auto &b = scene.collision[id];
+                if (at.x + .42f <= b.lo.x || at.x - .42f >= b.hi.x || at.z + .42f <= b.lo.z || at.z - .42f >= b.hi.z)
+                    continue;
+                if (b.lo.y < at.y + 1.6f && b.hi.y > at.y + .16f)
+                    return false;
+                floor |= std::abs(b.hi.y - at.y) < .12f && at.x >= b.lo.x && at.x <= b.hi.x && at.z >= b.lo.z &&
+                         at.z <= b.hi.z;
+            }
+            return floor && std::ranges::none_of(scene.props, [&](const Prop &prop) {
+                       return length(prop.base - at) < prop.half + .7f;
+                   });
+        };
+        bool fits = clear(p);
+        for (float radius = 1; radius < 34 && !fits; radius += 1.f)
+            for (int j = 0; j < 16 && !fits; ++j) {
+                auto at = p + Vec3{radius * std::cos(j * tau / 16), 0, radius * std::sin(j * tau / 16)};
+                if (clear(at)) {
+                    p = at;
+                    fits = true;
+                }
+            }
+    }
     addWallPanels(scene, assets);
     // Most of the time goes into the models: their skins are refined and their frames blended.
     cast(scene, assets, [&](float done) { report(.06f + .84f * done); });

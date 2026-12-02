@@ -18,11 +18,11 @@ template <class T, std::size_t... N> consteval auto combine(const std::array<T, 
     return result;
 }
 } // namespace population
-inline constexpr auto spawns =
+inline constexpr auto authoredSpawns =
     population::combine(population::base::spawns, population::foundry::spawns, population::temple::spawns,
                         population::glacier::spawns, population::orbital::spawns, population::inferno::spawns,
                         population::reservoir::spawns, population::archive::spawns, population::citadel::spawns);
-inline constexpr auto pickups =
+inline constexpr auto authoredPickups =
     population::combine(population::base::pickups, population::foundry::pickups, population::temple::pickups,
                         population::glacier::pickups, population::orbital::pickups, population::inferno::pickups,
                         population::reservoir::pickups, population::archive::pickups, population::citadel::pickups);
@@ -32,5 +32,8 @@ template <class T, std::size_t N> auto homeRooms(const std::array<T, N> &entries
     std::ranges::transform(entries, rooms.begin(), [&](const T &entry) { return sectorAt(entry.*position); });
     return rooms;
 }
-inline const auto spawnRooms = homeRooms(spawns, &Spawn::post);
-inline const auto pickupRooms = homeRooms(pickups, &Pickup::at);
+inline std::array<Spawn, authoredSpawns.size() + sector::authoredCount + 9> spawns{};
+inline constexpr int suppliesPerRoom = 4;
+inline std::array<Pickup, authoredPickups.size() + (suppliesPerRoom + 2) * sector::authoredCount> pickups{};
+inline std::array<int, spawns.size()> spawnRooms{};
+inline std::array<int, pickups.size()> pickupRooms{};

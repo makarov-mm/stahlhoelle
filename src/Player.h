@@ -39,5 +39,6 @@ class Player {
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
     float stairOffset_{}; // eases the camera over steps
+    bool poolWading_{};
     float punch_{};       // recoil, radians
 };

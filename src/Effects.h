@@ -10,6 +10,7 @@
 class Effects {
   public:
     // A fireball of about `radius` metres with sparks, wreckage and the smoke that is left of it.
+    void shatter(Vec3 centre, bool ice);
     void burst(Vec3 centre, float radius);
     // A wisp of smoke, as behind a rocket.
     void smoke(Vec3 at, float size);
@@ -20,6 +21,7 @@ class Effects {
     void track(Scene &, Vec3 feet, Vec3 velocity, float dt);
 
   private:
+    friend class Checkpoint;
     struct Puff {
         Vec3 at{}, velocity{};
         float age = 1, life = 0; // seconds; nothing is drawn once the age has reached the life
@@ -36,7 +38,7 @@ class Effects {
         float size{};
         bool print{};
         std::size_t collider = ~std::size_t{};
-        float surfaceHeight{};
+        Vec3 surfaceOrigin{};
         Vec3 heading{};
     };
     void mark(Scene &, Vec3 point, Vec3 normal, float size, bool print, int prop, std::size_t collider);
@@ -49,6 +51,7 @@ class Effects {
     struct Chunk {
         Vec3 at, velocity;
         float life{}, turn{}, spin{};
+        unsigned frame{};
     };
     [[nodiscard]] float random();         // 0 .. 1
     [[nodiscard]] Vec3 scatter(float up); // a random direction, raised by `up`

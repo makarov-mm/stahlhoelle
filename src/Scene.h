@@ -83,7 +83,7 @@ struct Box {
 // Something loose that the physics pushes about: a barrel of fuel (which blows up when shot), an empty
 // drum or a crate.
 struct Prop {
-    enum class Kind { Fuel, Drum, Crate };
+    enum class Kind { Fuel, Drum, Crate, Crystal, Relic };
     Kind kind;
     Vec3 base;    // middle of its underside, where it stands at the start
     float half;   // radius of a barrel, half the side of a crate
@@ -139,11 +139,13 @@ struct Scene {
 
     // ---- Built once ----
     std::vector<PoolSurface> pools;
+    std::vector<Box> fishFrames;                                // local bounds of each animated swimming pose
     std::array<std::vector<std::size_t>, sector::count> solids; // boxes that can be touched from each sector
     std::vector<Vec3> ladders;                                  // foot of each ladder
     struct Lift {
         std::size_t collider;
         float base, offset, delta;
+        float slide{}, startX{}, shift{}, stepX{};
     };
     std::vector<Lift> lifts;
     std::vector<Vec3> terminals;

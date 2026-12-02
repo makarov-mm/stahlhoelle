@@ -29,13 +29,16 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     }
     for (std::size_t i = 0; i < doors.size(); i++)
         if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
-            packet.links[links++] = {doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
-                                     float(doors[i].alongX)};
+            packet.links[links++] = {
+                doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
+                2.f * std::round(4.f + 1.1f * std::max(sectors[doors[i].a].roof, sectors[doors[i].b].roof) +
+                                 (doors[i].a == state.room || doors[i].b == state.room ? 6.f : 0.f)) +
+                    float(doors[i].alongX)};
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
     // Seen from the south-east, a base of X by Z metres is (X + Z) / 2 across and half as much down; the
     // panel has 104 HUD pixels either side of its middle.
     const float reach = ((x1 - x0) + (z1 - z0)) * .5f;
-    packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 104 / reach, 0};
+    packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 104 / reach, 10.f + sectors[state.room].roof * 1.1f};
     packet.screen = {state.fade, float(state.screen), float(state.chosen),
                      float(std::min(state.lines.size(), std::size_t{gpu::kMenuRows}))};
 

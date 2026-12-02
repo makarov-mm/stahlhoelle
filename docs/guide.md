@@ -1,21 +1,21 @@
 # Campaign guide
 
-You enter the water intake carrying an axe. Cross onto the west gallery to find the shotgun. The loading-bay loft holds the double shotgun. Another copy waits in Signal Relay on the way to Dispatch.
+Start with the axe in the water intake. Cross onto the west gallery for the shotgun. The first level also holds a double shotgun. Missed weapons return in later caches. A weapon disappears from the other caches once you own it.
 
-| Level | Sectors | Find the key in | Defeat the guards in | First weapons or resupply |
+| Level | Rooms | Entry room | Portal guards | New weapon |
 | --- | ---: | --- | --- | --- |
-| 1. Base | 17 | Dispatch | Cargo Depot | Shotgun and double shotgun |
-| 2. Foundry | 15 | Assay office | Stables | Nailgun |
-| 3. Temple | 14 | Oracle | Library | Super nailgun |
-| 4. Glacier | 12 | Weather watch | Drill Hall | Grenade launcher |
-| 5. Orbital | 12 | Flight control | Engine Room | Earlier guns return |
-| 6. Inferno | 12 | Branding hall | Cathedral | Rocket launcher |
-| 7. Reservoir | 12 | Flood control | Penstock | Thunderbolt |
-| 8. Archive | 12 | Cipher lab | Custodians | Full arsenal returns |
-| 9. Citadel | 12 | Crown vault | Praetorians | Full arsenal returns |
+| Base | 34 | Intake | Cargo Depot | Shotgun and double shotgun |
+| Foundry | 30 | Cellar | Stables | Nailgun |
+| Temple | 28 | Antechamber | Library | Super nailgun |
+| Glacier | 24 | Landing | Drill Hall | Grenade launcher |
+| Orbital | 24 | Airlock | Engine Room | Earlier guns return |
+| Inferno | 24 | Threshold | Cathedral | Rocket launcher |
+| Reservoir | 24 | Spillway | Penstock | Thunderbolt |
+| Archive | 24 | Receiving | Custodians | Full arsenal |
+| Citadel | 24 | Breach | Praetorians | Full arsenal |
 
-On the base, leave the Command Deck through its north service door. In the Foundry the extension begins in the Coal Mine, in the Temple in the Tomb of Kings, on the Glacier in the Crevasse, on the Orbital station in the Observatory and in the Inferno in the Forge of Souls.
+Starting a new campaign redraws the rooms and doorways between the entrance and the portal on every level. Branches and shortcuts connect workshops, galleries, pools and freight docks. Look for the key while exploring the unlocked rooms. It opens the way into the guard hall. Defeat the marked guards to activate the portal beyond them. Continuing a saved game restores that run’s map. The map shows doors in amber when closed, green when open and red when locked.
 
-Look for a raised maintenance deck in the third room of each new wing. The ladder and freight lift lead to armour and a protective ward. Its timer counts down during play. The status display near a rift reports how many of its designated guards remain. Red diamonds on the map track them in the approach and portal chamber. A dark red rift is sealed. Once the key is held and the guards are dead, its centre lights up.
+Freight lifts rise for three seconds, wait for three, descend and wait again. Walk straight onto the landing while the deck is level. In transfer docks, climb the ladder, ride the horizontal ferry and collect thirty seconds of protection from the far deck. Water treatment rooms have a shallow access stair and patrolling Rotfish.
 
-The eight starting slots on the HUD correspond to keys 1 through 8. Only acquired weapons occupy a visible slot. A repeat pickup of an owned weapon replenishes its ammunition when there is room. Ammunition in a fallen enemy's pack is limited to types used by the guns you own.
+Select a difficulty at New Game. Normal uses the original enemy health and incoming damage. The generation budget counts the shotgun shells needed per enemy and supplies at least 65 percent extra per level. Other weapons and dropped backpacks add to this reserve. Partly collected ammunition boxes keep their unused rounds. Press 1 through 8 to select an acquired weapon.

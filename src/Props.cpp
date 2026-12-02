@@ -75,6 +75,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
     }
     for (const auto &platform : scene.lifts) {
         const Box &box = scene.collision[platform.collider];
+        walls_[platform.collider].p.x = (box.lo.x + box.hi.x) * .5;
         walls_[platform.collider].height = (box.lo.y + box.hi.y) * .5;
     }
     walkers_.resize(walkers.size());
@@ -111,7 +112,22 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         body.height = item.y + scene.props[i].height * .5;
         body.vertical_extent = scene.props[i].height * .9;
         if (!body.sleeping) {
-            movingRooms.set(sectorAt(middle(i)));
+            const auto room = sectorAt(middle(i));
+            movingRooms.set(room);
+            // A loose drum knocked into a door rolls back off the sill before it can come to rest.
+            for (auto id : roomDoors[room]) {
+                const auto &door = doors[id];
+                const auto at = middle(i);
+                if (door.distance(at) >= 2.2f + scene.props[i].half || item.y > floorY + 1.f)
+                    continue;
+                const double side = door.alongX ? at.z - door.z : at.x - door.x;
+                double &speed = door.alongX ? body.v.z : body.v.x;
+                const double outward = std::copysign(1., side);
+                if (speed * outward < 1.6) {
+                    speed += outward * 8. * dt;
+                    body.wake();
+                }
+            }
             // The deck brakes whatever slides or spins on it.
             const double speed = body.v.length();
             body.v *= speed > 1e-6 ? std::max(0., speed - kDrag * dt) / speed : 0.;
@@ -119,7 +135,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         }
         bodies_.push_back(&body);
     }
-    if (movingRooms.any()) {
+    if (dt > 0 && movingRooms.any()) {
         for (Body &body : walkers_)
             bodies_.push_back(&body);
         // Only static boxes near an awake body can contribute a contact.
@@ -169,7 +185,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         Placement placement{.shown = !item.gone};
         placement.stand({float(item.body.p.x), item.y, float(item.body.p.z)}, float(item.body.angle));
         placement.room = sectorAt(placement.origin);
-        if (prop.kind == Prop::Kind::Crate) { // the model of a crate is a cube of one metre
+        if (prop.kind >= Prop::Kind::Crate) { // the model of a crate is a cube of one metre
             placement.x = placement.x * (prop.half * 2);
             placement.y = placement.y * prop.height;
             placement.z = placement.z * (prop.half * 2);
@@ -186,7 +202,7 @@ bool Scene::strikeProp(std::size_t i, Vec3 at, Vec3 way, float &distance, Vec3 &
         return false;
     const auto &prop = props[i];
     const Vec3 o = p.toLocal(at - p.origin), d = p.toLocal(way);
-    const bool crate = prop.kind == Prop::Kind::Crate;
+    const bool crate = prop.kind >= Prop::Kind::Crate;
     const float r = crate ? .5f : prop.half, h = crate ? 1.f : prop.height;
     const Box bounds{{-r, 0, -r}, {r, h, r}};
     const float t = bounds.enteredBy(o, d, distance);
@@ -245,6 +261,10 @@ void Props::hit(std::size_t which, Vec3 point, Vec3 direction, float damage) {
     const Vec2 push = Vec2{direction.x, direction.z} * double(damage * kShotPush);
     const Vec3 lever = point - middle(which);
     item.body.apply_impulse(push, {lever.x, lever.z});
+    if (scene_->props[which].kind >= Prop::Kind::Crystal && !item.gone && (item.health -= damage) <= 0) {
+        item.gone = true;
+        shards.emplace_back(middle(which), scene_->props[which].kind == Prop::Kind::Crystal);
+    }
     if (scene_->props[which].kind == Prop::Kind::Fuel && (item.health -= damage) <= 0 && item.fuse < 0)
         item.fuse = 0;
 }
@@ -259,6 +279,10 @@ void Props::blast(Vec3 centre, float radius, float damage) {
         const Vec2 flat{away.x, away.z};
         item.body.apply_impulse(flat.unit() * double(damage * kBlastPush * part), Vec2{.05, -.04});
         item.fall = std::max(item.fall, 4.5f * part);
+        if (scene_->props[i].kind >= Prop::Kind::Crystal && !item.gone && (item.health -= damage * part) <= 0) {
+            item.gone = true;
+            shards.emplace_back(middle(i), scene_->props[i].kind == Prop::Kind::Crystal);
+        }
         if (scene_->props[i].kind == Prop::Kind::Fuel && item.fuse < 0 && (item.health -= damage * part) <= 0)
             item.fuse = kFuse;
     }

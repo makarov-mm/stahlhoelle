@@ -21,6 +21,7 @@
 #include <numbers>
 #include <optional>
 #include <print>
+#include <random>
 #include <shellapi.h> // needs <windows.h>, which Window.h provides
 #include <span>
 #include <stdexcept>
@@ -41,10 +42,12 @@ constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2, 0, 1, 2}, kLockK
 
 // Where a door is heard from.
 constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
-constexpr char kUsage[] = "Use --capture FILE.bmp [--level 1..9] [--pt] [--frames N] [--clean] or --check-campaign";
+constexpr char kUsage[] =
+    "Use --capture FILE.bmp [--level 1..9] [--seed N] [--pt] [--frames N] [--clean] or --check-campaign";
 
 struct Options {
     std::filesystem::path capture; // render `frames` frames, save the last one here and quit
+    std::optional<unsigned> seed;
     bool checkCampaign{};
     int captureLevel = 0;
     int frames = 48;
@@ -72,6 +75,14 @@ Options options() {
             if (*end || n < 1 || n > kLevels)
                 throw std::runtime_error(kUsage);
             opts.captureLevel = static_cast<int>(n - 1);
+        } else if (arg == L"--seed" && hasValue) {
+            wchar_t *end = nullptr;
+            const auto digits = args[++i];
+            errno = 0;
+            const unsigned long value = std::wcstoul(digits, &end, 10);
+            if (end == digits || *digits == L'-' || *end || errno == ERANGE)
+                throw std::runtime_error(kUsage);
+            opts.seed = value;
         } else if (arg == L"--frames" && hasValue) {
             const wchar_t *text = args[++i];
             wchar_t *end = nullptr;
@@ -140,7 +151,7 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 
 void run(const Options &opt) {
     if (opt.checkCampaign) {
-        checkCampaign(executableDirectory() / "assets");
+        checkCampaign(executableDirectory() / "assets", opt.seed.value_or(173));
         return;
     }
     using Clock = std::chrono::steady_clock;
@@ -149,11 +160,21 @@ void run(const Options &opt) {
     // Loading takes a while; the window shows how far it has got.
     window.showProgress(0, L"STARTING VULKAN");
     VulkanContext context{window.instance(), window.handle()};
-    Scene scene = buildBase(executableDirectory() / "assets",
-                            [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
-    Renderer render{context, scene, executableDirectory() / "shaders",
-                    [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); }};
-    window.endProgress();
+    Scene scene;
+    std::optional<Renderer> render;
+    auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
+                          LayoutVersion format = LayoutVersion::WholeLevel) {
+        render.reset();
+        scene = Scene{};
+        generateCampaign(seed, skill, rolls, format);
+        scene = buildBase(executableDirectory() / "assets",
+                          [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
+        render.emplace(context, scene, executableDirectory() / "shaders",
+                       [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
+        window.endProgress();
+    };
+    buildWorld(opt.seed.value_or(capture ? 173u : std::random_device{}()), Difficulty::Normal);
+    bool freshPreview = true;
     Sound sound(!capture, executableDirectory() / "assets");
     Player player;
     Station station;
@@ -180,10 +201,10 @@ void run(const Options &opt) {
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
     if (!capture)
-        checkpoint.emplace(Checkpoint::user_directory());
+        checkpoint.emplace(Checkpoint::user_directory(), buildWorld);
 
     // ---- The menu: the game starts in it, and Esc comes back to it ----
-    enum class Mode { Menu, About, Playing, Ending };
+    enum class Mode { Menu, Skill, About, Playing, Ending };
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
@@ -222,7 +243,7 @@ void run(const Options &opt) {
             sound.toggle();
         if (input.path) {
             state.flags ^= kPathTraced;
-            render.resetAccumulation();
+            render->resetAccumulation();
         }
         const bool pathTraced = (state.flags & kPathTraced) != 0;
         // Let the first capture frame populate actors and items before accumulating a still.
@@ -249,12 +270,11 @@ void run(const Options &opt) {
             waveClock = stepClock = stepSplash = pace = 0;
             doorDirection.fill(0);
             jumping = false;
-            render.resetAccumulation();
+            render->resetAccumulation();
         };
         if (input.reset && !capture && mode == Mode::Playing && window.confirmRestart()) {
-            restart();
-            checkpoint->confirmNewGame();
-            saveGame();
+            mode = Mode::Skill;
+            chosen = 1;
         }
 
         // ---- Menu ------------------------------------------------------------------
@@ -276,12 +296,10 @@ void run(const Options &opt) {
                 if (choice == "RESUME")
                     mode = Mode::Playing;
                 else if (choice == "NEW GAME") {
-                    restart();
-                    checkpoint->confirmNewGame();
-                    begun = true;
-                    mode = Mode::Playing;
+                    mode = Mode::Skill;
                 } else if (choice == "LOAD GAME") {
                     restart();
+                    freshPreview = false;
                     const auto resumed = checkpoint->load(player, station, scene);
                     if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
                         begun = true;
@@ -296,7 +314,28 @@ void run(const Options &opt) {
                     mode = Mode::About;
                 else
                     window.close();
+                chosen = mode == Mode::Skill ? 1 : 0;
+            }
+        } else if (mode == Mode::Skill) {
+            lines = {"EASY", "NORMAL", "HARD", "HELL"};
+            chosen = (chosen + input.step + 4) % 4;
+            if (input.back) {
+                mode = Mode::Menu;
                 chosen = 0;
+            } else if (input.accept) {
+                const auto selected = static_cast<Difficulty>(chosen);
+                if (!freshPreview)
+                    buildWorld(std::random_device{}(), selected);
+                else
+                    setDifficulty(selected);
+                freshPreview = false;
+                restart();
+                checkpoint->confirmNewGame();
+                begun = true;
+                mode = Mode::Playing;
+                chosen = 0;
+                station.tick(scene, player.position(), 0);
+                saveGame();
             }
         } else if (mode == Mode::About) {
             lines = {"ABOUT VERHÄNGNIS",
@@ -319,7 +358,7 @@ void run(const Options &opt) {
                      "",
                      row("TIME", std::format("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)),
                      row("ENEMIES KILLED", std::format("{} OF {}", station.fallen(), spawns.size())),
-                     row("ITEMS FOUND", std::format("{} OF {}", station.score.items, pickups.size())),
+                     row("ITEMS FOUND", std::format("{} OF {}", station.score.items, collectibleCount())),
                      row("SHOTS FIRED", std::format("{}", station.score.shots)),
                      row("WOUNDS TAKEN", std::format("{}", static_cast<int>(station.score.wounds))),
                      row("HEALTH LEFT", std::format("{}", static_cast<int>(std::ceil(station.loadout.health))))};
@@ -391,7 +430,7 @@ void run(const Options &opt) {
                     auto &page = scene.activeTerminal;
                     const bool same = Vec3{page.x, page.y, page.z} == screen;
                     page = {screen.x, screen.y, screen.z, same && page.w > 0 ? 0.f : 1.f};
-                    render.resetAccumulation();
+                    render->resetAccumulation();
                     sound.play(Cue::MenuChoose);
                 }
                 break;
@@ -476,7 +515,7 @@ void run(const Options &opt) {
         // Anything that changes the picture restarts the path tracer's accumulation.
         if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
             room != state.room || state.revision != scene.revision || hurt > 0)
-            render.resetAccumulation();
+            render->resetAccumulation();
         lastEye = v.eye;
         state.room = room;
         state.lift = station.lift;
@@ -512,13 +551,15 @@ void run(const Options &opt) {
         state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
         state.framesPerSecond = showRate ? framesPerSecond : 0;
-        state.screen = mode == Mode::Menu     ? Screen::Menu
+        state.screen = mode == Mode::Skill    ? Screen::Menu
+                       : mode == Mode::Menu   ? Screen::Menu
                        : mode == Mode::About  ? Screen::About
                        : mode == Mode::Ending ? Screen::Ending
                                               : Screen::Game;
         state.lines = std::move(lines);
         state.chosen = chosen;
-        state.prompt = mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
+        state.prompt = mode == Mode::Skill                           ? "CHOOSE DIFFICULTY"
+                       : mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
                        : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
                        : station.fade >= 1  ? "PRESS ENTER"
                                             : "";
@@ -575,7 +616,7 @@ void run(const Options &opt) {
             if (footstep && inside && p.y < water.center.y + .06f)
                 scene.disturb(p, .24f);
             if (fired && disturbFromView(scene, water, v))
-                render.resetAccumulation();
+                render->resetAccumulation();
         }
         if (scene.rippleHead != beforeRipples) {
             const auto &wave = scene.ripples[(scene.rippleHead - 1) % scene.ripples.size()];
@@ -584,13 +625,13 @@ void run(const Options &opt) {
         state.splash = pendingSplash;
 
         // ---- Render ----------------------------------------------------------------
-        if (render.render(v, size, state)) {
+        if (render->render(v, size, state)) {
             if (state.waveSteps)
                 pendingSplash = {};
             ++displayFrames;
             ++count;
             if (capture && count == static_cast<unsigned>(opt.frames)) {
-                render.captureBmp(opt.capture);
+                render->captureBmp(opt.capture);
                 std::println("{} | {} x {} | {} frames | {}", context.deviceName(), size.width, size.height, count,
                              pathTraced ? "path tracing" : "ray tracing");
                 return;
@@ -605,7 +646,7 @@ void run(const Options &opt) {
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
             const std::wstring renderMode =
-                pathTraced ? std::format(L"PT / {} spp", render.samplesPerPixel()) : L"Live RT";
+                pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : L"Live RT";
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
             window.setTitle(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
                                         widen(context.deviceName())));

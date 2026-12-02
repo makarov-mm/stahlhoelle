@@ -659,6 +659,7 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             break;
         }
         case Motion::Lift:
+            e.transform.matrix[0][3] = level_.lifts[part.motionIndex].shift;
             e.transform.matrix[1][3] = level_.lifts[part.motionIndex].offset;
             break;
         case Motion::Door:

@@ -25,8 +25,4 @@ int sectorAt(Vec3 p) {
     return nearest;
 }
 
-bool adjoining(int from, int to) {
-    return from == to || std::ranges::any_of(doors, [&](const Door &d) {
-               return (d.a == from && d.b == to) || (d.a == to && d.b == from);
-           });
-}
+bool adjoining(int from, int to) { return from == to || neighbours[from].test(to); }

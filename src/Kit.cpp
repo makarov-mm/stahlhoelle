@@ -306,7 +306,9 @@ void rack(Builder &b, const Frame &front) {
 void desk(Builder &b, const Frame &front, Finish display) {
     b.box(Gunmetal, front.at(0, .425f, 0), front.size(2.2f, .85f, .9f), true);
     b.box(Black, front.at(0, .88f, 0), front.size(2.3f, .06f, 1.f));
-    b.box(Black, front.at(0, 1.24f, -.32f), front.size(1.9f, .66f, .12f), true);
+    for (float side : {-.9f, .9f})
+        b.box(Iron, front.at(side, 1.24f, -.25f), front.size(.065f, .64f, .045f));
+    b.box(Iron, front.at(0, .965f, -.25f), front.size(1.85f, .07f, .06f));
     const Vec3 screen = front.at(0, 1.24f, -.25f);
     b.scene.terminals.push_back(screen);
     b.group(b.room, Motion::Fixed, -1, 0, screen);

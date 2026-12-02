@@ -194,6 +194,7 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 float trans=exp(-h.t*.012);
                 sum+=weight*(1.-trans)*mist;weight*=trans;
             }
+            if(h.material==kTerminal){if(h.frontFace!=0u){sum+=weight*terminalImage(h,p);weight*=vec3(.75,.88,.84);}o=p+d*(2.*eps);continue;}
             if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
             if(h.material==kFire) {
                 // Fire and smoke hide part of what is behind them; the ray goes on.
@@ -252,6 +253,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             sum+=weight*(1.-trans)*vec3(.008,.062,.058);
             weight*=trans;
         }
+        if(h.material==kTerminal){if(h.frontFace!=0u){sum+=weight*terminalImage(h,p);weight*=vec3(.75,.88,.84);}o=p+d*(2.*eps);continue;}
         if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
         if(h.material==kFire) {
             if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}

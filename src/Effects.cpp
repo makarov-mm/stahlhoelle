@@ -64,6 +64,12 @@ void Effects::burst(Vec3 centre, float radius) {
                                                   6 * random(), 6 + 9 * random()};
 }
 
+void Effects::shatter(Vec3 centre, bool ice) {
+    for (int i = 0; i < 8; ++i)
+        chunks_[chunkHead_++ % chunks_.size()] = {
+            centre, scatter(.8f) * (2 + 3 * random()), 1.2f + random(), 6 * random(), 12 * random(), ice ? 1u : 2u};
+}
+
 void Effects::tick(Scene &scene, float dt) {
     bloodStep(scene, dt);
     for (std::size_t i = 0; i < puffs_.size(); ++i) {
@@ -118,7 +124,7 @@ void Effects::tick(Scene &scene, float dt) {
     }
     for (std::size_t i = 0; i < chunks_.size(); ++i) {
         Chunk &c = chunks_[i];
-        Placement placement{.shown = c.life > 0};
+        Placement placement{.shown = c.life > 0, .frame = c.frame};
         if (placement.shown) {
             c.life -= dt;
             if (fly(c.at, c.velocity, kBounce))

@@ -307,6 +307,13 @@ void buildJumpGate(Builder &b) {
 
 } // namespace
 
+void dressOrbitalRoom(Builder &b, int room) {
+    const auto &s = sectors[room];
+    window(b, room, wallFrame(room, Side::zLo), Starfield, 0, s.roof - 1.6f, 11, 2);
+}
+
+void buildOrbitalEntrance(Builder &b) { buildAirlock(b); }
+
 void buildOrbital(Builder &b) {
     buildAirlock(b);
     buildConcourse(b);

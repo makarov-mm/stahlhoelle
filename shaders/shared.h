@@ -40,7 +40,7 @@ struct FrameConstants {
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
     uvec4 state;    // flags: PT / help / HUD off; the rest is unused
 };
-CONSTANT uint kMapRooms=32u, kMapDoors=32u;
+CONSTANT uint kMapRooms=40u, kMapDoors=48u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
 CONSTANT uint kTextRows=48u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
@@ -50,7 +50,7 @@ CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kA
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
-CONSTANT uint kDoorWords = 4u;
+CONSTANT uint kDoorWords = 8u;
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
     vec4 nodes[kMapRooms];      // a sector on the map: x0, z0, x1, z1 in metres
     vec4 visits[kMapRooms];     // x: 0 unseen / 1 visited / 2 current; y: height of the roof

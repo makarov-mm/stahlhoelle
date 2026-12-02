@@ -28,8 +28,8 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 8; // of the field list in Checkpoint::fields
-constexpr std::size_t max_save_bytes = 64 * 1024;
+constexpr int kVersion = 10; // of the field list in Checkpoint::fields
+constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
 
 // FNV-1a.
 std::uint32_t checksum(std::string_view bytes) {
@@ -70,7 +70,9 @@ fs::path Checkpoint::user_directory() {
     return result;
 }
 
-Checkpoint::Checkpoint(const fs::path &dir) {
+Checkpoint::Checkpoint(const fs::path &dir,
+                       std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild)
+    : rebuild_(std::move(rebuild)) {
     if (dir.empty())
         return;
     file_ = dir / L"base.sav";
@@ -93,7 +95,7 @@ Checkpoint::~Checkpoint() {
 bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
-template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s) {
+template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
           p.ladderDirection_, s.visited);
     auto weapon = static_cast<unsigned>(s.loadout.weapon);
@@ -104,18 +106,181 @@ template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station 
         visit(value);
     for (auto &value : s.loadout.owned)
         visit(value);
-    for (auto &value : s.taken_)
-        visit(value);
-    for (auto &enemy : s.garrison_.enemies_) {
+    for (std::size_t i = 0; i < (old ? authoredPickups.size() : pickups.size()); ++i)
+        visit(s.taken_[i]);
+    for (std::size_t i = 0; i < (old ? authoredSpawns.size() : spawns.size()); ++i) {
+        auto &enemy = s.garrison_.enemies_[i];
         bool dead = !Garrison::alive(enemy.mode);
         visit(dead);
         if (dead && Garrison::alive(enemy.mode))
             enemy.mode = Garrison::Mode::Dead;
     }
-    for (auto &phase : s.phase_)
-        visit(phase);
-    for (auto &opening : s.opening_)
-        visit(opening);
+    const auto count = old ? authoredDoors.size() : doors.size();
+    for (std::size_t i = 0; i < count; ++i)
+        visit(s.phase_[i]);
+    for (std::size_t i = 0; i < count; ++i)
+        visit(s.opening_[i]);
+}
+
+namespace {
+template <class Visit, class T, class F> bool sequence(Visit &visit, std::vector<T> &v, std::size_t limit, F element) {
+    auto count = v.size();
+    visit(count);
+    if (count > limit)
+        return false;
+    v.resize(count);
+    for (auto &item : v)
+        element(item);
+    return true;
+}
+struct WorldImage {
+    struct Platform {
+        float offset, shift;
+        Box box;
+    };
+    std::vector<Placement> placements;
+    std::vector<Box> actors, panels;
+    std::vector<Platform> platforms;
+    gpu::vec4 terminal{};
+    std::array<gpu::vec4, 8> ripples{};
+    float clock{};
+    unsigned head{};
+    void capture(const Scene &sc) {
+        placements = sc.placements;
+        actors.assign(sc.collision.begin() + sc.firstMovingBox, sc.collision.end());
+        for (auto id : sc.doorColliders)
+            panels.push_back(sc.collision[id]);
+        for (auto &l : sc.lifts)
+            platforms.push_back({l.offset, l.shift, sc.collision[l.collider]});
+        terminal = sc.activeTerminal;
+        ripples = sc.ripples;
+        clock = sc.rippleClock;
+        head = sc.rippleHead;
+    }
+    template <class V> bool fields(V &v) {
+        auto box = [&](Box &b) { v(b.lo, b.hi); };
+        v(terminal, clock, head);
+        for (auto &w : ripples)
+            v(w);
+        return sequence(v, placements, 16000,
+                        [&](Placement &p) { v(p.shown, p.frame, p.room, p.origin, p.x, p.y, p.z); }) &&
+               sequence(v, actors, spawns.size(), box) && sequence(v, panels, doors.size(), box) &&
+               sequence(v, platforms, 500, [&](Platform &l) {
+                   v(l.offset, l.shift);
+                   box(l.box);
+               });
+    }
+    bool apply(Scene &sc) const {
+        if (sc.placements.size() != placements.size() || sc.collision.size() - sc.firstMovingBox != actors.size() ||
+            sc.lifts.size() != platforms.size() || panels.size() != doors.size())
+            return false;
+        for (auto &p : placements)
+            if (p.room < -1 || p.room >= sector::count)
+                return false;
+        sc.placements = placements;
+        ++sc.revision;
+        std::ranges::copy(actors, sc.collision.begin() + sc.firstMovingBox);
+        for (std::size_t i = 0; i < panels.size(); ++i)
+            sc.collision[sc.doorColliders[i]] = panels[i];
+        for (std::size_t i = 0; i < platforms.size(); ++i) {
+            auto &l = sc.lifts[i];
+            l.offset = platforms[i].offset;
+            l.shift = platforms[i].shift;
+            l.stepX = l.delta = 0;
+            sc.collision[l.collider] = platforms[i].box;
+        }
+        sc.activeTerminal = terminal;
+        sc.ripples = ripples;
+        sc.rippleClock = clock;
+        sc.rippleHead = head;
+        return true;
+    }
+};
+// Keep the text format independent of compiler padding and native enum representations.
+template <class IO, class T> void component(IO &io, T &value) {
+    using V = std::remove_cvref_t<T>;
+    if constexpr (std::is_same_v<V, Vec3>) {
+        io(value.x);
+        io(value.y);
+        io(value.z);
+    } else if constexpr (std::is_same_v<V, gpu::vec4>) {
+        io(value.x);
+        io(value.y);
+        io(value.z);
+        io(value.w);
+    } else if constexpr (std::is_enum_v<V>) {
+        auto n = static_cast<unsigned>(value);
+        io(n);
+        value = static_cast<V>(n);
+    } else
+        io(value);
+}
+} // namespace
+template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station &s) {
+    v(p.punch_, p.poolWading_, p.previousEyeBase_, s.feet_, s.beamFrom_, s.beamEnd_, s.marks_, s.shots_, s.flashHead_,
+      s.packHead_, s.sinceShot_, s.spin_, s.speed_, s.scald_, s.spare_, s.briefed_, s.placed_, s.messageLife_, s.recoil,
+      s.message, s.fade, s.dead, s.complete);
+    for (auto &phase : s.lift)
+        v(phase);
+    for (auto &rounds : s.remaining_)
+        v(rounds);
+    for (auto &e : s.garrison_.enemies_) {
+        v(e.mode, e.position, e.yaw, e.picture, e.placed, e.outbound, e.moving, e.aware, e.clock, e.rest, e.cooldown,
+          e.replan, e.health, e.struck, e.strikes);
+        if (e.mode > Garrison::Mode::Dead || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
+            return false;
+    }
+    for (auto &b : s.garrison_.projectiles_) {
+        v(b.position, b.velocity, b.life, b.damage, b.grenade, b.owner);
+        if (b.owner >= Kind::Count)
+            return false;
+    }
+    for (auto &m : s.missiles_)
+        v(m.position, m.velocity, m.life, m.trail, m.grenade);
+    for (auto &b : s.packs_) {
+        v(b.at, b.kind, b.lies);
+        if (b.kind >= Kind::Count)
+            return false;
+    }
+    for (auto &f : s.flashes_)
+        v(f.at, f.rgb, f.life, f.span);
+    if (!sequence(v, s.detonations_, 2048, [&](Vec3 &at) { v(at); }) ||
+        !sequence(v, s.trodden_, spawns.size(), [&](Vec3 &at) { v(at); }))
+        return false;
+    if (!sequence(v, s.props_.items_, 4000, [&](auto &item) {
+            auto &b = item.body;
+            v(item.y, item.fall, item.health, item.fuse, item.gone, b.p.x, b.p.z, b.v.x, b.v.z, b.angle, b.w,
+              b.sleepTimer, b.sleeping);
+        }))
+        return false;
+    if (!sequence(v, s.props_.shards, 4000, [&](auto &shard) { v(shard.first, shard.second); }))
+        return false;
+    auto &cache = s.props_.world_.warm_;
+    using Entry = std::pair<std::uint64_t, Promzona::ContactWorld::Warm>;
+    std::vector<Entry> contacts(cache.begin(), cache.end());
+    std::ranges::sort(contacts, {}, &Entry::first);
+    if (!sequence(v, contacts, 20000, [&](Entry &entry) {
+            auto &[id, w] = entry;
+            v(id, w.normal.x, w.normal.z);
+            for (auto &impulse : w.impulses)
+                v(impulse.x, impulse.z);
+        }))
+        return false;
+    cache.clear();
+    cache.insert(contacts.begin(), contacts.end());
+    auto &e = s.effects_;
+    v(e.stainHead_, e.dropHead_, e.steps_, e.tread_, e.stride_, e.puffHead_, e.sparkHead_, e.chunkHead_, e.seed_);
+    for (auto &d : e.stains_)
+        v(d.point, d.normal, d.prop, d.size, d.print, d.collider, d.surfaceOrigin, d.heading);
+    for (auto &d : e.drops_)
+        v(d.at, d.velocity, d.life);
+    for (auto &d : e.sparks_)
+        v(d.at, d.velocity, d.life);
+    for (auto &d : e.puffs_)
+        v(d.at, d.velocity, d.age, d.life, d.size, d.growth, d.from, d.to);
+    for (auto &d : e.chunks_)
+        v(d.at, d.velocity, d.life, d.turn, d.spin, d.frame);
+    return true;
 }
 
 bool Checkpoint::save(Player &p, Station &s) {
@@ -130,11 +295,22 @@ bool Checkpoint::save(Player &p, Station &s) {
             finite &= std::isfinite(v);
             // A velocity that has decayed into the subnormal range is rest; not every runtime reads such text back.
             values << (std::fpclassify(v) == FP_SUBNORMAL ? 0 : v) << ' ';
-        } else
+        } else if constexpr (std::is_same_v<std::remove_cvref_t<decltype(v)>, std::string>)
+            values << std::quoted(v) << ' ';
+        else
             values << v << ' ';
     };
-    const auto write = [&](const auto &...v) { (put(v), ...); };
+    const auto write = [&](auto &...v) { (component(put, v), ...); };
+    write(campaignSeed, difficulty, currentLayout);
+    if (!sequence(write, campaignRolls, 16000, [&](unsigned &n) { write(n); }))
+        return false;
     fields(write, p, s);
+    WorldImage image;
+    if (!s.props_.scene_)
+        return false;
+    image.capture(*s.props_.scene_);
+    if (!simulation(write, p, s) || !image.fields(write))
+        return false;
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
         return false;
@@ -178,7 +354,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const auto header = std::string_view{bytes}.substr(0, split);
     const auto sum = checksum(payload);
     const bool legacy = header == std::format("VERHAENGNIS 7 {}", sum);
-    if (!legacy && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
+    const bool version8 = header == std::format("VERHAENGNIS 8 {}", sum);
+    const bool version9 = header == std::format("VERHAENGNIS 9 {}", sum);
+    if (!legacy && !version8 && !version9 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
@@ -187,11 +365,30 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     Station s;
     bool valid = true;
     auto scalar = [&](auto &v) {
-        values >> v;
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(v)>, std::string>)
+            values >> std::quoted(v);
+        else
+            values >> v;
         if constexpr (std::is_floating_point_v<std::remove_reference_t<decltype(v)>>)
             valid &= std::isfinite(v) && std::abs(v) < 1.e9;
     };
-    auto read = [&](auto &...v) { (scalar(v), ...); };
+    auto read = [&](auto &...v) { (component(scalar, v), ...); };
+    unsigned savedSeed = 0;
+    Difficulty savedSkill = Difficulty::Normal;
+    std::vector<unsigned> layout;
+    WorldImage image;
+    const bool full = !legacy && !version8;
+    LayoutVersion format = LayoutVersion::Wings;
+    if (full) {
+        read(savedSeed, savedSkill);
+        if (!version9)
+            read(format);
+        if (format != LayoutVersion::Wings && format != LayoutVersion::WholeLevel)
+            return false;
+        if (savedSkill > Difficulty::Hell || !sequence(read, layout, 16000, [&](unsigned &n) { read(n); }) ||
+            layout.empty())
+            return false;
+    }
     if (legacy) {
         // Version 7 stored the original 52 sectors and 53 doors. Keep its checkpoint usable.
         std::uint64_t visits{};
@@ -205,21 +402,10 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         s.loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)] = true;
         s.loadout.weapon = Weapon::Shotgun;
         s.loadout.rounds(Ammo::Shells) = 25;
-        const int room = sectorAt(p.feet_);
-        const int stage = sectors[room].level;
-        // A legacy save inside a keyed wing must still be able to leave it.
-        SectorSet reachable;
-        reachable.set(sectorAt(kArrivals[stage].feet));
-        for (auto last = SectorSet{}; last != reachable;) {
-            last = reachable;
-            for (std::size_t i = 0; i < doors.size(); ++i)
-                if (!kLocks[stage].doors[i] && (reachable[doors[i].a] || reachable[doors[i].b]))
-                    reachable.set(doors[i].a).set(doors[i].b);
-        }
-        if (!reachable[room])
-            s.loadout.keys |= 1u << stage;
     } else {
-        fields(read, p, s);
+        fields(read, p, s, version8);
+        if (full && (!simulation(read, p, s) || !image.fields(read)))
+            return false;
     }
     if (!values || !valid)
         return false;
@@ -236,6 +422,52 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     for (std::size_t i = 0; i < supplies.size(); ++i)
         if (s.loadout.ammo[i] < 0 || s.loadout.ammo[i] > supplies[i].most)
             return false;
+    if (full) {
+        if (format != currentLayout || savedSeed != campaignSeed || savedSkill != difficulty || layout != campaignRolls) {
+            if (!rebuild_)
+                return false;
+            rebuild_(savedSeed, savedSkill, layout, format);
+        }
+        if (s.props_.items_.size() != scene.props.size() || !image.apply(scene))
+            return false;
+        auto saved = std::move(s.props_.items_);
+        s.props_.prepare(scene);
+        for (std::size_t i = 0; i < saved.size(); ++i) {
+            auto &item = saved[i];
+            auto body = s.props_.items_[i].body;
+            body.p = item.body.p;
+            body.v = item.body.v;
+            body.w = item.body.w;
+            body.angle = item.body.angle;
+            body.sleepTimer = item.body.sleepTimer;
+            body.sleeping = item.body.sleeping;
+            item.body = body;
+        }
+        s.props_.items_ = std::move(saved);
+        station = std::move(s);
+        player = p;
+        return true;
+    }
+    if (difficulty != Difficulty::Normal || campaignSeed != 0 || currentLayout != LayoutVersion::Wings) {
+        if (!rebuild_)
+            return false;
+        rebuild_(0, Difficulty::Normal, {}, LayoutVersion::Wings);
+    }
+    if (legacy) {
+        const int room = sectorAt(p.feet_);
+        const int stage = sectors[room].level;
+        // A legacy save inside a keyed wing must still be able to leave it.
+        SectorSet reachable;
+        reachable.set(sectorAt(kArrivals[stage].feet));
+        for (auto last = SectorSet{}; last != reachable;) {
+            last = reachable;
+            for (std::size_t i = 0; i < doors.size(); ++i)
+                if (!kLocks[stage].doors[i] && (reachable[doors[i].a] || reachable[doors[i].b]))
+                    reachable.set(doors[i].a).set(doors[i].b);
+        }
+        if (!reachable[room])
+            s.loadout.keys |= 1u << stage;
+    }
     // Rebuilt geometry may invalidate a checkpoint. Fall back to the entrance of the same level.
     const Vec3 feet = p.feet_;
     const auto embedded = [&](std::size_t id) {

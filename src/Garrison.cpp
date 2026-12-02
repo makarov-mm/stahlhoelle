@@ -111,9 +111,16 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
     const Kind kind = spawns[i].kind;
     if (kind == Kind::Rotfish) {
         // Patrol the flooded channel. A fish never pursues someone onto the deck.
-        const bool submerged = player.y < gpu::kWaterY && std::abs(player.x) < gpu::kPoolHalfX;
-        Vec3 goal = submerged ? player : spawns[i].post;
-        goal = {std::clamp(goal.x, -3.f, 3.f), spawns[i].post.y, std::clamp(goal.z, -14.f, 10.f)};
+        PoolSurface water{sector::intake, {0, gpu::kWaterY, 0}, gpu::kPoolHalfX, gpu::kPoolHalfZ};
+        if (auto it = std::ranges::find(scene.pools, spawnRooms[i], &PoolSurface::room); it != scene.pools.end())
+            water = *it;
+        const bool inWater =
+            std::abs(player.x - water.center.x) < water.w && std::abs(player.z - water.center.z) < water.d;
+        Vec3 goal = inWater ? player : (enemy.outbound ? spawns[i].beat : spawns[i].post);
+        if (!inWater && planar(enemy.position - goal) < .2f)
+            enemy.outbound = !enemy.outbound;
+        goal = {std::clamp(goal.x, water.center.x - water.w + .45f, water.center.x + water.w - .45f), spawns[i].post.y,
+                std::clamp(goal.z, water.center.z - water.d + .45f, water.center.z + water.d - .45f)};
         moving = advance(i, goal, breed.runSpeed, player, dt);
         enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
         return;
@@ -226,7 +233,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             enemy.position = spawn.post;
             // A sentry without a beat looks south, towards the door of its sector.
             enemy.yaw = spawn.post == spawn.beat ? std::numbers::pi_v<float> / 2 : std::atan2(along.z, along.x);
-            enemy.health = breed.health;
+            enemy.health = breed.health * enemyHealthScale();
             enemy.picture = enemy.mode == Mode::Dead
                                 ? breed.first(Act::Death) + breed.clip(Act::Death).count * kSubFrames - 1
                                 : breed.first(Act::Stand);
@@ -295,15 +302,27 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
         Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = sectorAt(enemy.position)};
         const float hover = spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
         placement.stand(enemy.position + Vec3{0, hover, 0}, enemy.yaw);
+
         box.lo.y += hover;
         box.hi.y += hover;
         enemy.struck = std::max(0.f, enemy.struck - dt);
-        const float modelScale = spawn.kind == Kind::Chthon ? .67f : spawn.kind == Kind::OldOne ? .70f : 1.f;
+        const float modelScale = spawn.kind == Kind::Chthon    ? .67f
+                                 : spawn.kind == Kind::OldOne  ? .70f
+                                 : spawn.kind == Kind::Rotfish ? .58f
+                                                               : 1.f;
         const float size =
             modelScale * (1 + kBuild * (float(i * 37 % 17) / 8 - 1)) * (1 + kStart * enemy.struck / kStruck);
         placement.x = placement.x * size;
         placement.y = placement.y * size;
         placement.z = placement.z * size;
+        if (spawn.kind == Kind::Rotfish && standing) {
+            const Box &local = scene.fishFrames.at(enemy.picture);
+            const Vec3 mid = placement.origin + placement.toWorld((local.lo + local.hi) * .5f);
+            const Vec3 half = (local.hi - local.lo) * .5f;
+            const Vec3 extent{std::abs(placement.x.x) * half.x + std::abs(placement.z.x) * half.z, half.y * size,
+                              std::abs(placement.x.z) * half.x + std::abs(placement.z.z) * half.z};
+            box = {mid - extent, mid + extent};
+        }
         scene.place(scene.slots.enemies + static_cast<unsigned>(i), placement);
     }
 
@@ -346,7 +365,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
 
 float Garrison::nearest(const Scene &scene, Vec3 origin, Vec3 direction, float limit) const {
     for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (alive(enemies_[i].mode))
+        if (enemies_[i].placed && alive(enemies_[i].mode))
             limit = scene.collision[scene.firstMovingBox + i].enteredBy(origin, direction, limit);
     return limit;
 }
@@ -354,7 +373,7 @@ float Garrison::nearest(const Scene &scene, Vec3 origin, Vec3 direction, float l
 bool Garrison::shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float damage, Combat &combat) {
     std::size_t hit = enemies_.size();
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
-        if (!alive(enemies_[i].mode))
+        if (!enemies_[i].placed || !alive(enemies_[i].mode))
             continue;
         const float distance = scene.collision[scene.firstMovingBox + i].enteredBy(eye, direction, reach);
         if (distance < reach) {

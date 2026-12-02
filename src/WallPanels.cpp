@@ -55,7 +55,8 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
     constexpr std::array<int, 9> byLevel{0, 1, 2, 5, 0, 4, 1, 3, 4};
     for (int id = sector::signalRelay; id < sector::count; ++id) {
         const Sector &s = sectors[id];
-        const Vec3 at{s.x0 + .30f, 4.6f, s.centre().z - 5}, across{0, 0, -1.7f}, up{0, 1.05f, 0}, normal{1, 0, 0};
+        const Vec3 at{s.x0 + .30f, 4.6f, s.centre().z + (currentLayout == LayoutVersion::WholeLevel ? 8.f : -5.f)},
+            across{0, 0, -1.7f}, up{0, 1.05f, 0}, normal{1, 0, 0};
         Mesh mesh;
         mesh.vertices = {{at - across + up, normal, 0, 0},
                          {at + across + up, normal, 1, 0},

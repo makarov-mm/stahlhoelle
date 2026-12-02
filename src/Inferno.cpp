@@ -103,7 +103,7 @@ void buildPlain(Builder &b) {
     constexpr int id = sector::plain;
     const Sector &s = sectors[id];
     b.group(id);
-    enclosure(b, id, false, {Basalt, Sky, Soot, false});
+    enclosure(b, id, false, {Basalt, Basalt, Soot, false});
     // A river of lava from wall to wall; two slabs of basalt cross it.
     constexpr float z0 = 707, z1 = 716;
     floorAround(b, id, Basalt, s.x0 + .3f, s.x1 - .3f, z0, z1);
@@ -339,6 +339,16 @@ void buildThrone(Builder &b) {
 }
 
 } // namespace
+
+void dressInfernoRoom(Builder &b, int room) {
+    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    for (float side : {-1.f, 1.f}) {
+        spire(b, c + Vec3{side * 8, 0, -8}, .9f, sectors[room].roof);
+        firePot(b, c + Vec3{side * 8, 0, -6});
+    }
+}
+
+void buildInfernoEntrance(Builder &b) { buildThreshold(b); }
 
 void buildInferno(Builder &b) {
     buildThreshold(b);

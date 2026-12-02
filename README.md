@@ -1,6 +1,6 @@
 # Verhängnis
 
-Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 118 sectors and 383 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. The portal remains sealed if a guard follows you out of its room.
+Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 236 sectors and 510 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
 
 ## Building and running
 
@@ -29,16 +29,16 @@ The build compiles and validates six SPIR-V shaders and copies the assets. To di
 | Esc, arrows, Enter | Menu, select, confirm |
 | R | Restart after confirmation |
 
-The axe uses no ammunition. Weapon caches offer previously introduced guns again. Check high galleries for armour and a 30-second invulnerability ward. Ladders and freight lifts give access to upper platforms. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
+The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Ice formations and mineral relics shatter under fire. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
 
 ## Checkpoints
 
-The game saves on sector changes, at 15-second intervals and on normal exit. The slot includes position, movement, keys, doors, equipment, pickups, defeated enemies, elapsed time and remaining protection. Surviving enemies resume at their posts. Loose bodies and short-lived visual effects reset on loading. Saves and the previous backup are in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. The loader also accepts version 7 checkpoints.
+The game saves on sector changes, at 15-second intervals and on normal exit. The version 10 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
 
 ## Checking a build
 
 ```powershell
-.\bin\Release\Verhaengnis.exe --check-campaign
+.\bin\Release\Verhaengnis.exe --check-campaign --seed 173
 .\bin\Release\Verhaengnis.exe --capture archive.bmp --level 8 --frames 8
 .\bin\Release\Verhaengnis.exe --capture citadel.bmp --level 9 --pt --clean --frames 32
 ```
@@ -47,7 +47,7 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 
 ## Code and assets
 
-- `src/Level.h` defines sector bounds and the door graph. `src/levels/` contains per-level populations, supplies and the new architecture. `src/CampaignRooms.cpp` builds the shared room pieces. The original six regions keep their hand-built scenery in their existing source files.
+- `src/WholeCampaign.cpp` builds the floor plans, door graphs, key routes and encounters for new games. `src/CampaignRooms.cpp` builds the room interiors. The level files supply themed scenery, enemy rosters and equipment. `src/Level.h` and `src/Expedition.cpp` retain the original sectors and wing generator for existing checkpoints.
 - `src/Station.cpp`, `Garrison.cpp` and `Player.cpp` handle combat, AI and movement. Simulation runs at 120 Hz. Crates and barrels use the C++ contact solver from Promzona. Lifts move the visible platform and its collider together.
 - `src/Effects.cpp` and `Blood.cpp` handle explosions, droplets, stains and footprints. A single fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
 - `src/Renderer.cpp` and `shaders/` implement Live RT and accumulating Path Trace. Animation frames share meshes across actors. The renderer selects the current picture of visible actors. MDL skins are enlarged with Scale2x and shaded with normal relief. See `src/Model.cpp` and `src/Skin.cpp`.

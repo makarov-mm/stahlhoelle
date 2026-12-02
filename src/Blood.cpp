@@ -21,7 +21,7 @@ void Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, i
         s.point = p.toLocal(s.point - p.origin);
         s.normal = p.toLocal(normal);
     } else if (collider != noBox)
-        s.surfaceHeight = scene.collision[collider].lo.y;
+        s.surfaceOrigin = scene.collision[collider].lo;
     showStain(scene, i);
 }
 
@@ -35,7 +35,7 @@ void Effects::showStain(Scene &scene, unsigned i) const {
         at = p.origin + p.toWorld(at);
         n = normalize(p.toWorld(n));
     } else if (s.collider != noBox)
-        at.y += scene.collision[s.collider].lo.y - s.surfaceHeight;
+        at = at + (scene.collision[s.collider].lo - s.surfaceOrigin);
     decal.room = sectorAt(at);
     decal.aim(at, n);
     if (s.print && length(s.heading) > .1f) {

@@ -26,11 +26,13 @@ class Props {
     [[nodiscard]] float nearest(Vec3 origin, Vec3 direction, float limit, std::size_t *which = nullptr,
                                 Vec3 *normal = nullptr) const;
     // A shot or a blow of `damage` along `direction`.
+    std::vector<std::pair<Vec3, bool>> shards;
     void hit(std::size_t which, Vec3 point, Vec3 direction, float damage);
     // An explosion throws everything within `radius` outwards and sets off the fuel.
     void blast(Vec3 centre, float radius, float damage);
 
   private:
+    friend class Checkpoint;
     struct Item {
         Promzona::Body body;
         float y{}, fall{}; // height of the underside; speed upwards, m/s

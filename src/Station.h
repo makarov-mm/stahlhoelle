@@ -113,6 +113,7 @@ class Station {
     Props props_;
     Effects effects_;
     std::array<bool, pickups.size()> taken_{};
+    std::array<int, pickups.size()> remaining_{}; // rounds left in a partly collected ammunition box
     std::array<Flash, 6> flashes_{};
     std::array<Missile, kRockets> missiles_{};
     std::array<Pack, kPacks> packs_{};

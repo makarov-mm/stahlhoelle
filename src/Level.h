@@ -5,7 +5,9 @@
 
 #include <array>
 #include <bitset>
+#include <span>
 #include <string_view>
+#include <vector>
 
 // A sector between the centre planes of its four walls.
 struct Sector {
@@ -140,11 +142,12 @@ enum : int {
     innerWard,
     praetorians,
     lastGate,
-    count
+    authoredCount,
+    count = authoredCount * 2
 };
 }
 
-inline constexpr std::array<Sector, sector::count> sectors{{
+inline constexpr std::array<Sector, sector::authoredCount> authoredSectors{{
     {"INTAKE", -11.15f, 11.15f, -18.65f, 18.65f, 12.f},
     {"LOADING BAY", 11.15f, 43.15f, -23.f, 11.f, 9.f},
     {"REACTOR CORE", 43.15f, 79.15f, -25.f, 11.f, 13.f},
@@ -280,7 +283,7 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::array<Door, 119> doors{{
+inline constexpr std::array<Door, 119> authoredDoors{{
     {sector::intake, sector::loadingBay, 11.15f, -7.f, false},
     {sector::loadingBay, sector::reactor, 43.15f, -6.f, false},
     {sector::loadingBay, sector::command, 27.15f, -23.f, true},
@@ -402,7 +405,23 @@ inline constexpr std::array<Door, 119> doors{{
     {sector::breach, sector::bellTower, 40, 1153, true},
 }};
 
+inline std::array<Sector, sector::count> sectors{};
+inline std::array<Door, authoredDoors.size() + sector::authoredCount> doors{};
+inline unsigned campaignSeed = 1;
+enum class Difficulty : unsigned { Easy, Normal, Hard, Hell };
+inline Difficulty difficulty = Difficulty::Normal;
+inline std::array<int, 9> shellBox{};
+inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
+void setDifficulty(Difficulty skill);
+inline std::vector<unsigned> campaignRolls;
+enum class LayoutVersion : unsigned { Wings = 9, WholeLevel = 10 };
+inline LayoutVersion currentLayout=LayoutVersion::WholeLevel;
+void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
+                      LayoutVersion version = LayoutVersion::WholeLevel);
+
 using SectorSet = std::bitset<sectors.size()>;
+inline std::array<SectorSet, sector::count> neighbours{};
+inline std::array<std::vector<std::size_t>, sector::count> roomDoors{};
 using DoorSet = std::bitset<doors.size()>;
 
 inline constexpr float floorY = 1.2f;                                               // deck level of every sector

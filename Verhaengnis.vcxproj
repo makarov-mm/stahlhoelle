@@ -95,6 +95,8 @@ if errorlevel 1 exit /b 1
   <ItemGroup>
     <ClCompile Include="tests\CampaignCheck.cpp" />
     <ClCompile Include="src\Blood.cpp" />
+    <ClCompile Include="src\WholeCampaign.cpp" />
+    <ClCompile Include="src\Expedition.cpp" />
     <ClCompile Include="src\CampaignRooms.cpp" />
     <ClCompile Include="src\levels\BaseWing.cpp" />
     <ClCompile Include="src\levels\FoundryWing.cpp" />

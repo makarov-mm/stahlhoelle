@@ -129,15 +129,17 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
             ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=rim?.82:seen>.5?.35:.13;
         }
     }
+    c=mix(c,ink,cover);
     for(uint i=0u;i<hud.counts.y;i++) {
         vec4 door=hud.links[i];
-        vec2 o=vec2(door.x-hud.map.x,door.y-hud.map.y),size=door.w>.5?vec2(1.9,.9):vec2(.9,1.9);
-        vec2 hit=blockHit(ground,vec4(o.x-size.x,o.y-size.y,o.x+size.x,o.y+size.y),22.,lean);
-        if(hit.x<=nearest)continue;
-        nearest=hit.x;cover=1.;
-        ink=(door.z>1.5?vec3(1.,.16,.08):door.z>.5?vec3(.50,1.,.78):vec3(1.,.62,.22))*(hit.y<.5?1.:.55);
+        vec2 o=door.xy-hud.map.xy;
+        float height=floor(door.w*.5);
+        vec2 mid=vec2((o.x-o.y)*across,(o.x+o.y)*down-height*rise);
+        vec2 axis=normalize(vec2(mod(door.w,2.)>.5?1.:-1.,.5));
+        float distance=segDist(q,mid-axis*2.7,mid+axis*2.7);
+        if(distance<1.85)c=vec3(.055,.065,.07);
+        if(distance<1.15)c=door.z>1.5?vec3(1.,.23,.12):door.z>.5?vec3(.48,1.,.75):vec3(1.,.68,.22);
     }
-    c=mix(c,ink,cover);
     for(int i=0;i<4;i++)if(hud.guards[i].w>0.){
         vec2 at=hud.guards[i].xy-hud.map.xy;
         vec2 d=abs(q-vec2((at.x-at.y)*across,(at.x+at.y)*down-hud.guards[i].z*rise));
@@ -145,7 +147,7 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     }
     // The player: a white pin over the sector he is in, with a tick along his heading.
     vec2 me=vec2(hud.navigation.x-hud.map.x,hud.navigation.y-hud.map.y);
-    vec2 pin=vec2((me.x-me.y)*across,(me.x+me.y)*down-22.*rise);
+    vec2 pin=vec2((me.x-me.y)*across,(me.x+me.y)*down-hud.map.w*rise);
     vec2 heading=vec2(hud.navigation.z-hud.navigation.w,(hud.navigation.z+hud.navigation.w)*.5);
     heading=heading/max(.0001,length(heading));
     if(length(q-pin)<2.6||segDist(q,pin,pin+heading*8.)<1.1)c=vec3(1.);

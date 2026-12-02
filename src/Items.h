@@ -24,6 +24,14 @@ enum class Weapon {
 };
 
 // What picking something up sounds like.
+inline constexpr std::array weaponItems{Item::Shotgun,      Item::SuperShotgun,    Item::Nailgun,
+                                        Item::SuperNailgun, Item::GrenadeLauncher, Item::RocketLauncher,
+                                        Item::Thunderbolt};
+inline std::size_t collectibleCount() {
+    return weaponItems.size() + std::ranges::count_if(pickups, [](const Pickup &p) {
+               return std::ranges::find(weaponItems, p.item) == weaponItems.end();
+           });
+}
 enum class Take { Health, Armour, Ammo, Weapon, Key, Ward };
 
 inline constexpr int kHealthKit = 25, kArmourSuit = 100, kMaxHealth = 100;
@@ -87,7 +95,7 @@ struct Lock {
     DoorSet doors;                   // one bit per door
     std::string_view found, missing; // what the player is told with the key, and at a locked door
 };
-inline constexpr std::array<Lock, 9> kLocks{{
+inline constexpr std::array<Lock, 9> originalLocks{{
     // Both ways into the hangar, and the gateway.
     {1u << 5 | 1u << 8 | 1u << 12, "KEYCARD - THE HANGAR AND THE GATEWAY ARE UNLOCKED", "KEYCARD REQUIRED"},
     // The short cut from the mine to the boiler house, and the stables on the way to the crypt.
@@ -108,8 +116,8 @@ inline constexpr std::array<Lock, 9> kLocks{{
 inline constexpr Vec3 kPortal{gpu::kPortalX, floorY + .5f, gpu::kPortalZ};
 inline constexpr float kPortalRadius = 2.f;
 inline constexpr int kLevels = 9;
-static_assert(kLocks.size() == kLevels);
-inline constexpr std::array<Vec3, kLevels> kGoals{{
+inline auto kLocks = originalLocks;
+inline constexpr std::array<Vec3, kLevels> originalGoals{{
     kPortal,
     {gpu::kExitX, floorY + .5f, gpu::kExitZ},
     {gpu::kFinalX, floorY + .5f, gpu::kFinalZ},
@@ -120,6 +128,7 @@ inline constexpr std::array<Vec3, kLevels> kGoals{{
     {40, floorY, 1063},
     {100, floorY, 1114},
 }};
+inline auto kGoals = originalGoals;
 struct Arrival {
     Vec3 feet;
     float yaw;               // radians; 0 looks north

@@ -151,7 +151,7 @@ vec3 terminalImage(HitPayload h,vec3 p) {
     uvec2 bits=glyphs[ch-32u];
     uint row=(dotAt.y<4?bits.x:bits.y)>>(5*(dotAt.y%4));
     bool ink=dotAt.x<5 && dotAt.y<7 && (row&(16u>>dotAt.x))!=0u;
-    float filterWidth=(1.-smoothstep(3.,12.,h.t));
+    float filterWidth=(1.-smoothstep(8.,30.,h.t));
     return vec3(.024,.043,.039)+(diagnostics?vec3(1.,.61,.17):vec3(.22,.91,.64))*
         mix(.12,ink?1.:.018,filterWidth);
 }

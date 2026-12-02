@@ -179,7 +179,7 @@ void buildPillars(Builder &b) {
 void buildAtrium(Builder &b) {
     constexpr int id = sector::atrium;
     b.group(id);
-    shell(b, id, Sandstone, false, {Mossy, Sky, Sandstone, false});
+    shell(b, id, Sandstone, false, {Mossy, Sandstone, Sandstone, false});
     b.light({104, 12.6f, 258}, {38, 40, 50}, 1.6f);
     b.light({96, 11.6f, 250}, {24, 17, 10}, 1.2f);
     // The pool in the middle glows from below.
@@ -302,8 +302,8 @@ void buildTomb(Builder &b) {
     for (const float x : {123.5f, 130.f, 136.5f})
         for (const float z : {277.f, 295.f})
             sarcophagus(b, {x, F, z}, false);
-    b.box(Sandstone, {144, F + .2f, 286}, {7.4f, .4f, 10.f}, true);
-    sarcophagus(b, {145.6f, F + .4f, 286}, false, 3.4f);
+    b.box(Sandstone, {143.5f, F + .2f, 281}, {6.2f, .4f, 4.f}, true);
+    sarcophagus(b, {143.5f, F + .4f, 281}, false, 3.4f);
     b.box(Crimson, {128.3f, F + .006f, 286}, {24.f, .012f, 2.4f});
     for (const float z : {284.9f, 287.1f})
         b.box(Gold, {128.3f, F + .008f, z}, {24.f, .012f, .1f});
@@ -389,6 +389,14 @@ void buildLibrary(Builder &b) {
 }
 
 } // namespace
+
+void dressTempleRoom(Builder &b, int room) {
+    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    for (float side : {-1.f, 1.f})
+        guardian(b, c + Vec3{side * 8, 0, -8}, {0, 0, 1});
+}
+
+void buildTempleEntrance(Builder &b) { buildAntechamber(b); }
 
 void buildTemple(Builder &b) {
     buildAntechamber(b);

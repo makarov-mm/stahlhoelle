@@ -27,17 +27,22 @@ void Player::look(float dx, float dy) {
 }
 
 bool Player::wading() const {
-    return feet_.y < gpu::kWaterY - .03f && std::abs(feet_.x) < gpu::kPoolHalfX && std::abs(feet_.z) < gpu::kPoolHalfZ;
+    return poolWading_ || (feet_.y < gpu::kWaterY - .03f && std::abs(feet_.x) < gpu::kPoolHalfX &&
+                           std::abs(feet_.z) < gpu::kPoolHalfZ);
 }
 
 void Player::move(const Scene &scene, Movement input, float dt) {
+    poolWading_ = std::ranges::any_of(scene.pools, [&](const PoolSurface &water) {
+        return feet_.y < water.center.y && std::abs(feet_.x - water.center.x) < water.w &&
+               std::abs(feet_.z - water.center.z) < water.d;
+    });
     punch_ *= std::exp(-9.f * dt);
     previousEyeBase_ = feet_ + Vec3{0, stairOffset_, 0};
     for (const auto &lift : scene.lifts) {
         const Box &platform = scene.collision[lift.collider];
         if (!scene.freezeFx && grounded_ && footprint(feet_, platform) &&
             std::abs(feet_.y - (platform.hi.y - lift.delta)) < .018f)
-            feet_.y += lift.delta;
+            feet_ = feet_ + Vec3{lift.stepX, lift.delta, 0};
     }
     const float startY = feet_.y;
     const bool startedGrounded = grounded_;

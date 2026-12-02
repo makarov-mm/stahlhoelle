@@ -466,10 +466,10 @@ void buildHangar(Builder &b) {
     shell(b, id, Wall);
     const Frame north = wallFrame(id, Side::zLo), east = wallFrame(id, Side::xHi);
 
-    // ---- Bay window onto the dawn ----
+    // ---- Bay window looking out into space ----
     b.box(Black, east.at(0, 5.6f, .06f), east.size(24.6f, 7.6f, .12f));
     b.group(id, Motion::Fixed, -1, 0, east.at(0, 5.6f, .14f));
-    b.box(Dawn, east.at(0, 5.6f, .13f), east.size(24, 7, .04f));
+    b.box(Starfield, east.at(0, 5.6f, .13f), east.size(24, 7, .04f));
     b.group(id);
     for (int i = -2; i <= 2; ++i)
         b.box(Pearl, east.at(float(i) * 6, 5.6f, .2f), east.size(.2f, 7.3f, .2f));

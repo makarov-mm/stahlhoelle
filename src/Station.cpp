@@ -79,6 +79,7 @@ void Station::hurt(float damage) {
     if (protection > 0 || damage <= 0)
         return;
     // Armour takes its share of every wound for as long as it lasts.
+    damage *= std::array{.6f, 1.f, 1.35f, 1.8f}[static_cast<unsigned>(difficulty)];
     const float absorbed = std::min(loadout.armour, damage * kArmourShare);
     effects_.bleed(feet_ + kChest, {0, .6f, 0});
     loadout.armour -= absorbed;
@@ -89,18 +90,24 @@ void Station::hurt(float damage) {
 }
 
 void Station::collect(Scene &scene, Vec3 feet) {
-    const auto stock = [&](Ammo kind) {
+    const int stage = level();
+    const auto stock = [&](Ammo kind, int *remainder = nullptr) {
         const Supply &supply = supplies[static_cast<std::size_t>(kind)];
         int &rounds = loadout.rounds(kind);
         if (rounds >= supply.most)
             return false;
-        rounds = std::min(supply.most, rounds + supply.box);
+        const int full = kind == Ammo::Shells ? shellBox[stage] : supply.box;
+        const int available = remainder && *remainder > 0 ? *remainder : full;
+        const int amount = std::min(supply.most - rounds, available);
+        rounds += amount;
+        if (remainder)
+            *remainder = available - amount;
         notify(supply.name);
         return true;
     };
     const auto arm = [&](Weapon weapon) {
         if (loadout.owned[static_cast<std::size_t>(weapon)])
-            return stock(gunOf(weapon).ammo);
+            return false;
         stock(gunOf(weapon).ammo);
         loadout.owned[static_cast<std::size_t>(weapon)] = true;
         loadout.weapon = weapon;
@@ -109,8 +116,13 @@ void Station::collect(Scene &scene, Vec3 feet) {
     };
     for (std::size_t i = 0; i < pickups.size(); ++i) {
         const Pickup &pickup = pickups[i];
-        if (sectors[pickupRooms[i]].level != level())
+        if (sectors[pickupRooms[i]].level != stage)
             continue;
+        const auto weaponItem = std::ranges::find(weaponItems, pickup.item);
+        if (weaponItem != weaponItems.end() && loadout.owned[1 + (weaponItem - weaponItems.begin())]) {
+            scene.place(scene.slots.items + static_cast<unsigned>(i), {});
+            continue;
+        }
         const Vec3 d = feet - pickup.at;
         bool take = !taken_[i] && std::hypot(d.x, d.z) < kGrab && std::abs(d.y) < 1.2f;
         if (take)
@@ -122,16 +134,16 @@ void Station::collect(Scene &scene, Vec3 feet) {
                 }
                 break;
             case Item::Shells:
-                take = stock(Ammo::Shells);
+                take = stock(Ammo::Shells, &remaining_[i]) && remaining_[i] == 0;
                 break;
             case Item::Nails:
-                take = stock(Ammo::Nails);
+                take = stock(Ammo::Nails, &remaining_[i]) && remaining_[i] == 0;
                 break;
             case Item::Rockets:
-                take = stock(Ammo::Rockets);
+                take = stock(Ammo::Rockets, &remaining_[i]) && remaining_[i] == 0;
                 break;
             case Item::Cells:
-                take = stock(Ammo::Cells);
+                take = stock(Ammo::Cells, &remaining_[i]) && remaining_[i] == 0;
                 break;
             case Item::Ward:
                 protection = 30.f;
@@ -321,10 +333,17 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     if (!scene.freezeFx && !complete && !dead) {
         elapsed += dt;
         for (auto &platform : scene.lifts) {
-            const float height = 1.475f * (1.f - std::cos(elapsed * .82f));
+            const float cycle = std::fmod(elapsed, 12.f);
+            const float phase = std::clamp(cycle < 6.f ? cycle / 3.f : (9.f - cycle) / 3.f, 0.f, 1.f);
+            const float position = phase * phase * (3.f - 2.f * phase);
+            const float height = platform.slide ? 0.f : 2.95f * position;
+            platform.stepX = platform.slide * position - platform.shift;
+            platform.shift = platform.slide * position;
             platform.delta = height - platform.offset;
             platform.offset = height;
             auto &box = scene.collision[platform.collider];
+            box.lo.x = platform.startX + platform.shift - 1.4f;
+            box.hi.x = platform.startX + platform.shift + 1.4f;
             box.lo.y = platform.base + height;
             box.hi.y = box.lo.y + .2f;
         }
@@ -373,6 +392,9 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         std::ranges::transform(enemies, trodden_.begin(), &Garrison::Body::feet);
         for (const Vec3 at : props_.tick(scene, walkers, dt))
             explode(scene, at, kBarrelRadius, kBarrelDamage);
+        for (const auto &[point, ice] : props_.shards)
+            effects_.shatter(point, ice);
+        props_.shards.clear();
         effects_.tick(scene, dt);
         effects_.track(scene, feet, walked, dt);
         collect(scene, feet);
@@ -432,7 +454,10 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
 
     // ---- Doors: open for the player and for an enemy on the hunt, unless locked ----
     const DoorSet locks = lockedDoors();
+    const int doorLevel = level();
     for (std::size_t i = 0; i < doors.size(); ++i) {
+        if (sectors[doors[i].a].level != doorLevel && !opening_[i] && phase_[i] == 0)
+            continue;
         const float within = opening_[i] ? kStayOpenWithin : kOpenWithin;
         const bool player = std::abs(feet.y - floorY) < kStorey && doors[i].distance(feet) < within;
         const bool locked = locks.test(i);
@@ -470,6 +495,28 @@ void Station::select(Weapon weapon) {
 }
 
 float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach) {
+    // Follow the apparent sight line through the air/water boundary, just as the camera ray does.
+    if (direction.y < -.01f) {
+        const auto crosses = [&](const PoolSurface &water) {
+            const float distance = (water.center.y - eye.y) / direction.y;
+            const Vec3 point = eye + direction * distance;
+            if (distance < .02f || distance >= reach || std::abs(point.x - water.center.x) >= water.w ||
+                std::abs(point.z - water.center.z) >= water.d)
+                return 0.f;
+            return distance;
+        };
+        float entry = crosses({sector::intake, {0, gpu::kWaterY, 0}, gpu::kPoolHalfX, gpu::kPoolHalfZ});
+        for (auto &water : scene.pools)
+            if (float t = crosses(water); t > 0 && (!entry || t < entry))
+                entry = t;
+        if (entry > 0 && scene.castRay(eye, direction, entry) >= entry &&
+            props_.nearest(eye, direction, entry) >= entry &&
+            garrison_.nearest(scene, eye, direction, entry) >= entry) {
+            const Vec3 tangent{direction.x / 1.333f, 0, direction.z / 1.333f};
+            const Vec3 submerged = tangent + Vec3{0, -std::sqrt(std::max(0.f, 1.f - dot(tangent, tangent))), 0};
+            return entry + shot(scene, eye + direction * entry + submerged * .012f, submerged, damage, reach - entry);
+        }
+    }
     const Scene::Hit wall = scene.strike(eye, direction, reach);
     std::size_t prop = Props::kNone;
     Vec3 normal = wall.normal;

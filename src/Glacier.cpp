@@ -23,30 +23,28 @@ void workLamp(Builder &b, Vec3 base, Vec3 n) {
     b.light(f.at(0, 2.1f, .5f), kWork, .3f);
 }
 
-// A column of ice from the floor to `top`, thicker at both ends.
-void iceColumn(Builder &b, Vec3 base, float r, float top) {
-    b.tube(Ice, base, base + Vec3{0, .5f, 0}, r * 1.5f, 10);
-    b.tube(Ice, base + Vec3{0, .5f, 0}, {base.x, top - .5f, base.z}, r, 10);
-    b.tube(Ice, {base.x, top - .5f, base.z}, {base.x, top, base.z}, r * 1.5f, 10);
-    b.block(base - Vec3{r, 0, r}, {base.x + r, top, base.z + r});
+// Floor-grown crystal columns break into the same facets as the smaller clusters.
+void iceColumn(Builder &b, Vec3 base, float radius, float top) {
+    b.scene.props.push_back({Prop::Kind::Crystal, base, radius * 1.35f, top - base.y});
 }
 
 // A spike of ice standing on the floor, or hanging from `y` if `down`.
 void spike(Builder &b, Vec3 at, float r, float length, bool down = false) {
-    const float way = down ? -1.f : 1.f;
-    for (int k = 0; k < 3; ++k)
-        b.tube(Ice, at + Vec3{0, way * length * float(k) / 3, 0}, at + Vec3{0, way * length * float(k + 1) / 3, 0},
-               r * (1 - .3f * float(k)), 7);
-    if (!down)
-        b.block(at - Vec3{r, 0, r}, at + Vec3{r, length * .6f, r});
+    if (!down) {
+        b.scene.props.push_back({Prop::Kind::Crystal, at, r * 1.6f, length});
+        return;
+    }
+    const Vec3 tip = at + Vec3{r * .4f, -length, r * .25f};
+    for (int k = 0; k < 6; ++k) {
+        const float a = tau * k / 6.f, n = tau * (k + 1) / 6.f;
+        b.triangle(Ice, at + Vec3{r * std::cos(a), 0, r * std::sin(a)}, tip,
+                   at + Vec3{r * std::cos(n), 0, r * std::sin(n)});
+    }
 }
 
 // A boulder of ice: a solid block with a smaller one on top.
 void boulder(Builder &b, Vec3 base, Vec3 size) {
-    b.box(Ice, base + Vec3{0, size.y * .5f, 0}, size, true);
-    b.box(Ice, base + Vec3{size.x * .1f, size.y + size.y * .2f, -size.z * .08f},
-          {size.x * .6f, size.y * .4f, size.z * .55f});
-    b.box(Snow, base + Vec3{size.x * .1f, size.y * 1.42f, -size.z * .08f}, {size.x * .5f, .06f, size.z * .45f});
+    b.scene.props.push_back({Prop::Kind::Crystal, base, size.x * .5f, size.y * 1.5f});
 }
 
 // A marker pole with a red light, as stands along a path in the snow.
@@ -100,7 +98,7 @@ void buildLanding(Builder &b) {
 void buildIceField(Builder &b) {
     constexpr int id = sector::icefield;
     b.group(id);
-    shell(b, id, Snow, false, {Ice, Sky, Iron, false});
+    shell(b, id, Snow, false, {Ice, Ice, Iron, false});
     // The aurora lights the field from above; the station adds its own lamps.
     b.light({64, 13.4f, 404}, {8, 30, 20}, 1.6f);
     b.light({50, 12.6f, 392}, {16, 20, 30}, 1.2f);
@@ -214,7 +212,7 @@ void buildCrevasse(Builder &b) {
     enclosure(b, id, false, kFrozen);
     // The ice has split from wall to wall; meltwater far colder than ice lies at the bottom. A bridge of
     // planks crosses it, and a ledge is left along the east wall.
-    constexpr float x0 = 4.3f, x1 = 30.5f, z0 = 432, z1 = 444;
+    constexpr float x0 = 9.0f, x1 = 30.5f, z0 = 432, z1 = 444;
     floorAround(b, id, Snow, x0, x1, z0, z1);
     b.box(Ice, {(x0 + x1) * .5f, F - 2.1f, (z0 + z1) * .5f}, {x1 - x0, .6f, z1 - z0}, true);
     b.box(Coolant, {(x0 + x1) * .5f, F - 1.78f, (z0 + z1) * .5f}, {x1 - x0, .04f, z1 - z0});
@@ -336,6 +334,17 @@ void buildIceVault(Builder &b) {
 }
 
 } // namespace
+
+void dressGlacierRoom(Builder &b, int room) {
+    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    for (float side : {-1.f, 1.f}) {
+        iceColumn(b, c + Vec3{side * 8, 0, 7}, .7f, floorY + 3.1f);
+        spike(b, c + Vec3{side * 9.4f, 0, 5.6f}, .33f, 1.3f);
+        spike(b, {c.x + side * 7.3f, sectors[room].roof, c.z + 6}, .52f, 1.8f, true);
+    }
+}
+
+void buildGlacierEntrance(Builder &b) { buildLanding(b); }
 
 void buildGlacier(Builder &b) {
     buildLanding(b);

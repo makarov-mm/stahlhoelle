@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+class Checkpoint;
 namespace Promzona {
 // Port of CityContactWorld's circle/OBB narrow phase and contact impulses.
 // Stable entity IDs replace managed object/list indices in the warm-start cache.
@@ -31,6 +32,7 @@ class ContactWorld {
     }
 
   private:
+    friend class ::Checkpoint;
     struct Point {
         Vec2 p;
         double penetration{}, vn0{}, normal{}, tangent{}, mass_n{}, mass_t{}, bias{};
