@@ -28,7 +28,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 11; // of the field list in Checkpoint::fields
+constexpr int kVersion = 18; // of the field list in Checkpoint::fields
 constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
 
 // FNV-1a.
@@ -92,13 +92,13 @@ Checkpoint::~Checkpoint() {
         CloseHandle(lock_);
 }
 
-bool Checkpoint::writable() const { return lock_ && !preserveDamaged_; }
+bool Checkpoint::writable() const { return lock_ && !preserve_damaged_; }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
           p.ladderDirection_);
-    if (format == LayoutVersion::Compound)
+    if (format >= LayoutVersion::Compound)
         visit(s.visited);
     else {
         std::bitset<sector::previousCount> visits;
@@ -116,18 +116,16 @@ template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station 
         visit(value);
     for (auto &value : s.loadout.owned)
         visit(value);
-    for (std::size_t i = 0; i < (old ? authoredPickups.size() : pickups.size()); ++i)
+    for (std::size_t i = 0; i < (old ? authoredPickups.size() : pickupCapacity); ++i)
         visit(s.taken_[i]);
-    for (std::size_t i = 0; i < (old ? authoredSpawns.size() : spawns.size()); ++i) {
+    for (std::size_t i = 0; i < (old ? authoredSpawns.size() : rosterSize(format)); ++i) {
         auto &enemy = s.garrison_.enemies_[i];
         bool dead = !Garrison::alive(enemy.mode);
         visit(dead);
         if (dead && Garrison::alive(enemy.mode))
             enemy.mode = Garrison::Mode::Dead;
     }
-    const auto count = old                                 ? authoredDoors.size()
-                       : format == LayoutVersion::Compound ? doorCapacity
-                                                           : previousDoorCount;
+    const auto count = old ? authoredDoors.size() : layoutDoorCount(format);
     for (std::size_t i = 0; i < count; ++i)
         visit(s.phase_[i]);
     for (std::size_t i = 0; i < count; ++i)
@@ -176,7 +174,7 @@ struct WorldImage {
             v(w);
         return sequence(v, placements, 16000,
                         [&](Placement &p) { v(p.shown, p.frame, p.room, p.origin, p.x, p.y, p.z); }) &&
-               sequence(v, actors, spawns.size(), box) && sequence(v, panels, doorCapacity, box) &&
+               sequence(v, actors, rosterSize(LayoutVersion::Strongholds), box) && sequence(v, panels, doorCapacity, box) &&
                sequence(v, platforms, 500, [&](Platform &l) {
                    v(l.offset, l.shift);
                    box(l.box);
@@ -232,7 +230,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     v(p.punch_, p.poolWading_, p.previousEyeBase_, s.feet_, s.beamFrom_, s.beamEnd_, s.marks_, s.shots_, s.flashHead_,
       s.packHead_, s.sinceShot_, s.spin_, s.speed_, s.scald_, s.spare_, s.briefed_, s.placed_, s.messageLife_, s.recoil,
       s.message, s.fade, s.dead, s.complete);
-    const auto panelCount = format == LayoutVersion::Compound ? doorCapacity : previousDoorCount;
+    const auto panelCount = layoutDoorCount(format);
     for (auto &phase : std::span(s.lift).first(panelCount))
         v(phase);
     for (auto &rounds : s.remaining_)
@@ -258,7 +256,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     for (auto &f : s.flashes_)
         v(f.at, f.rgb, f.life, f.span);
     if (!sequence(v, s.detonations_, 2048, [&](Vec3 &at) { v(at); }) ||
-        !sequence(v, s.trodden_, spawns.size(), [&](Vec3 &at) { v(at); }))
+        !sequence(v, s.trodden_, rosterSize(format), [&](Vec3 &at) { v(at); }))
         return false;
     if (!sequence(v, s.props_.items_, 4000, [&](auto &item) {
             auto &b = item.body;
@@ -269,7 +267,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     if (!sequence(v, s.props_.shards, 4000, [&](auto &shard) { v(shard.first, shard.second); }))
         return false;
     auto &cache = s.props_.world_.warm_;
-    using Entry = std::pair<std::uint64_t, Promzona::ContactWorld::Warm>;
+    using Entry = std::pair<std::uint64_t, physics::ContactWorld::Warm>;
     std::vector<Entry> contacts(cache.begin(), cache.end());
     std::ranges::sort(contacts, {}, &Entry::first);
     if (!sequence(v, contacts, 20000, [&](Entry &entry) {
@@ -338,13 +336,13 @@ bool Checkpoint::save(Player &p, Station &s) {
               FlushFileBuffers(out);
     CloseHandle(out);
     if (ok) {
-        if (!useBackup_ && GetFileAttributesW(file_.c_str()) != INVALID_FILE_ATTRIBUTES)
+        if (!use_backup_ && GetFileAttributesW(file_.c_str()) != INVALID_FILE_ATTRIBUTES)
             ok = ReplaceFileW(file_.c_str(), tmp.c_str(), backup.c_str(), 0, nullptr, nullptr) != FALSE;
         else
             ok = MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
     }
     if (ok)
-        useBackup_ = false;
+        use_backup_ = false;
     else
         DeleteFileW(tmp.c_str());
     return ok;
@@ -370,7 +368,15 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const bool version8 = header == std::format("VERHAENGNIS 8 {}", sum);
     const bool version9 = header == std::format("VERHAENGNIS 9 {}", sum);
     const bool version10 = header == std::format("VERHAENGNIS 10 {}", sum);
-    if (!legacy && !version8 && !version9 && !version10 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
+    const bool version11 = header == std::format("VERHAENGNIS 11 {}", sum);
+    const bool version12 = header == std::format("VERHAENGNIS 12 {}", sum);
+    const bool version13 = header == std::format("VERHAENGNIS 13 {}", sum);
+    const bool version14 = header == std::format("VERHAENGNIS 14 {}", sum);
+    const bool version15 = header == std::format("VERHAENGNIS 15 {}", sum);
+    const bool version16 = header == std::format("VERHAENGNIS 16 {}", sum);
+    const bool version17 = header == std::format("VERHAENGNIS 17 {}", sum);
+    if (!legacy && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
+        !version11 && !version12 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
@@ -397,13 +403,23 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         read(savedSeed, savedSkill);
         if (!version9)
             read(format);
-        if (format != LayoutVersion::Wings && format != LayoutVersion::WholeLevel &&
-            (version10 || format != LayoutVersion::Compound))
+        const auto newestFormat = version9    ? LayoutVersion::Wings
+                                  : version10 ? LayoutVersion::WholeLevel
+                                  : version11 ? LayoutVersion::Compound
+                                  : version12 ? LayoutVersion::Furnished
+                                  : version13 ? LayoutVersion::Compact
+                                  : version14 ? LayoutVersion::Shaped
+                                  : version15 ? LayoutVersion::Branched
+                                  : version16 ? LayoutVersion::VariableHalls
+                                              : version17 ? LayoutVersion::HallInteriors
+                                              : LayoutVersion::Strongholds;
+        if (format < LayoutVersion::Wings || format > newestFormat)
             return false;
         if (savedSkill > Difficulty::Hell || !sequence(read, layout, 16000, [&](unsigned &n) { read(n); }) ||
             layout.empty())
             return false;
     }
+    s.garrison_.enemies_.resize(rosterSize(format));
     if (legacy) {
         // Version 7 stored the original 52 sectors and 53 doors. Keep its checkpoint usable.
         std::uint64_t visits{};
@@ -450,6 +466,10 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         s.props_.prepare(scene);
         for (std::size_t i = 0; i < saved.size(); ++i) {
             auto &item = saved[i];
+            if (scene.props[i].retiredMineral()) {
+                item.gone = true;
+                scene.placements[scene.slots.props + i].shown = false;
+            }
             auto body = s.props_.items_[i].body;
             body.p = item.body.p;
             body.v = item.body.v;
@@ -460,6 +480,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             item.body = body;
         }
         s.props_.items_ = std::move(saved);
+        scene.machineTime = s.elapsed;
         station = std::move(s);
         player = p;
         return true;
@@ -512,12 +533,12 @@ Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc) {
         return Resume::loaded;
     auto backup = suffix(file_, L".bak");
     if (restore(backup, p, s, sc)) {
-        useBackup_ = true;
+        use_backup_ = true;
         return Resume::backup;
     }
     std::error_code ec;
     if (fs::exists(file_, ec) || fs::exists(backup, ec)) {
-        preserveDamaged_ = true;
+        preserve_damaged_ = true;
         return Resume::damaged;
     }
     return Resume::fresh;

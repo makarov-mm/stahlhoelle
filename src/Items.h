@@ -115,7 +115,7 @@ inline constexpr std::array<Lock, 9> originalLocks{{
 // The level ends for whoever steps into the portal of the gateway.
 inline constexpr Vec3 kPortal{gpu::kPortalX, floorY + .5f, gpu::kPortalZ};
 inline constexpr float kPortalRadius = 2.f;
-inline constexpr int kLevels = 9;
+
 inline auto kLocks = originalLocks;
 inline constexpr std::array<Vec3, kLevels> originalGoals{{
     kPortal,

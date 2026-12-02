@@ -2,6 +2,7 @@
 #include "../src/Checkpoint.h"
 #include "../src/Navigation.h"
 #include "../src/Player.h"
+#include "../src/RoomArchitecture.h"
 #include "../src/Scene.h"
 #include "../src/Station.h"
 #include <chrono>
@@ -84,13 +85,35 @@ auto checkPlan() {
     for (std::size_t i = 0; i < sectors.size(); ++i)
         for (const auto &b : std::span(sectors).subspan(i + 1)) {
             const auto &a = sectors[i];
-            require(std::min(a.x1, b.x1) - std::max(a.x0, b.x0) < .01f ||
-                        std::min(a.z1, b.z1) - std::max(a.z0, b.z0) < .01f,
-                    "Overlapping campaign rooms");
+            for (auto left : {a.hall(), a.bay})
+                for (auto right : {b.hall(), b.bay})
+                    require(std::min(left.x1, right.x1) - std::max(left.x0, right.x0) < .01f ||
+                                std::min(left.z1, right.z1) - std::max(left.z0, right.z0) < .01f,
+                            "Overlapping campaign rooms");
         }
+    std::array<unsigned, sector::count> suppliesByRoom{};
+    std::array<unsigned, sector::count> medkits{};
+    for (std::size_t i = 0; i < pickups.size(); ++i) {
+        const int room = pickupRooms[i];
+        require(++suppliesByRoom[room] <= 2, "Excess pickups in one room");
+        if (pickups[i].item == Item::Health)
+            require(++medkits[room] == 1, "Duplicate medkit in one room");
+    }
     for (int stage = 0; stage < kLevels; ++stage) {
+        float x0 = 1e5f, x1 = -x0, z0 = x0, z1 = -x0;
+        for (const Sector &s : sectors) {
+            if (s.level != stage)
+                continue;
+            x0 = std::min(x0, s.x0);
+            x1 = std::max(x1, s.x1);
+            z0 = std::min(z0, s.z0);
+            z1 = std::max(z1, s.z1);
+        }
+        require(x1 - x0 <= 2.2f * (z1 - z0), "Generated floor is too elongated");
         auto &edges = connections[stage];
         std::ranges::sort(edges);
+        require(std::ssize(edges) - std::ranges::count(sectors, stage, &Sector::level) + 1 >= 6,
+                "Too few independent routes");
         require(std::ranges::adjacent_find(edges) == edges.end(), "Repeated doorway");
         const int start = sectorAt(kArrivals[stage].feet);
         const auto [guard, exit] = encounters[stage];
@@ -110,24 +133,46 @@ auto checkPlan() {
     return connections;
 }
 void checkCompoundRooms(const Scene &scene) {
-    std::array<int, kLevels> tested{};
+    std::array<int, kLevels> merged{};
     for (int id = 0; id < std::ssize(sectors); ++id) {
         const auto &s = sectors[id];
         if (!s.compound())
             continue;
-        ++tested[s.level];
+        if (s.plots > 1) {
+            ++merged[s.level];
+            require(s.hall().x1 - s.hall().x0 >= 25.f && s.bay.z1 - s.bay.z0 >= 21.f, "Lost a complete plot");
+        } else
+            require(s.x1 - s.x0 <= 30.001f && s.z1 - s.z0 <= 25.001f && s.hall().x1 - s.hall().x0 >= 17.999f,
+                    "Compound footprint outside compact room budget");
         const auto hall = s.hall();
         const auto middle = s.bay.centre() + Vec3{0, floorY, 0};
-        const auto seam = Vec3{s.bay.x0 == s.x0 ? hall.x0 : hall.x1, floorY, middle.z};
+        const auto join = s.join();
+        const auto seam = join.centre() + Vec3{0, floorY, 0};
+        const auto normal = join.normal();
         require(sectorAt(middle) == id && sectorAt(s.centre()) == id && s.contains(seam.x, seam.z, -.4f),
                 "A bay changed the logical room at its join");
-        const float gapZ = s.bay.z0 > s.z0 ? (s.z0 + s.bay.z0) * .5f : (s.z1 + s.bay.z1) * .5f;
-        require(!s.contains(middle.x, gapZ), "Missing room corner still counted inside");
-        require(scene.navigation->walkable(seam - Vec3{1, 0, 0}, seam + Vec3{1, 0, 0}),
-                "Solid wall or missing floor at the join");
+        for (float x : {s.x0 + .5f, s.x1 - .5f})
+            for (float z : {s.z0 + .5f, s.z1 - .5f})
+                require(s.contains(x, z) == (hall.contains(x, z) || s.bay.contains(x, z)), "Incorrect room corner");
+        require(scene.navigation->walkable(seam - normal, seam + normal), "Solid wall or missing floor at the join");
+        if (s.plots > 1) {
+            // Cross the demolished wall on both sides of its midpoint, well beyond a doorway's width.
+            for (float dz : {-5.f, 5.f}) {
+                const auto p = seam + (join.alongX ? Vec3{dz, 0, 0} : Vec3{0, 0, dz});
+                require(sectorAt(p) == id && scene.navigation->walkable(p - normal, p + normal),
+                        "Former partition blocks the merged hall");
+            }
+        }
         FrameState state{};
         state.room = id;
-        const auto packet = hudPacket({}, state, scene);
+        CameraView view{};
+        view.eye = middle;
+        const auto packet = hudPacket(view, state, scene);
+        state.flags |= kMapOverview;
+        const auto overview = hudPacket(view, state, scene);
+        require(packet.map.x == middle.x && packet.map.y == middle.z && packet.map.z >= 1.5f &&
+                    overview.map.z < packet.map.z && overview.counts.x == packet.counts.x,
+                "Local map lost player scale or overview lost rooms");
         int selected = 0;
         for (unsigned j = 0; j < packet.counts.x; ++j) {
             if (packet.visits[j].x != 2)
@@ -140,7 +185,8 @@ void checkCompoundRooms(const Scene &scene) {
         require(selected == 1 && packet.counts.x == std::ranges::count(sectors, s.level, &Sector::level),
                 "Map counted one room twice or truncated this level");
     }
-    require(std::ranges::all_of(tested, [](int n) { return n >= 12; }), "Missing compound rooms");
+    require(std::ranges::all_of(merged, [](int n) { return n >= 1 && n <= 5; }), "Missing multi-plot rooms");
+
     std::println("Open floor joins and single-room HUD outlines: PASS");
 }
 void checkPhysicsAndEffects(Scene &scene) {
@@ -150,6 +196,15 @@ void checkPhysicsAndEffects(Scene &scene) {
     Player rider;
     const auto &box = scene.collision[platform.collider];
     const Vec3 at{(box.lo.x + box.hi.x) * .5f, box.hi.y, (box.lo.z + box.hi.z) * .5f};
+    for (const Movement input : {Movement{.advance = 1}, Movement{.strafe = 1, .advance = 1}}) {
+        rider.arrive(at, 0);
+        constexpr int ticks = 15;
+        for (int tick = 0; tick < ticks; ++tick)
+            rider.move(scene, input, step);
+        const auto displacement = rider.position() - at;
+        const float speed = std::hypot(displacement.x, displacement.z) / (ticks * step);
+        require(std::abs(speed - Player::kRunSpeed) < .02f, "Default ground movement must use full run speed");
+    }
     rider.arrive(at, 0);
     for (int tick = 0; tick < 200; ++tick) {
         station.tick(scene, rider.position(), step);
@@ -166,7 +221,7 @@ void checkPhysicsAndEffects(Scene &scene) {
     station.tick(scene, rider.position(), 0);
     require(std::abs(platform.offset - 2.95f) < .005f && platform.delta == 0,
             "Lift failed to dwell at the upper landing");
-    for (int tick = 0; tick < 75; ++tick)
+    for (int tick = 0; tick < 120 && rider.position().x > top.lo.x - .6f; ++tick)
         rider.move(scene, {.strafe = -1}, step);
     require(rider.position().x < top.lo.x - .3f && std::abs(rider.position().y - top.hi.y) < .04f,
             "Cannot walk off raised lift");
@@ -177,10 +232,11 @@ void checkPhysicsAndEffects(Scene &scene) {
     const auto &raft = scene.collision[ferry.collider];
     const auto c = sectors[sectorAt({ferry.startX, floorY, raft.lo.z})].centre();
     rider.arrive(c + Vec3{-7, floorY, -3.3f}, 0);
-    for (int tick = 0; tick < 180; ++tick)
+    const auto raftCentre = (raft.lo + raft.hi) * .5f;
+    for (int tick = 0; tick < 240 && rider.position().z > raftCentre.z; ++tick)
         rider.move(scene, {.advance = 1}, step);
     require(rider.position().y > floorY + 3.f, "Transfer dock ladder failed");
-    for (int tick = 0; tick < 92; ++tick)
+    for (int tick = 0; tick < 120 && rider.position().x < raftCentre.x; ++tick)
         rider.move(scene, {.strafe = 1}, step);
     if (rider.position().x <= raft.lo.x || rider.position().x >= raft.hi.x)
         throw std::runtime_error(std::format(
@@ -192,7 +248,7 @@ void checkPhysicsAndEffects(Scene &scene) {
         station.tick(scene, rider.position(), step);
         rider.move(scene, {}, step);
     }
-    for (int tick = 0; tick < 90; ++tick)
+    for (int tick = 0; tick < 120 && rider.position().x < c.x + 7.f; ++tick)
         rider.move(scene, {.strafe = 1}, step);
     require(rider.position().x > c.x + 6 && rider.position().y > floorY + 3, "Cannot reach reward deck on ferry");
 
@@ -328,12 +384,18 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
         scene = buildBase(assets);
     };
     rebuild(seed, Difficulty::Hard, {}, layout);
+    const auto oldRoomCount = sectors.size();
     const auto oldGoal = kGoals[4];
     Player player;
     Station game;
     player.arrive(kArrivals[4].feet, kArrivals[4].yaw);
     game.tick(scene, player.position(), 1.f / 120);
     const auto oldActors = scene.placements;
+    // Earlier builds stored unbroken minerals as visible. Loading must retire them
+    // without shifting the slots of any subsequent prop, projectile or particle.
+    for (std::size_t i = 0; i < scene.props.size(); ++i)
+        if (scene.props[i].retiredMineral())
+            scene.placements[scene.slots.props + i].shown = true;
     TestSlot temp;
     Checkpoint slot(temp.dir, rebuild);
     require(slot.save(player, game), "Cannot create wing checkpoint fixture");
@@ -356,7 +418,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     for (int pass : {0, 1}) {
         generateCampaign(seed, Difficulty::Hard);
         require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == layout &&
-                    sectors.size() == sector::previousCount && kGoals[4] == oldGoal && scene.placements == oldActors,
+                    sectors.size() == oldRoomCount && kGoals[4] == oldGoal && scene.placements == oldActors,
                 "Old wing checkpoint changed layout or actors");
         if (pass == 0)
             require(slot.save(player, game), "Cannot upgrade old wing checkpoint");
@@ -364,13 +426,44 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     std::println("Version {} checkpoint and upgraded re-save: PASS", static_cast<unsigned>(layout));
 }
 } // namespace
-void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
+void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     // Exercise every difficulty on a range of layouts before building the full collision mesh.
     std::array<Connections, kLevels> previous;
+    std::array<std::bitset<6>, kLevels> hallCounts{}, hallSizes{};
+    std::bitset<2> steppedOrientations;
     for (unsigned n = 0; n < 16; ++n)
         for (auto skill : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Hell}) {
             generateCampaign(seed + n, skill);
+            require(spawns.size() == 2 * originalRosterSize, "New campaign enemy count");
             if (skill == Difficulty::Easy) {
+                std::array<int, kLevels> count{};
+                for (const Sector &room : sectors) {
+                    if (room.plots == 1)
+                        continue;
+                    require(room.plots >= 2 && room.plots <= 5, "Invalid merged hall size");
+                    for (int i = 0; i < room.plots; ++i) {
+                        const auto plot = room.hallPlots[i];
+                        require(std::ranges::any_of(spawns,
+                                                    [&](const Spawn &spawn) {
+                                                        return plot.contains(spawn.post.x, spawn.post.z, -1.f) &&
+                                                               plot.contains(spawn.beat.x, spawn.beat.z, -1.f);
+                                                    }),
+                                "Unused patrol area in a merged hall");
+                    }
+                    ++count[room.level];
+                    hallSizes[room.level].set(room.plots);
+                    const auto h = room.hall(), b = room.bay;
+                    const auto join = room.join();
+                    const auto stepped = [](float a0, float a1, float b0, float b1) {
+                        return (a0 < b0 && a1 < b1) || (a0 > b0 && a1 > b1);
+                    };
+                    if (join.alongX ? stepped(h.x0, h.x1, b.x0, b.x1) : stepped(h.z0, h.z1, b.z0, b.z1))
+                        steppedOrientations.set(join.alongX);
+                }
+                for (int stage = 0; stage < kLevels; ++stage) {
+                    require(count[stage] >= 1 && count[stage] <= 5, "Merged hall count outside generation budget");
+                    hallCounts[stage].set(count[stage]);
+                }
                 auto current = checkPlan();
                 for (int stage = 0; stage < kLevels; ++stage)
                     require(current[stage] != previous[stage], "Consecutive campaigns repeated a level graph");
@@ -391,8 +484,51 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 require(crates * shellBox[stage] >= 1.64f * demand, "Ammunition margin");
             }
         }
+    for (int stage = 0; stage < kLevels; ++stage)
+        require(hallCounts[stage].count() > 1 && hallSizes[stage].count() > 1,
+                "Repeated hall count or size across campaigns");
+    require(steppedOrientations.all(), "Missing stepped outlines across the seed sample");
     generateCampaign(seed, Difficulty::Normal);
     auto scene = buildBase(assets);
+    std::array<int, kLevels> galleries{}, rotors{};
+    for (const auto &machine : scene.machines) {
+        const auto initial = machine.pose(0);
+        require(std::max(length(machine.lamp(initial) - machine.lamp(machine.pose(2))),
+                         length(machine.lamp(initial) - machine.lamp(machine.pose(4)))) > .01f, "Machine light is stationary");
+        if (machine.kind == Scene::Machine::Kind::SpikeRotor) {
+            ++rotors[sectors[machine.room].level];
+            const auto feet = machine.hub + initial.toWorld({2.f, -1.04f, 0});
+            require(machine.touches(feet, 0) && !machine.touches(feet, .5f) &&
+                    !machine.touches(feet + Vec3{0, 2, 0}, 0), "Rotor hit differs from its moving arms");
+        }
+    }
+    for (int id = 0; id < static_cast<int>(sectors.size()); ++id) {
+        const auto &s = sectors[id];
+        for (int j = 0; j < s.plots; ++j) {
+            if (!hasUpperDeck(id, j))
+                continue;
+            const auto g = upperDeck(id, s.hallPlots[j], j);
+            bool arrived = false;
+            for (float lane : {0.f, -.65f, .65f}) {
+                Player walker;
+                walker.arrive(g.at(-.65f, 0, lane), g.hand * tau / 4.f);
+                for (int tick = 0; tick < 165; ++tick)
+                    walker.move(scene, {0, 1}, 1.f / 120.f);
+                if (std::abs(walker.position().y - (floorY + g.steps * g.rise)) < .06f &&
+                    (walker.position().x - g.origin.x) * g.hand > g.steps * g.tread + .5f) {
+                    arrived = true;
+                    break;
+                }
+            }
+            if (!arrived)
+                throw std::runtime_error(std::format("Stair blocked in room {} plot {}", id, j));
+            ++galleries[s.level];
+        }
+    }
+    for (int i = 0; i < kLevels; ++i)
+        require(galleries[i] > 0, "Level has no playable upper hall");
+    require(std::ranges::any_of(rotors, [](int n) { return n > 0; }), "No spike rotor in campaign");
+    std::println("Walked ground to upper decks across all nine levels; tested rotating arms and travelling lights");
     for (const auto &d : doors) {
         for (const auto &prop : scene.props)
             require(d.distance(prop.base) >= 3.2f + prop.half - .02f, "Prop in a door approach");
@@ -414,6 +550,22 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 throw std::runtime_error(std::format("Obstructed doorway {} -> {} at {:.1f}, {:.1f}", sectors[d.a].name,
                                                      sectors[d.b].name, p.x, p.z));
         }
+    }
+    for (const Sector &room : sectors) {
+        if (room.plots == 1)
+            continue;
+        const auto &solids = scene.solids[&room - sectors.data()];
+        for (const RoomRect &plot : std::span(room.hallPlots).first(room.plots))
+            require(std::ranges::any_of(solids,
+                                        [&](std::size_t id) {
+                                            if (id >= scene.firstMovingBox)
+                                                return false;
+                                            const auto &box = scene.collision[id];
+                                            const auto centre = (box.lo + box.hi) * .5f;
+                                            return plot.contains(centre.x, centre.z, -3.f) &&
+                                                   box.lo.y < floorY + 1.6f && box.hi.y > floorY + .4f;
+                                        }),
+                    "Empty interior in a merged hall plot");
     }
     const auto panelIds = scene.doorColliders;
     // The enemy grid normally ignores every door. Leave locked panels in the geometry for the first leg.
@@ -474,22 +626,19 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         view.right = {1, 0, 0};
         require(game.fire(scene, view) && game.fallen() == 1, "Shot through water failed to kill intake fish");
     }
-    {
-        Props props;
-        props.tick(scene, {}, 0);
-        const auto crystal = std::ranges::find(scene.props, Prop::Kind::Crystal, &Prop::kind) - scene.props.begin();
-        require(crystal < static_cast<std::ptrdiff_t>(scene.props.size()), "Missing crystal");
-        const auto at = scene.props[crystal].base + Vec3{0, .4f, 0};
-        props.hit(crystal, at, {1, 0, 0}, 100);
-        props.tick(scene, {}, 0);
-        require(!scene.placements[scene.slots.props + crystal].shown && props.shards.size() == 1,
-                "Crystal did not shatter");
-    }
+    require(std::ranges::none_of(scene.props, &Prop::retiredMineral), "Mineral decoration in compact campaign");
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkPhysicsAndEffects(scene);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Furnished);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compact);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Shaped);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Branched);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }

@@ -17,6 +17,16 @@ struct RoomRect {
     }
 };
 
+struct RoomJoin {
+    bool alongX;
+    float plane, lo, hi;
+    [[nodiscard]] Vec3 centre() const {
+        const float mid = (lo + hi) * .5f;
+        return alongX ? Vec3{mid, 0, plane} : Vec3{plane, 0, mid};
+    }
+    [[nodiscard]] Vec3 normal() const { return alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0}; }
+};
+
 // A logical room occupies its main hall and, optionally, a bay sharing an open edge.
 struct Sector {
     std::string_view name;
@@ -25,11 +35,66 @@ struct Sector {
     int level{}; // index into the campaign arrivals, goals and encounters
 
     RoomRect bay{};
+    int plots = 1; // Number of complete building plots united behind this room's perimeter.
+    RoomRect mainSection{}; // Explicit bounds for halls assembled from variable runs of plots.
+    std::array<RoomRect, 5> hallPlots{}; // Footprints for staging patrols and furniture.
     [[nodiscard]] constexpr bool compound() const { return bay.x1 > bay.x0; }
     [[nodiscard]] constexpr RoomRect hall() const {
+        if (mainSection.x0 < mainSection.x1)
+            return mainSection;
         if (!compound())
             return {x0, x1, z0, z1};
         return bay.x0 == x0 ? RoomRect{bay.x1, x1, z0, z1} : RoomRect{x0, bay.x0, z0, z1};
+    }
+    // The full open edge shared by the two sections of a compound room.
+    [[nodiscard]] RoomJoin join() const {
+        const auto core = hall();
+        if (core.z1 == bay.z0 || core.z0 == bay.z1)
+            return {true, std::min(core.z1, bay.z1), std::max(core.x0, bay.x0), std::min(core.x1, bay.x1)};
+        return {false, std::min(core.x1, bay.x1), std::max(core.z0, bay.z0), std::min(core.z1, bay.z1)};
+    }
+    // Each run is a boundary plane, its two endpoints and the sign of its inward normal.
+    template <class Visitor> void perimeter(Visitor visit) const {
+        const auto core = hall();
+        if (mainSection.x0 < mainSection.x1) {
+            const auto open = join();
+            const auto edge = [&](bool alongX, float plane, float lo, float hi, float inward) {
+                if (alongX != open.alongX || plane != open.plane)
+                    visit(alongX, plane, lo, hi, inward);
+                else {
+                    if (lo < open.lo)
+                        visit(alongX, plane, lo, open.lo, inward);
+                    if (hi > open.hi)
+                        visit(alongX, plane, open.hi, hi, inward);
+                }
+            };
+            for (auto part : {core, bay}) {
+                edge(true, part.z0, part.x0, part.x1, 1.f);
+                edge(true, part.z1, part.x0, part.x1, -1.f);
+                edge(false, part.x0, part.z0, part.z1, 1.f);
+                edge(false, part.x1, part.z0, part.z1, -1.f);
+            }
+            return;
+        }
+        const auto ends = [&](const RoomRect &part) {
+            visit(true, part.z0, part.x0, part.x1, 1.f);
+            visit(true, part.z1, part.x0, part.x1, -1.f);
+        };
+        ends(core);
+        if (!compound()) {
+            visit(false, x0, z0, z1, 1.f);
+            visit(false, x1, z0, z1, -1.f);
+            return;
+        }
+        ends(bay);
+        const bool west = bay.x0 == x0;
+        visit(false, x0, west ? bay.z0 : z0, west ? bay.z1 : z1, 1.f);
+        visit(false, x1, west ? z0 : bay.z0, west ? z1 : bay.z1, -1.f);
+        const float seam = west ? core.x0 : core.x1, inward = west ? 1.f : -1.f;
+        if (bay.z0 > z0)
+            visit(false, seam, z0, bay.z0, inward);
+        if (bay.z1 < z1)
+            visit(false, seam, bay.z1, z1, inward);
     }
     [[nodiscard]] constexpr Vec3 centre() const { return hall().centre(); }
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
@@ -432,7 +497,9 @@ inline constexpr std::array<Door, 119> authoredDoors{{
 }};
 
 inline constexpr std::size_t previousDoorCount = authoredDoors.size() + sector::authoredCount;
-inline constexpr std::size_t doorCapacity = previousDoorCount + sector::count - sector::previousCount;
+inline constexpr std::size_t shapedDoorCount = previousDoorCount + sector::count - sector::previousCount;
+inline constexpr int extraLoopsPerLevel = 5;
+inline constexpr std::size_t doorCapacity = shapedDoorCount + 9 * extraLoopsPerLevel;
 inline std::vector<Sector> sectors(sector::previousCount);
 inline std::vector<Door> doors(previousDoorCount);
 inline unsigned campaignSeed = 1;
@@ -442,10 +509,26 @@ inline std::array<int, 9> shellBox{};
 inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
 void setDifficulty(Difficulty skill);
 inline std::vector<unsigned> campaignRolls;
-enum class LayoutVersion : unsigned { Wings = 9, WholeLevel = 10, Compound = 11 };
-inline LayoutVersion currentLayout = LayoutVersion::Compound;
+enum class LayoutVersion : unsigned {
+    Wings = 9,
+    WholeLevel = 10,
+    Compound = 11,
+    Furnished = 12,
+    Compact = 13,
+    Shaped = 14,
+    Branched = 15,
+    VariableHalls = 16,
+    HallInteriors = 17,
+    Strongholds = 18
+};
+constexpr auto layoutDoorCount(LayoutVersion v) {
+    return v >= LayoutVersion::Branched   ? doorCapacity
+           : v >= LayoutVersion::Compound ? shapedDoorCount
+                                          : previousDoorCount;
+}
+inline LayoutVersion currentLayout = LayoutVersion::Strongholds;
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
-                      LayoutVersion version = LayoutVersion::Compound);
+                      LayoutVersion version = LayoutVersion::Strongholds);
 
 using SectorSet = std::bitset<sector::count>;
 inline std::array<SectorSet, sector::count> neighbours{};

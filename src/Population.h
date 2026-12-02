@@ -27,13 +27,16 @@ inline constexpr auto authoredPickups =
                         population::glacier::pickups, population::orbital::pickups, population::inferno::pickups,
                         population::reservoir::pickups, population::archive::pickups, population::citadel::pickups);
 
-template <class T, std::size_t N> auto homeRooms(const std::array<T, N> &entries, Vec3 T::*position) {
-    std::array<int, N> rooms{};
-    std::ranges::transform(entries, rooms.begin(), [&](const T &entry) { return sectorAt(entry.*position); });
-    return rooms;
+inline constexpr int kLevels = 9;
+inline constexpr std::size_t originalRosterSize = authoredSpawns.size() + sector::authoredCount + 9;
+constexpr std::size_t rosterSize(LayoutVersion version) {
+    return originalRosterSize * (version >= LayoutVersion::Strongholds ? 2 : 1);
 }
-inline std::array<Spawn, authoredSpawns.size() + sector::authoredCount + 9> spawns{};
+inline std::vector<Spawn> spawns(originalRosterSize);
+inline std::vector<Spawn> plannedPatrols; // pre-furnishing positions for repeatable scene builds
 inline constexpr int suppliesPerRoom = 4;
-inline std::array<Pickup, authoredPickups.size() + (suppliesPerRoom + 2) * sector::authoredCount> pickups{};
-inline std::array<int, spawns.size()> spawnRooms{};
-inline std::array<int, pickups.size()> pickupRooms{};
+inline constexpr auto pickupCapacity = authoredPickups.size() + (suppliesPerRoom + 2) * sector::authoredCount;
+inline std::vector<Pickup> pickups(pickupCapacity);
+inline std::vector<int> spawnRooms(originalRosterSize);
+inline std::array<std::vector<std::size_t>, kLevels> levelPatrols;
+inline std::array<int, pickupCapacity> pickupRooms{};

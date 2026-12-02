@@ -48,7 +48,7 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     const bool startedGrounded = grounded_;
     const Vec3 forward{std::sin(yaw_), 0, -std::cos(yaw_)}, right{std::cos(yaw_), 0, std::sin(yaw_)};
     const Vec3 wish = normalize(forward * input.advance + right * input.strafe);
-    const Vec3 travel = wish * ((wading() ? kWadeSpeed : input.run ? kRunSpeed : kWalkSpeed) * dt);
+    const Vec3 travel = wish * ((wading() ? kWadeSpeed : kRunSpeed) * dt);
 
     // Only the boxes around the current room are tested.
     const auto &nearby = scene.solids[static_cast<std::size_t>(sectorAt(feet_))];

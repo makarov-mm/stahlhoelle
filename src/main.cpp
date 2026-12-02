@@ -151,31 +151,31 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 
 void run(const Options &opt) {
     if (opt.checkCampaign) {
-        checkCampaign(executableDirectory() / "assets", opt.seed.value_or(173));
+        check_campaign(executable_directory() / "assets", opt.seed.value_or(173));
         return;
     }
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
     Window window{L"Verhängnis", 1920, 1080, capture};
     // Loading takes a while; the window shows how far it has got.
-    window.showProgress(0, L"STARTING VULKAN");
+    window.show_progress(0, L"STARTING VULKAN");
     VulkanContext context{window.instance(), window.handle()};
     Scene scene;
     std::optional<Renderer> render;
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                          LayoutVersion format = LayoutVersion::Compound) {
+                          LayoutVersion format = LayoutVersion::Strongholds) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
-        scene = buildBase(executableDirectory() / "assets",
-                          [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
-        render.emplace(context, scene, executableDirectory() / "shaders",
-                       [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
+        scene = buildBase(executable_directory() / "assets",
+                          [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
+        render.emplace(context, scene, executable_directory() / "shaders",
+                       [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
         window.endProgress();
     };
     buildWorld(opt.seed.value_or(capture ? 173u : std::random_device{}()), Difficulty::Normal);
     bool freshPreview = true;
-    Sound sound(!capture, executableDirectory() / "assets");
+    Sound sound(!capture, executable_directory() / "assets");
     Player player;
     Station station;
     if (capture && opt.captureLevel) {
@@ -225,20 +225,21 @@ void run(const Options &opt) {
     };
     int savedRoom = sectorAt(player.position());
     auto nextSave = Clock::now() + std::chrono::seconds(15);
-    while (window.processMessages()) {
+    while (window.process_messages()) {
         const auto now = Clock::now();
         const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
         last = now;
         const VkExtent2D size{window.width(), window.height()};
         if (!capture && (!size.width || !size.height || IsIconic(window.handle()))) {
-            window.waitForMessages();
+            window.wait_for_messages();
             last = Clock::now();
             continue;
         }
         const float aspect = float(size.width) / float(std::max(1u, size.height));
 
         // ---- Input ---------------------------------------------------------------
-        const Input input = window.takeInput();
+        const Mode previousMode = mode;
+        const Input input = window.take_input();
         if (input.audio)
             sound.toggle();
         if (input.path) {
@@ -272,7 +273,7 @@ void run(const Options &opt) {
             jumping = false;
             render->resetAccumulation();
         };
-        if (input.reset && !capture && mode == Mode::Playing && window.confirmRestart()) {
+        if (input.reset && !capture && mode == Mode::Playing && window.confirm_restart()) {
             mode = Mode::Skill;
             chosen = 1;
         }
@@ -312,8 +313,10 @@ void run(const Options &opt) {
                     }
                 } else if (choice == "ABOUT")
                     mode = Mode::About;
-                else
+                else {
                     window.close();
+                    break;
+                }
                 chosen = mode == Mode::Skill ? 1 : 0;
             }
         } else if (mode == Mode::Skill) {
@@ -330,7 +333,7 @@ void run(const Options &opt) {
                     setDifficulty(selected);
                 freshPreview = false;
                 restart();
-                checkpoint->confirmNewGame();
+                checkpoint->confirm_new_game();
                 begun = true;
                 mode = Mode::Playing;
                 chosen = 0;
@@ -343,7 +346,6 @@ void run(const Options &opt) {
                      "WITH HARDWARE RAY TRACING",
                      "",
                      "MODELS: LIBREQUAKE, BSD LICENCE",
-                     "PHYSICS: THE CONTACT SOLVER OF PROMZONA",
                      "",
                      "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept)
@@ -389,6 +391,8 @@ void run(const Options &opt) {
         } else if (input.back && !capture)
             mode = Mode::Menu;
         const bool playing = mode == Mode::Playing;
+        if (playing && previousMode != Mode::Playing && !capture)
+            window.capture_mouse_if_focused();
         // Behind the first menu the camera turns slowly at the start of the level.
         if (playing && !station.dead)
             player.look(input.dx, input.dy);
@@ -396,7 +400,11 @@ void run(const Options &opt) {
             player.look(25 * dt, 0);
         const bool focused = !capture && GetForegroundWindow() == window.handle();
         const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
-        Movement move{float(held('D')) - float(held('A')), float(held('W')) - float(held('S')), held(VK_SHIFT), false};
+        if (playing && held(VK_TAB))
+            state.flags |= kMapOverview;
+        else
+            state.flags &= ~kMapOverview;
+        Movement move{.strafe = float(held('D')) - float(held('A')), .advance = float(held('W')) - float(held('S'))};
         if (!playing || station.complete || station.dead)
             move = {};
         jumping = playing && (jumping || input.jump);
@@ -648,7 +656,7 @@ void run(const Options &opt) {
             const std::wstring renderMode =
                 pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : L"Live RT";
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
-            window.setTitle(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
+            window.set_title(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
                                         widen(context.deviceName())));
             displayFrames = 0;
             report = now;

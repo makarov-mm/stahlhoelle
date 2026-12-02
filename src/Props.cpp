@@ -8,8 +8,8 @@
 
 namespace {
 
-using Promzona::Body;
-using Promzona::Vec2;
+using physics::Body;
+using physics::Vec2;
 
 constexpr float kGravity = 9.8f;  // m/s^2
 constexpr double kDrag = 5.5;     // deceleration of a body sliding on the deck, m/s^2
@@ -45,6 +45,7 @@ void Props::prepare(const Scene &scene) {
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const Prop &prop = scene.props[i];
         Item &item = items_[i];
+        item.gone = prop.retiredMineral(); // Legacy saves retain a physics slot for each removed decoration.
         item.y = prop.base.y;
         item.health = kBarrelHealth;
         Body &body = item.body;
@@ -261,10 +262,6 @@ void Props::hit(std::size_t which, Vec3 point, Vec3 direction, float damage) {
     const Vec2 push = Vec2{direction.x, direction.z} * double(damage * kShotPush);
     const Vec3 lever = point - middle(which);
     item.body.apply_impulse(push, {lever.x, lever.z});
-    if (scene_->props[which].kind >= Prop::Kind::Crystal && !item.gone && (item.health -= damage) <= 0) {
-        item.gone = true;
-        shards.emplace_back(middle(which), scene_->props[which].kind == Prop::Kind::Crystal);
-    }
     if (scene_->props[which].kind == Prop::Kind::Fuel && (item.health -= damage) <= 0 && item.fuse < 0)
         item.fuse = 0;
 }
@@ -279,10 +276,6 @@ void Props::blast(Vec3 centre, float radius, float damage) {
         const Vec2 flat{away.x, away.z};
         item.body.apply_impulse(flat.unit() * double(damage * kBlastPush * part), Vec2{.05, -.04});
         item.fall = std::max(item.fall, 4.5f * part);
-        if (scene_->props[i].kind >= Prop::Kind::Crystal && !item.gone && (item.health -= damage * part) <= 0) {
-            item.gone = true;
-            shards.emplace_back(middle(i), scene_->props[i].kind == Prop::Kind::Crystal);
-        }
         if (scene_->props[i].kind == Prop::Kind::Fuel && item.fuse < 0 && (item.health -= damage * part) <= 0)
             item.fuse = kFuse;
     }

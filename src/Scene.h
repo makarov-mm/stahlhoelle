@@ -36,6 +36,7 @@ enum class Motion {
     Rotor, // the intake turbine
     Fan,   // spins about the Z axis through Instance::pivot
     Lift,
+    Machine,
     Door,  // rises by the lift of door Instance::motionIndex
     Placed // follows Scene::placements[Instance::motionIndex] and shows only while that shows Instance::frame
 };
@@ -85,6 +86,7 @@ struct Box {
 struct Prop {
     enum class Kind { Fuel, Drum, Crate, Crystal, Relic };
     Kind kind;
+    [[nodiscard]] bool retiredMineral() const { return kind == Kind::Crystal || kind == Kind::Relic; }
     Vec3 base;    // middle of its underside, where it stands at the start
     float half;   // radius of a barrel, half the side of a crate
     float height; // metres
@@ -148,6 +150,18 @@ struct Scene {
         float slide{}, startX{}, shift{}, stepX{};
     };
     std::vector<Lift> lifts;
+    struct Machine {
+        enum class Kind { SpikeRotor, RailLamp };
+        Kind kind;
+        int room;
+        Vec3 hub;
+        float phase;
+        Placement pose(float time) const;
+        Vec3 lamp(const Placement &pose) const;
+        bool touches(Vec3 feet, float time) const;
+    };
+    std::vector<Machine> machines;
+    float machineTime{}; // station elapsed time, shared by geometry, contact and light
     std::vector<Vec3> terminals;
     gpu::vec4 activeTerminal{};
     std::vector<Prop> props;

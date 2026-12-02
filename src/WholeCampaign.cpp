@@ -1,101 +1,35 @@
-#include "CampaignRooms.h"
+#include "CampaignPlan.h"
+#include "Garrison.h"
+#include "RoomArchitecture.h"
 #include "Items.h"
 #include "Population.h"
 
 #include <random>
 #include <stdexcept>
 
-namespace {
-constexpr std::array starts{sector::intake,    sector::cellar,   sector::antechamber, sector::landing, sector::airlock,
-                            sector::threshold, sector::spillway, sector::receiving,   sector::breach};
-constexpr std::array names{"WORKSHOP", "CROSS GALLERY", "FREIGHT LOFT", "VENTILATION",     "STRONGROOM",   "CISTERN",
-                           "STACKS",   "WATCH HALL",    "PORTAL",       "WATER TREATMENT", "TRANSFER DOCK"};
-std::array<Chamber, sector::count> styles;
-
-class LayoutRandom {
-    std::mt19937 engine_;
-    std::span<const unsigned> saved_;
-
-  public:
-    std::vector<unsigned> rolls;
-    LayoutRandom(unsigned seed, std::span<const unsigned> saved) : engine_(seed), saved_(saved) {}
-    int draw(int count) {
-        const auto generated = engine_();
-        const unsigned value = rolls.size() < saved_.size() ? saved_[rolls.size()] : generated;
-        rolls.push_back(value);
-        return static_cast<int>(value % count);
-    }
-    template <class Range> void shuffle(Range &range) {
-        for (int end = static_cast<int>(range.size()); end > 1; --end)
-            std::swap(range[end - 1], range[draw(end)]);
-    }
-};
-
-struct Plan {
-    int stage, start, foyer, guard, exit, key{}, pool{}, ferry{}, loft{};
-    std::vector<int> interior;
-    std::vector<Door> links;
-    const Sector &place(int id, float x, float z, float w, float h, float roof, Chamber style) {
-        styles[id] = style;
-        const auto label = (id == exit || id == guard) ? authoredSectors[id].name : names[static_cast<int>(style)];
-        return sectors[id] = {label, x - w / 2, x + w / 2, z - h / 2, z + h / 2, roof, stage};
-    }
-    void link(int a, int b, LayoutRandom &random) {
-        const auto &s = sectors[a], &t = sectors[b];
-        const float offset = float(random.draw(7) - 3);
-        const auto centreOfOpening = [&](float lo, float hi) {
-            // Reserve both jambs on the common face, even when two offset arms meet.
-            constexpr float jamb = doorHalfWidth + .8f;
-            if (hi - lo < 2 * jamb)
-                throw std::logic_error("No shared wall wide enough for a door");
-            return std::clamp((lo + hi) * .5f + offset, lo + jamb, hi - jamb);
-        };
-        if (std::abs(s.x1 - t.x0) < .01f || std::abs(t.x1 - s.x0) < .01f) {
-            const float plane = std::min(s.x1, t.x1);
-            const auto face = [&](const Sector &room) {
-                if (room.compound() && (std::abs(room.bay.x0 - plane) < .01f || std::abs(room.bay.x1 - plane) < .01f))
-                    return room.bay;
-                return room.hall();
-            };
-            const auto left = face(s), right = face(t);
-            const float z = centreOfOpening(std::max(left.z0, right.z0), std::min(left.z1, right.z1));
-            links.push_back({a, b, plane, z, false});
-        } else {
-            const auto first = s.hall(), second = t.hall();
-            const float x = centreOfOpening(std::max(first.x0, second.x0), std::min(first.x1, second.x1));
-            links.push_back({a, b, x, std::min(s.z1, t.z1), true});
-        }
-    }
-    auto distances(int from) const {
-        std::array<int, sector::count> distance;
-        distance.fill(-1);
-        std::vector queue{from};
-        distance[from] = 0;
-        for (std::size_t i = 0; i < queue.size(); ++i)
-            for (const auto &d : links) {
-                const int next = d.a == queue[i] ? d.b : d.b == queue[i] ? d.a : -1;
-                if (next >= 0 && distance[next] < 0) {
-                    distance[next] = distance[queue[i]] + 1;
-                    queue.push_back(next);
-                }
-            }
-        return distance;
-    }
-};
-
+namespace campaign {
 // The central landing on every exterior face must accommodate the door, its frame and the turn into the hall.
-void shapeChamber(Sector &room, int variant, LayoutRandom &random) {
+void shape_chamber(Sector &room, int variant, LayoutRandom &random) {
     const bool alcove = variant == 3;
-    const float depth = (alcove ? 5.f : 15.f) + random.draw(3);
+    const float width = room.x1 - room.x0;
+    const bool shaped = currentLayout >= LayoutVersion::Shaped;
+    // At least six metres of common landing remain even where opposite cutouts meet.
+    const float variation = static_cast<float>(random.draw(3));
+    float depth = (alcove ? 5.f : 15.f) + variation;
+    if (shaped)
+        depth = std::min({width - 18.f, (width - 6.f) * .5f, width * (alcove ? .30f : .38f) + .5f * variation});
+    else if (currentLayout == LayoutVersion::Compact)
+        depth = std::min(width - 21.f, (alcove ? 3.5f : 6.f) + variation);
     const bool west = random.draw(2) != 0;
     const float middle = (room.z0 + room.z1) * .5f;
-    const float reach = (variant < 2 ? 3.5f : 5.f) + random.draw(2);
+    const float reach = shaped ? (alcove ? 5.f : 3.25f) + .5f * random.draw(2)
+                               : (variant < 2 ? 3.5f : 5.f) + random.draw(2);
     room.bay = {west ? room.x0 : room.x1 - depth, west ? room.x0 + depth : room.x1,
                 variant == 0 ? room.z0 : middle - reach, variant == 1 ? room.z1 : middle + reach};
 }
 
 // The outer contour and the graph are independent. Shared grid lines keep both sides of each door flush.
-Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firstDoor) {
+Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firstDoor, float minZ) {
     const auto [guard, exit] = encounters[stage];
     const int start = starts[stage];
     Plan plan{stage, start, -1, guard, exit};
@@ -108,7 +42,8 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
         }
     for (int i = 0; i < originals; ++i)
         plan.interior.push_back(firstExtra + i);
-    const bool expanded = currentLayout == LayoutVersion::Compound;
+    const bool compact = currentLayout >= LayoutVersion::Compact;
+    const bool expanded = currentLayout >= LayoutVersion::Compound;
     if (expanded)
         for (int i = 0; i < sector::extraPerLevel; ++i)
             plan.interior.push_back(sector::previousCount + stage * sector::extraPerLevel + i);
@@ -117,13 +52,19 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
     const auto &entry = sectors[start] = authoredSectors[start];
     const auto threshold =
         *std::ranges::find_if(authoredDoors, [&](const Door &d) { return d.a == start || d.b == start; });
-    const float width = std::max(entry.x1 - entry.x0 + 4, 26.f + random.draw(5));
-    const float height = 26.f + random.draw(5);
+    const bool shaped = currentLayout >= LayoutVersion::Shaped;
+    const float lobbyWidth = shaped ? 32.f + random.draw(3) : (compact ? 23.f : 26.f) + random.draw(5);
+    const float width = std::max(entry.x1 - entry.x0 + 4, lobbyWidth);
+    const float height = shaped ? 21.f + random.draw(2) : (compact ? 23.f : 26.f) + random.draw(5);
     const float fx = threshold.x + (threshold.alongX ? 0 : width / 2);
     const float fz = threshold.z + (threshold.alongX ? height / 2 : 0);
     const auto &lobby = plan.place(foyer, fx, fz, width, height, 9, static_cast<Chamber>(random.draw(8)));
     plan.links.push_back({start, foyer, threshold.x, threshold.z, threshold.alongX});
 
+    if (currentLayout >= LayoutVersion::Branched) {
+        place_branch_rooms(plan, random, firstDoor, minZ);
+        return plan;
+    }
     const int gridCount = static_cast<int>(plan.interior.size()) - 1;
     constexpr int rows = 4;
     std::array<int, rows> lengths{};
@@ -138,7 +79,7 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
     }
     std::array<float, rows + 1> z{};
     for (int row = 0; row < rows; ++row)
-        z[row + 1] = z[row] + 24.f + random.draw(5);
+        z[row + 1] = z[row] + (compact ? 22.f : 24.f) + random.draw(compact ? 4 : 5);
     const float shift = fz - (z[1] + z[2]) / 2;
     for (auto &v : z)
         v += shift;
@@ -153,7 +94,7 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
     random.shuffle(features);
     int index = 0;
     for (int col = 0; col < columns; ++col) {
-        const float w = (expanded ? 41.f : 24.f) + random.draw(8);
+        const float w = (compact ? 26.f : expanded ? 41.f : 24.f) + random.draw(compact ? 5 : 8);
         for (int row = 0; row < rows; ++row) {
             if (col >= lengths[row])
                 continue;
@@ -175,11 +116,11 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
             if (index == features[3])
                 style = Chamber::Vault;
             plan.place(id, edge + direction * w / 2, (z[row] + z[row + 1]) / 2, w, z[row + 1] - z[row],
-                       8.f + random.draw(5), style);
+                       (compact ? 7.5f : 8.f) + random.draw(compact ? 3 : 5), style);
             if (expanded) {
                 const auto rank = std::ranges::find(features, index) - features.begin();
                 if (rank >= 4 && rank < 4 + (gridCount - 4) * 2 / 3)
-                    shapeChamber(sectors[id], static_cast<int>(rank % 4), random);
+                    shape_chamber(sectors[id], static_cast<int>(rank % 4), random);
             }
             if (col)
                 edges.emplace_back(grid[col - 1][row], id);
@@ -256,13 +197,39 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
     auto rooms = plan.interior;
     random.shuffle(rooms);
     std::erase(rooms, plan.pool);
+    if (currentLayout >= LayoutVersion::HallInteriors) {
+        // Budget one patrol for each former room before assigning the remainder of the floor roster.
+        std::vector<int> hallSlots;
+        for (int id : rooms)
+            if (sectors[id].plots > 1)
+                hallSlots.insert(hallSlots.end(), sectors[id].plots, id);
+        auto ordinary = rooms;
+        std::erase_if(ordinary, [](int id) { return sectors[id].plots > 1; });
+        hallSlots.append_range(ordinary);
+        hallSlots.append_range(rooms);
+        rooms = std::move(hallSlots);
+    } else if (currentLayout >= LayoutVersion::Branched) {
+        std::vector<int> halls;
+        std::ranges::copy_if(rooms, std::back_inserter(halls), [](int id) { return sectors[id].plots > 1; });
+        rooms.insert(rooms.begin(), halls.begin(), halls.end());
+    }
     auto floor = [](int room) { return sectors[room].centre() + Vec3{0, floorY, 0}; };
     std::array<unsigned, sector::count> stationed{};
     constexpr std::array posts{Vec3{-2, 0, 1}, Vec3{3, 0, 3}, Vec3{-3, 0, -2},
                                Vec3{2, 0, -4}, Vec3{0, 0, 7}, Vec3{-8, 0, -1}};
     std::size_t next = 0;
     auto patrol = [&](Kind kind, int room, bool guard = false) {
-        const auto at = floor(room) + posts[stationed[room]++ % posts.size()];
+        const unsigned n = stationed[room]++;
+        const auto &s = sectors[room];
+        if (currentLayout >= LayoutVersion::HallInteriors && s.plots > 1) {
+            const auto &plot = s.hallPlots[n % s.plots];
+            const auto centre = plot.centre() + Vec3{0, floorY, 0};
+            const float hand = (room + n) % 2 ? 1.f : -1.f;
+            const Vec3 flank = n < static_cast<unsigned>(s.plots) ? Vec3{-3, 0, hand * 2.5f} : Vec3{3, 0, -hand * 4.f};
+            return Spawn{kind, centre + flank, centre + flank + Vec3{4, 0, hand}, guard};
+        }
+        const auto anchor = s.plots > 1 && n % 2 == 0 ? s.bay.centre() + Vec3{0, floorY, 0} : floor(room);
+        const auto at = anchor + posts[n % posts.size()];
         return Spawn{kind, at, at + Vec3{1.5f, 0, 0}, guard};
     };
     std::vector<Kind> roster;
@@ -290,6 +257,10 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
     spawns[authoredSpawns.size() + sector::authoredCount + plan.stage] = {Kind::Rotfish, water + Vec3{.5f, -1, -5},
                                                                           water + Vec3{-4.5f, -1, -1}};
 
+    if (currentLayout >= LayoutVersion::Branched) {
+        stock_branches(plan, random);
+        return;
+    }
     auto deposits = rooms;
     random.shuffle(deposits);
     next = 0;
@@ -317,7 +288,7 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
     }
     auto supplied = plan.interior;
     supplied.insert(supplied.end(), {plan.start, plan.guard, plan.exit});
-    if (currentLayout == LayoutVersion::Compound) {
+    if (currentLayout >= LayoutVersion::Compound) {
         // Each room gets shells and one more supply. Share the rest of the level's budget across its branches.
         std::size_t slot = authoredPickups.size() + (firstExtra - sector::authoredCount) * 6;
         const auto end = slot + extraCount * 6;
@@ -352,15 +323,23 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
             pickups[slot + 2] = {Item::Armour, floor(room) + Vec3{-5.5f, 3.15f, -6}};
     }
 }
-} // namespace
+} // namespace campaign
+
+using namespace campaign;
 
 void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls) {
     LayoutRandom random(seed, savedRolls);
     campaignSeed = seed;
     int firstExtra = sector::authoredCount;
     std::size_t firstDoor = 0;
+    float minZ = std::numeric_limits<float>::lowest();
     for (int stage = 0; stage < kLevels; ++stage) {
-        const auto plan = planLevel(stage, firstExtra, random, firstDoor);
+        const auto plan = planLevel(stage, firstExtra, random, firstDoor, minZ);
+        if (currentLayout >= LayoutVersion::Branched) {
+            for (int id : plan.interior)
+                minZ = std::max(minZ, sectors[id].z1 + 3.f);
+            minZ = std::max({minZ, sectors[plan.guard].z1 + 3.f, sectors[plan.exit].z1 + 3.f});
+        }
         const int count = static_cast<int>(std::ranges::count(authoredSectors, stage, &Sector::level));
         std::ranges::copy(plan.links, doors.begin() + firstDoor);
         populate(plan, firstExtra, count, random);
@@ -369,6 +348,51 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
     }
     if (firstDoor != doors.size())
         throw std::logic_error("Campaign door count mismatch");
+    if (currentLayout >= LayoutVersion::Strongholds) {
+        // Keep the stage's bestiary and its gate roster. Fish and bosses contribute
+        // ordinary reinforcements elsewhere on the same floor.
+        std::array<std::vector<std::size_t>, kLevels> patrols, shooters;
+        for (std::size_t i = 0; i < originalRosterSize; ++i) {
+            const auto &s = spawns[i];
+            if (!s.portalGuard && s.kind != Kind::Rotfish && s.kind != Kind::Chthon && s.kind != Kind::OldOne) {
+                const int stage = sectors[sectorAt(s.post)].level;
+                patrols[stage].push_back(i);
+                if (breedOf(s.kind).strike != Strike::Bite)
+                    shooters[stage].push_back(i);
+            }
+        }
+        spawns.reserve(2 * originalRosterSize);
+        for (std::size_t i = 0; i < originalRosterSize; ++i) {
+            auto source = spawns[i];
+            int id = sectorAt(source.post);
+            const auto &pool = patrols[sectors[id].level];
+            if (source.portalGuard || source.kind == Kind::Rotfish || source.kind == Kind::Chthon ||
+                source.kind == Kind::OldOne) {
+                source = spawns[pool[(i + seed) % pool.size()]];
+                id = sectorAt(source.post);
+            }
+            const auto &room = sectors[id];
+            Vec3 at = source.post + Vec3{2.8f, 0, -1.8f}, beat = at + Vec3{-1.6f, 0, 1.8f};
+            for (int j = 0; room.plots > 1 && j < room.plots; ++j) {
+                if (!room.hallPlots[j].contains(source.post.x, source.post.z) || !hasUpperDeck(id, j))
+                    continue;
+                const auto g = upperDeck(id, room.hallPlots[j], j);
+                const float along =
+                    std::lerp(UpperDeck::steps * UpperDeck::tread + 1.3f, g.length - 1.6f, .15f + .17f * float(i % 5));
+                at = g.at(along, UpperDeck::steps * UpperDeck::rise);
+                beat = at + Vec3{g.hand * 1.35f, 0, 0};
+                break;
+            }
+            if (!room.contains(at.x, at.z, -1.15f) || !room.contains(beat.x, beat.z, -1.15f)) {
+                at = room.centre() + Vec3{1, floorY, -1};
+                beat = at + Vec3{2, 0, 0};
+            }
+            const auto &ranged = shooters[room.level];
+            const auto &roster = at.y > floorY + 2 && !ranged.empty() ? ranged : pool;
+            spawns.push_back({spawns[roster[(i * 7u + seed) % roster.size()]].kind, at, beat});
+        }
+    }
+    plannedPatrols = spawns;
     campaignRolls = std::move(random.rolls);
     indexCampaign(skill);
 }
@@ -388,15 +412,19 @@ void buildWholeCampaign(Builder &b) {
         if (stage < 6 && id == starts[stage])
             continue;
         const auto style = styles[id];
+        const auto firstCollider = b.scene.collision.size();
         buildChamber(b, id, style, levelPalette(stage));
         using DressRoom = void (*)(Builder &, int);
         constexpr std::array<DressRoom, kLevels> dressing{
             nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,
             dressInfernoRoom, dressReservoirRoom, dressArchiveRoom, dressCitadelRoom};
         if (dressing[stage] && id != starts[stage] &&
+            (currentLayout < LayoutVersion::HallInteriors || sectors[id].plots == 1) &&
             (style == Chamber::Arena || style == Chamber::Portal || style == Chamber::Machinery)) {
             b.group(id);
             dressing[stage](b, id);
         }
+        if (currentLayout >= LayoutVersion::Furnished)
+            furnishChamber(b, id, style, levelPalette(stage), firstCollider);
     }
 }

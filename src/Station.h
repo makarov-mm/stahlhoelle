@@ -25,6 +25,12 @@ struct Loadout {
     Weapon weapon = Weapon::Axe;
 
     [[nodiscard]] int &rounds(Ammo kind) { return ammo[static_cast<std::size_t>(kind)]; }
+    [[nodiscard]] bool usesAmmo(std::size_t kind) const {
+        for (std::size_t i = 0; i < guns.size(); ++i)
+            if (owned[i] && guns[i].perShot > 0 && static_cast<std::size_t>(guns[i].ammo) == kind)
+                return true;
+        return false;
+    }
     [[nodiscard]] int ammunition() const { return ammo[static_cast<std::size_t>(gunOf(weapon).ammo)]; }
     // True if the player has `gun` and the rounds for a shot from it.
     [[nodiscard]] bool ready(Weapon gun) const {
@@ -112,8 +118,8 @@ class Station {
     Garrison garrison_;
     Props props_;
     Effects effects_;
-    std::array<bool, pickups.size()> taken_{};
-    std::array<int, pickups.size()> remaining_{}; // rounds left in a partly collected ammunition box
+    std::array<bool, pickupCapacity> taken_{};
+    std::array<int, pickupCapacity> remaining_{}; // rounds left in a partly collected ammunition box
     std::array<Flash, 6> flashes_{};
     std::array<Missile, kRockets> missiles_{};
     std::array<Pack, kPacks> packs_{};

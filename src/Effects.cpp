@@ -5,63 +5,104 @@
 #include <numbers>
 
 namespace {
-
-constexpr float kGravity = 9.8f;                // m/s^2
-constexpr float kPuffDrag = 2.6f, kLift = 1.3f; // 1/s; hot gas rises, m/s
-constexpr float kBounce = .42f;                 // of the speed that wreckage keeps when it lands
-
-} // namespace
+    constexpr float kGravity = 9.8f; // m/s^2
+    constexpr float kPuffDrag = 2.6f, kLift = 1.3f; // 1/s; hot gas rises, m/s
+    constexpr float kBounce = .42f; // of the speed that wreckage keeps when it lands
+}
 
 float Effects::random() {
     seed_ ^= seed_ << 13;
     seed_ ^= seed_ >> 17;
     seed_ ^= seed_ << 5;
-    return float(seed_ >> 8) / 16777216.f;
+    return static_cast<float>(seed_ >> 8) / 16777216.f;
 }
 
-Vec3 Effects::scatter(float up) {
+Vec3 Effects::scatter(const float up) {
     const float y = random() * 2 - 1, a = random() * 2 * std::numbers::pi_v<float>, r = std::sqrt(1 - y * y);
-    return normalize(Vec3{r * std::cos(a), y + up, r * std::sin(a)});
+
+    return normalize(Vec3 {
+        .x = r * std::cos(a), 
+        .y = y + up, 
+        .z = r * std::sin(a)
+    });
 }
 
-void Effects::puff(const Puff &puff) { puffs_[puffHead_++ % puffs_.size()] = puff; }
+void Effects::puff(const Puff &puff) {
+    puffs_[puffHead_++ % puffs_.size()] = puff;
+}
 
 void Effects::smoke(Vec3 at, float size) {
-    puff({.at = at, .velocity = scatter(.5f) * .3f, .age = 0, .life = .7f, .size = size, .growth = size, .from = .62f});
+    puff({
+        .at = at, 
+        .velocity = scatter(.5f) * .3f,
+        .age = 0, 
+        .life = .7f,
+        .size = size, 
+        .growth = size, 
+        .from = .62f
+    });
 }
 
 void Effects::sparks(Vec3 at, Vec3 normal, unsigned count) {
     for (unsigned i = 0; i < count; ++i)
-        sparks_[sparkHead_++ % sparks_.size()] = {at, normalize(normal + scatter(0) * .8f) * (3 + 6 * random()),
-                                                  .25f + .3f * random()};
+        sparks_[sparkHead_++ % sparks_.size()] = {
+            .at = at,
+            .velocity = normalize(normal + scatter(0) * .8f) * (3 + 6 * random()),
+            .life = .25f + .3f * random()
+        };
 }
 
 void Effects::burst(Vec3 centre, float radius) {
     // Puff geometry has radius 0.5. The core reaches diameter 2*radius, the damage boundary.
-    puff({.at = centre, .age = 0, .life = .38f, .size = radius * .35f, .growth = radius * 1.65f, .to = .55f});
+    puff({
+        .at = centre, 
+        .age = 0,
+        .life = .38f, 
+        .size = radius * .35f,
+        .growth = radius * 1.65f,
+        .to = .55f
+    });
+
     for (int i = 0; i < 6; ++i) {
         const Vec3 way = scatter(.35f);
-        puff({.at = centre + way * (radius * .12f),
-              .velocity = way * (radius * (.65f + .35f * random())),
-              .age = 0,
-              .life = .75f + .5f * random(),
-              .size = radius * .28f,
-              .growth = radius * (.52f + .24f * random()),
-              .from = .04f * float(i)});
+
+        puff({
+            .at = centre + way * (radius * .12f),
+            .velocity = way * (radius * (.65f + .35f * random())),
+            .age = 0,
+            .life = .75f + .5f * random(),
+            .size = radius * .28f,
+            .growth = radius * (.52f + .24f * random()),
+            .from = .04f * static_cast<float>(i)
+        });
     }
+
     for (int i = 0; i < 3; ++i)
-        puff({.at = centre + scatter(.6f) * (radius * .2f),
-              .velocity = Vec3{0, .6f + random(), 0},
-              .age = -.15f * float(i + 1),
-              .life = 1.9f + .5f * random(),
-              .size = radius * .35f,
-              .growth = radius * .32f,
-              .from = .58f});
+        puff({
+            .at = centre + scatter(.6f) * (radius * .2f),
+            .velocity = Vec3{0, .6f + random(), 0},
+            .age = -.15f * static_cast<float>(i + 1),
+            .life = 1.9f + .5f * random(),
+            .size = radius * .35f,
+            .growth = radius * .32f,
+            .from = .58f
+        });
+
     for (int i = 0; i < 16; ++i)
-        sparks_[sparkHead_++ % sparks_.size()] = {centre, scatter(.4f) * (5 + 9 * random()), .45f + .5f * random()};
+        sparks_[sparkHead_++ % sparks_.size()] = {
+            .at = centre,
+            .velocity = scatter(.4f) * (5 + 9 * random()),
+            .life = .45f + .5f * random()
+        };
+
     for (int i = 0; i < 7; ++i)
-        chunks_[chunkHead_++ % chunks_.size()] = {centre, scatter(.7f) * (4 + 6 * random()), 2.2f + random(),
-                                                  6 * random(), 6 + 9 * random()};
+        chunks_[chunkHead_++ % chunks_.size()] = {
+            .at = centre,
+            .velocity = scatter(.7f) * (4 + 6 * random()),
+            .life = 2.2f + random(),
+            .turn = 6 * random(),
+            .spin = 6 + 9 * random()
+        };
 }
 
 void Effects::shatter(Vec3 centre, bool ice) {
@@ -71,7 +112,7 @@ void Effects::shatter(Vec3 centre, bool ice) {
 }
 
 void Effects::tick(Scene &scene, float dt) {
-    bloodStep(scene, dt);
+    blood_step(scene, dt);
     for (std::size_t i = 0; i < puffs_.size(); ++i) {
         Puff &p = puffs_[i];
         Placement placement{};

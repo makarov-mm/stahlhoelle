@@ -318,7 +318,8 @@ void Renderer::createSceneResources(const Scene &scene) {
     for (const Instance &instance : scene.instances) {
         const MeshRange &mesh = meshes.at(instance.mesh);
         instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
-                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex, 0},
+                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
+                                             uint32_t(instance.motion == Motion::Lift)},
                                 .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
         // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
@@ -656,6 +657,13 @@ std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const
             const float a = state.time * (2.5f + .24f * float(part.firstRoom % 5)) + p.x;
             const float c = std::cos(a), s = std::sin(a);
             e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
+            break;
+        }
+        case Motion::Machine: {
+            const auto pose = level_.machines[part.motionIndex].pose(level_.machineTime);
+            e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
+                            {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
+                            {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
             break;
         }
         case Motion::Lift:

@@ -61,9 +61,16 @@ void Station::drop(std::vector<Combat::Fall> &falls) {
     for (const Combat::Fall &fall : falls) {
         if (fall.kind == Kind::Tarspawn)
             detonations_.push_back(fall.at + Vec3{0, .45f, 0});
-        if (std::ranges::any_of(kPackRounds[static_cast<std::size_t>(fall.kind)],
-                                [](int rounds) { return rounds > 0; }))
+        const auto &rounds = kPackRounds[static_cast<std::size_t>(fall.kind)];
+        for (std::size_t kind = 0; kind < rounds.size(); ++kind) {
+            if (rounds[kind] <= 0)
+                continue;
+            if (currentLayout >= LayoutVersion::Branched &&
+                (!loadout.usesAmmo(kind) || loadout.ammo[kind] * 3 >= supplies[kind].most * 2))
+                continue;
             packs_[packHead_++ % packs_.size()] = {fall.at, fall.kind, true};
+            break;
+        }
     }
     falls.clear();
 }
@@ -207,13 +214,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
             const auto &rounds = kPackRounds[static_cast<std::size_t>(pack.kind)];
             for (std::size_t kind = 0; kind < rounds.size(); ++kind)
                 if (int &carried = loadout.ammo[kind]; rounds[kind] > 0 && carried < supplies[kind].most &&
-                                                       std::ranges::any_of(
-                                                           guns,
-                                                           [&](const Gun &gun) {
-                                                               return gun.perShot > 0 &&
-                                                                      static_cast<std::size_t>(gun.ammo) == kind &&
-                                                                      loadout.owned[&gun - guns.data()];
-                                                           })) {
+                                                       loadout.usesAmmo(kind)) {
                     carried = std::min(supplies[kind].most, carried + rounds[kind]);
                     pack.lies = false;
                 }
@@ -408,6 +409,15 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             combat.scalded = true;
             scald_ = kLavaEvery;
         }
+        if (scald_ <= 0) {
+            const int room = sectorAt(feet);
+            for (const auto &machine : scene.machines)
+                if (machine.room == room && machine.touches(feet, elapsed)) {
+                    hurt(12.f);
+                    scald_ = .60f;
+                    break;
+                }
+        }
         if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
             std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             if (portalReady() && !dead) {
@@ -451,6 +461,17 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             scene.flashes.push_back({{missile.position.x, missile.position.y, missile.position.z, .1f},
                                      {kExhaust.x, kExhaust.y, kExhaust.z, 0}});
     garrison_.glow(scene.flashes);
+    scene.machineTime = elapsed;
+    const int room = sectorAt(feet);
+    for (const auto &machine : scene.machines) {
+        if (scene.flashes.size() >= gpu::kFlashes)
+            break;
+        if (machine.room == room) {
+            const Vec3 at = machine.lamp(machine.pose(elapsed));
+            const Vec3 rgb = machine.kind == Scene::Machine::Kind::SpikeRotor ? Vec3{12, 3.8f, .8f} : Vec3{7, 11, 14};
+            scene.flashes.push_back({{at.x, at.y, at.z, .19f}, {rgb.x, rgb.y, rgb.z, 0}});
+        }
+    }
 
     // ---- Doors: open for the player and for an enemy on the hunt, unless locked ----
     const DoorSet locks = lockedDoors();

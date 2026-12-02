@@ -1,7 +1,7 @@
 // The third level: a temple of sandstone and marble, with a hall of pillars, an atrium open to the sky, a
 // treasury and the tomb behind it, a pit of lava, and beyond that the catacombs and the library through
 // which the sanctum with the temple portal is reached.
-#include "Builder.h"
+#include "CampaignRooms.h"
 #include "Items.h"
 
 #include <array>
@@ -390,10 +390,60 @@ void buildLibrary(Builder &b) {
 
 } // namespace
 
+void templeMonument(Builder &b, const Frame &f, unsigned variant) {
+    if (variant % 2) {
+        guardian(b, f.at(0, 0, 1.45f), f.n);
+        brazier(b, f.at(1.95f, 0, 1.45f));
+    } else {
+        sarcophagus(b, f.at(0, 0, 1.3f), f.u.x != 0, 3.65f);
+        urn(b, f.at(-2.55f, 0, 1.3f), Marble);
+    }
+}
+
+void archiveIsland(Builder &b, Vec3 centre, unsigned variant) {
+    if (variant % 2)
+        table(b, centre);
+    else
+        bookcase(b, centre, 2.6f);
+}
+
+void archiveReadingRoom(Builder &b, Vec3 centre) {
+    for (float x : {-5.f, 5.f}) {
+        const auto desk = centre + Vec3{x, 0, 3};
+        const auto shelf = centre + Vec3{x, 0, -4};
+        if (currentLayout < LayoutVersion::Branched || fitsChamberFeature(b.room, desk, 2.f, 1.2f))
+            table(b, desk);
+        if (currentLayout < LayoutVersion::Branched || fitsChamberFeature(b.room, shelf, 2.3f, .55f))
+            bookcase(b, shelf, 4.5f);
+    }
+}
+
+void templeFixture(Builder &b, const Frame &f, unsigned variant) {
+    const bool alongX = f.u.x != 0;
+    for (float end : {-2.6f, 2.6f})
+        column(b, f.at(end, 0, .62f), .4f, floorY + 3.85f, Sandstone);
+    b.box(Marble, f.at(0, 3.92f, .62f), f.size(6.05f, .36f, 1.18f));
+    b.box(Gold, f.at(0, 3.74f, 1.23f), f.size(5.8f, .075f, .045f));
+    switch (variant % 3) {
+    case 0:
+        sarcophagus(b, f.at(0, 0, 1.02f), alongX, 3.6f);
+        break;
+    case 1:
+        guardian(b, f.at(0, 0, 1.48f), f.n);
+        break;
+    default:
+        chest(b, f.at(-1.1f, 0, .95f), alongX);
+        urn(b, f.at(1.25f, 0, .84f), Marble);
+    }
+}
+
 void dressTempleRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
-    for (float side : {-1.f, 1.f})
-        guardian(b, c + Vec3{side * 8, 0, -8}, {0, 0, 1});
+    for (float side : {-1.f, 1.f}) {
+        const auto foot = c + Vec3{side * 8, 0, -8};
+        if (fitsChamberFeature(room, foot, 1.5f, 1.5f))
+            guardian(b, foot, {0, 0, 1});
+    }
 }
 
 void buildTempleEntrance(Builder &b) { buildAntechamber(b); }

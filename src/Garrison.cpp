@@ -62,7 +62,7 @@ bool Garrison::advance(std::size_t i, Vec3 goal, float speed, Vec3 player, float
     next.y += std::clamp(goal.y - next.y, -4.f * dt, 4.f * dt);
     if (std::abs(player.y - next.y) < breed.height && planar(player - next) < kPersonalSpace)
         return false;
-    for (std::size_t j = 0; j < enemies_.size(); ++j)
+    for (auto j : levelPatrols[sectors[spawnRooms[i]].level])
         if (j != i && alive(enemies_[j].mode) && std::abs(enemies_[j].position.y - next.y) < 1.5f &&
             planar(enemies_[j].position - next) < .8f &&
             planar(enemies_[j].position - next) < planar(enemies_[j].position - enemy.position))

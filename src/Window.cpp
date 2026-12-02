@@ -2,28 +2,30 @@
 
 #include <algorithm>
 #include <hidusage.h>
-
 #include <stdexcept>
 #include <utility>
 
 namespace {
+    constexpr wchar_t kClassName[] = L"VerhaengnisStationWindow";
+    constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW;
+    constexpr LONG kMinTrackSize = 160;            // keeps the swapchain from degenerating
+    constexpr LPARAM kKeyRepeat = LPARAM{1} << 30; // WM_KEYDOWN: the key was already down
 
-constexpr wchar_t kClassName[] = L"VerhaengnisStationWindow";
-constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW;
-constexpr LONG kMinTrackSize = 160;            // keeps the swapchain from degenerating
-constexpr LPARAM kKeyRepeat = LPARAM{1} << 30; // WM_KEYDOWN: the key was already down
+    bool frame_size_for_client(RECT client, UINT dpi, SIZE &size) {
+        if (!AdjustWindowRectExForDpi(&client, kStyle, FALSE, 0, dpi))
+            return false;
 
-bool frameSizeForClient(RECT client, UINT dpi, SIZE &size) {
-    if (!AdjustWindowRectExForDpi(&client, kStyle, FALSE, 0, dpi))
-        return false;
-    size = {client.right - client.left, client.bottom - client.top};
-    return true;
+        size = {
+            .cx = client.right - client.left, 
+            .cy = client.bottom - client.top
+        };
+
+        return true;
+    }
 }
 
-} // namespace
-
 Window::Window(std::wstring_view title, int width, int height, bool hidden) : instance_{GetModuleHandleW(nullptr)} {
-    const WNDCLASSEXW windowClass{
+    const WNDCLASSEXW window_class{
         .cbSize = sizeof(WNDCLASSEXW),
         .lpfnWndProc = windowProc,
         .hInstance = instance_,
@@ -31,60 +33,81 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden) : in
         .hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)), // not white while the game loads
         .lpszClassName = kClassName,
     };
-    if (!RegisterClassExW(&windowClass))
+
+    if (!RegisterClassExW(&window_class))
         throw std::runtime_error("RegisterClassExW failed");
 
     // The destructor does not run if the constructor throws.
     try {
         const std::wstring caption{title};
-        CreateWindowExW(0, kClassName, caption.c_str(), kStyle, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
-                        CW_USEDEFAULT, nullptr, nullptr, instance_, this); // windowProc sets hwnd_
+        CreateWindowExW(0, kClassName, caption.c_str(), kStyle, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, instance_, this);
+
         if (!hwnd_)
             throw std::runtime_error("CreateWindowExW failed");
+
         // Windows has now picked the startup monitor. Only the non-client frame scales with its DPI.
-        SIZE frame{};
-        if (!frameSizeForClient({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) ||
-            !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
+        if (SIZE frame{}; !frame_size_for_client({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) || !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
             throw std::runtime_error("Could not set the initial client size");
-        const RAWINPUTDEVICE mouse{.usUsagePage = HID_USAGE_PAGE_GENERIC,
-                                   .usUsage = HID_USAGE_GENERIC_MOUSE,
-                                   .dwFlags = 0,
-                                   .hwndTarget = hwnd_};
+
+        const RAWINPUTDEVICE mouse {
+            .usUsagePage = HID_USAGE_PAGE_GENERIC,
+            .usUsage = HID_USAGE_GENERIC_MOUSE,
+            .dwFlags = 0,
+            .hwndTarget = hwnd_
+        };
+
         if (!RegisterRawInputDevices(&mouse, 1, sizeof(mouse)))
             throw std::runtime_error("Raw mouse input unavailable");
     } catch (...) {
         destroy();
         throw;
     }
+
     if (!hidden) {
         setFullscreen(true);
+        captureOnFocus_ = true;
         ShowWindow(hwnd_, SW_SHOW);
+        capture_mouse_if_focused();
     }
 }
 
-Window::~Window() { destroy(); }
+Window::~Window() {
+    destroy();
+}
 
 void Window::destroy() noexcept {
-    grabMouse(false);
+    grab_mouse(false);
+
     if (hwnd_)
         DestroyWindow(hwnd_);
+
     UnregisterClassW(kClassName, instance_);
 }
 
-bool Window::processMessages() {
+bool Window::process_messages() {
     MSG message;
+
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
         if (message.message == WM_QUIT)
             open_ = false;
+
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
+
+    if (open_ && captureOnFocus_)
+        capture_mouse_if_focused();
+
     return open_;
 }
 
-void Window::waitForMessages() const { WaitMessage(); }
+void Window::wait_for_messages() {
+    WaitMessage();
+}
 
-Input Window::takeInput() { return std::exchange(input_, {}); }
+Input Window::take_input() {
+    return std::exchange(input_, {});
+}
 
 UINT Window::width() const {
     RECT rect{};
@@ -98,16 +121,20 @@ UINT Window::height() const {
     return static_cast<UINT>(rect.bottom - rect.top);
 }
 
-bool Window::confirmRestart() {
+bool Window::confirm_restart() {
     const bool captured = grabbed_;
-    grabMouse(false);
-    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?",
-                                   L"Restart Verhängnis", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+    grab_mouse(false);
+    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?", L"Restart Verhängnis", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+
     if (captured && GetForegroundWindow() == hwnd_)
-        grabMouse(true);
+        grab_mouse(true);
+
     return choice == IDYES;
 }
-void Window::setTitle(const std::wstring &title) const { SetWindowTextW(hwnd_, title.c_str()); }
+
+void Window::set_title(const std::wstring &title) const {
+    SetWindowTextW(hwnd_, title.c_str());
+}
 
 LRESULT CALLBACK Window::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_NCCREATE) {
@@ -115,62 +142,91 @@ LRESULT CALLBACK Window::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
         self->hwnd_ = hwnd;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
     }
-    auto *self = reinterpret_cast<Window *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+
+    Window *self = reinterpret_cast<Window *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+
     if (!self)
         return DefWindowProcW(hwnd, message, wParam, lParam);
-    const LRESULT result = self->handleMessage(message, wParam, lParam);
+
+    const LRESULT result = self->handle_message(message, wParam, lParam);
+
     if (message == WM_NCDESTROY) { // the last message: the handle is gone
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         self->hwnd_ = nullptr;
     }
+
     return result;
 }
 
 void Window::setFullscreen(bool on) {
     if (on == fullscreen_)
         return;
+
     fullscreen_ = on;
     const LONG_PTR shown = GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE;
+
     if (on) {
         GetWindowPlacement(hwnd_, &windowed_);
         MONITORINFO monitor{.cbSize = sizeof(MONITORINFO)};
         GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
         const RECT &area = monitor.rcMonitor;
         SetWindowLongPtrW(hwnd_, GWL_STYLE, WS_POPUP | shown);
-        SetWindowPos(hwnd_, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top,
-                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        SetWindowPos(hwnd_, HWND_TOP, area.left, area.top, area.right - area.left, area.bottom - area.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     } else {
         SetWindowLongPtrW(hwnd_, GWL_STYLE, kStyle | shown);
         SetWindowPlacement(hwnd_, &windowed_);
-        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
     }
+
     // The mouse is confined to the client area, which has just changed.
     if (std::exchange(grabbed_, false))
-        grabMouse(true);
+        grab_mouse(true);
 }
 
-void Window::grabMouse(bool on) {
+void Window::capture_mouse_if_focused() {
+    if (GetForegroundWindow() == hwnd_ && IsWindowVisible(hwnd_)) {
+        grab_mouse(true);
+        captureOnFocus_ = !grabbed_;
+    }
+}
+
+void Window::grab_mouse(bool on) {
     if (on == grabbed_)
         return;
-    grabbed_ = on;
+
     if (on) {
         RECT r{};
         GetClientRect(hwnd_, &r);
         MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT *>(&r), 2);
-        ClipCursor(&r);
+        cursorClipped_ = ClipCursor(&r) != FALSE;
+
+        // A desktop can allow relative input while restricting system-wide cursor clipping.
+        if (!cursorClipped_) {
+            SetCapture(hwnd_);
+            if (GetCapture() != hwnd_)
+                return;
+        }
+
+        grabbed_ = true;
         SetCursor(nullptr);
     } else {
-        ClipCursor(nullptr);
+        grabbed_ = false;
+
+        if (std::exchange(cursorClipped_, false))
+            ClipCursor(nullptr);
+
+        if (GetCapture() == hwnd_)
+            ReleaseCapture();
+
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     }
 }
 
-void Window::onKeyDown(WPARAM key) {
+void Window::on_key_down(WPARAM key) {
     switch (key) {
     case VK_ESCAPE:
         // Gives the mouse back and opens the menu, or leaves a page of it.
-        grabMouse(false);
+        grab_mouse(false);
         input_.back = true;
         break;
     case VK_RETURN:
@@ -224,7 +280,7 @@ void Window::onKeyDown(WPARAM key) {
     }
 }
 
-void Window::paintProgress(HDC dc) const {
+void Window::paint_progress(HDC dc) const {
     RECT client{};
     GetClientRect(hwnd_, &client);
     const int width = client.right, height = client.bottom;
@@ -257,24 +313,26 @@ void Window::paintProgress(HDC dc) const {
     write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
 }
 
-void Window::showProgress(float fraction, std::wstring_view what) {
+void Window::show_progress(float fraction, std::wstring_view what) {
     loading_ = fraction;
     loadingText_ = what;
+
     if (const HDC dc = GetDC(hwnd_)) {
-        paintProgress(dc);
+        paint_progress(dc);
         ReleaseDC(hwnd_, dc);
     }
-    processMessages();
+
+    process_messages();
     input_ = {}; // keys pressed while loading are not meant for the game
 }
 
-LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
+LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_PAINT:
         // Until the game draws the window, Windows asks for the loading picture whenever it is uncovered.
         if (loading_ >= 0) {
             PAINTSTRUCT paint{};
-            paintProgress(BeginPaint(hwnd_, &paint));
+            paint_progress(BeginPaint(hwnd_, &paint));
             EndPaint(hwnd_, &paint);
             return 0;
         }
@@ -288,7 +346,7 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_KEYDOWN:
         if (!(lParam & kKeyRepeat))
-            onKeyDown(wParam);
+            on_key_down(wParam);
         return 0;
     case WM_SYSKEYDOWN:
         if (wParam == VK_RETURN && !(lParam & kKeyRepeat)) { // Alt+Enter
@@ -300,11 +358,19 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (grabbed_)
             input_.fire = true;
         else
-            grabMouse(true);
+            grab_mouse(true);
         return 0;
+    case WM_SETFOCUS:
+        if (captureOnFocus_)
+            capture_mouse_if_focused();
+        break;
+    case WM_CAPTURECHANGED:
+        if (grabbed_ && !cursorClipped_ && reinterpret_cast<HWND>(lParam) != hwnd_)
+            grab_mouse(false);
+        break;
     case WM_KILLFOCUS:
     case WM_ENTERSIZEMOVE:
-        grabMouse(false);
+        grab_mouse(false);
         input_ = {};
         return 0;
     case WM_SETCURSOR:
@@ -330,7 +396,7 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         // Keep the client area, not the frame, at the same pixel size on a monitor with another DPI.
         RECT client{};
         if (!IsZoomed(hwnd_) && GetClientRect(hwnd_, &client) &&
-            frameSizeForClient(client, static_cast<UINT>(wParam), *reinterpret_cast<SIZE *>(lParam)))
+            frame_size_for_client(client, static_cast<UINT>(wParam), *reinterpret_cast<SIZE *>(lParam)))
             return TRUE;
         break;
     }
@@ -359,14 +425,17 @@ std::wstring widen(std::string_view utf8) {
     return result;
 }
 
-std::filesystem::path executableDirectory() {
+std::filesystem::path executable_directory() {
     std::wstring path(MAX_PATH, L'\0');
+
     for (;;) {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+
         if (length < path.size()) {
             path.resize(length);
             return std::filesystem::path{path}.parent_path();
         }
+
         path.resize(path.size() * 2); // truncated: retry with a larger buffer
     }
 }

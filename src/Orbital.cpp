@@ -307,6 +307,19 @@ void buildJumpGate(Builder &b) {
 
 } // namespace
 
+void orbitalFixture(Builder &b, const Frame &f, unsigned variant) {
+    if (variant % 3 == 0) {
+        for (int i = -1; i <= 1; ++i)
+            pod(b, f.at(i * 1.8f, 0, .7f), f.n, i != 1);
+    } else {
+        window(b, b.room, f, Starfield, 0, 2.75f, 5.5f, 2.7f);
+        if (variant % 3 == 1)
+            seat(b, f.at(0, 0, .6f), f.u.x != 0, 4.6f);
+        else
+            desk(b, facing(f.at(0, 0, 1.f), f.n), Jade);
+    }
+}
+
 void dressOrbitalRoom(Builder &b, int room) {
     const auto &s = sectors[room];
     window(b, room, wallFrame(room, Side::zLo), Starfield, 0, s.roof - 1.6f, 11, 2);

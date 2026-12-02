@@ -136,9 +136,10 @@ vec3 lampEnergy(Lamp lamp){float opening=lamp.gate.x==0u?1.:smoothstep(0.,1.,hud
 #include "lettering.h"
 // Fixed-width status messages scroll through the same five-by-seven font as the wall signs.
 vec3 terminalImage(HitPayload h,vec3 p) {
-    vec3 n=h.normal, local=p-h.albedo;
+    // Use the physical front of the pane on both sides: its lettering reads in reverse from behind.
+    vec3 n=h.frontFace!=0u?h.normal:-h.normal, local=p-h.albedo;
     vec2 uv=vec2(dot(local,vec3(n.z,0.,-n.x)), -local.y)+vec2(.84,.235);
-    vec2 pix=uv*96.;
+    vec2 pix=uv*72.;
     bool diagnostics=distance(h.albedo,hud.terminal.xyz)<.035 && hud.terminal.w>.5;
     const uint message[32]=uint[](83,89,83,32,79,78,76,73,78,69,32,32,32,32,32,32,
         68,73,65,71,32,66,85,83,32,79,75,32,32,32,32,32);
@@ -155,9 +156,12 @@ vec3 terminalImage(HitPayload h,vec3 p) {
     return vec3(.024,.043,.039)+(diagnostics?vec3(1.,.61,.17):vec3(.22,.91,.64))*
         mix(.12,ink?1.:.018,filterWidth);
 }
+void compositeTerminal(HitPayload h,vec3 p,inout vec3 sum,inout vec3 weight) {
+    sum+=weight*terminalImage(h,p);
+    weight*=vec3(.25,.36,.33);
+}
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;
-    if(m==kTerminal)return terminalImage(h,p);
     if(m==kLava){
         // Molten rock: a dark crust that drifts and cracks over the glow beneath.
         float t=frame.effects.x;
@@ -212,7 +216,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     return h.albedo;
 }
-bool emissive(uint m){return m==kTerminal || m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
+bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
 // A ball of burning gas, seen from outside: what it gives off, and how much of what lies behind it hides.
 // The stage runs from white heat (0) through flame to thin smoke (1) and arrives as the gloss of the instance.
 vec4 fire(HitPayload h,vec3 p,vec3 d) {

@@ -49,8 +49,10 @@ Door join(int a, int b, float stagger) {
 } // namespace
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls, LayoutVersion version) {
     currentLayout = version;
-    sectors.resize(version == LayoutVersion::Compound ? sector::count : sector::previousCount);
-    doors.resize(version == LayoutVersion::Compound ? doorCapacity : previousDoorCount);
+    spawns.resize(originalRosterSize);
+    sectors.resize(version >= LayoutVersion::Compound ? sector::count : sector::previousCount);
+    doors.resize(layoutDoorCount(version));
+    pickups.resize(version >= LayoutVersion::Branched ? 0 : pickupCapacity);
     kGoals = originalGoals;
     kLocks = originalLocks;
     if (version != LayoutVersion::Wings) {
@@ -197,8 +199,13 @@ void indexCampaign(Difficulty skill) {
         neighbours[door.a].set(door.b);
         neighbours[door.b].set(door.a);
     }
-    spawnRooms = homeRooms(spawns, &Spawn::post);
-    pickupRooms = homeRooms(pickups, &Pickup::at);
+    spawnRooms.resize(spawns.size());
+    std::ranges::transform(spawns, spawnRooms.begin(), [](const Spawn &s) { return sectorAt(s.post); });
+    std::ranges::transform(pickups, pickupRooms.begin(), [](const Pickup &p) { return sectorAt(p.at); });
+    for (auto &level : levelPatrols)
+        level.clear();
+    for (std::size_t i = 0; i < spawns.size(); ++i)
+        levelPatrols[sectors[spawnRooms[i]].level].push_back(i);
     setDifficulty(skill);
 }
 void setDifficulty(Difficulty skill) {

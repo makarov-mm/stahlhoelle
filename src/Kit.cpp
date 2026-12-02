@@ -4,24 +4,32 @@
 #include <algorithm>
 #include <vector>
 
-namespace {
-
-constexpr float kHalfWall = .275f; // every sector builds the inner half of its walls
-
-} // namespace
-
 Frame wallFrame(int room, Side side) {
     const Sector &s = sectors[room];
+    if (s.mainSection.x1 > s.mainSection.x0) {
+        const bool alongX = side == Side::zLo || side == Side::zHi;
+        const float inward = side == Side::zLo || side == Side::xLo ? 1.f : -1.f;
+        Frame result{};
+        float longest = 0;
+        s.perimeter([&](bool axis, float plane, float lo, float hi, float normal) {
+            if (axis != alongX || normal != inward || hi - lo <= longest)
+                return;
+            longest = hi - lo;
+            const float edge = plane + inward * wallThickness, middle = (hi + lo) * .5f;
+            result = alongX ? facing({middle, 0, edge}, {0, 0, inward}) : facing({edge, 0, middle}, {inward, 0, 0});
+        });
+        return result;
+    }
     const Vec3 c = s.centre();
     switch (side) {
     case Side::xLo:
-        return facing({s.x0 + kHalfWall, 0, c.z}, {1, 0, 0});
+        return facing({s.x0 + wallThickness, 0, c.z}, {1, 0, 0});
     case Side::xHi:
-        return facing({s.x1 - kHalfWall, 0, c.z}, {-1, 0, 0});
+        return facing({s.x1 - wallThickness, 0, c.z}, {-1, 0, 0});
     case Side::zLo:
-        return facing({c.x, 0, s.z0 + kHalfWall}, {0, 0, 1});
+        return facing({c.x, 0, s.z0 + wallThickness}, {0, 0, 1});
     default:
-        return facing({c.x, 0, s.z1 - kHalfWall}, {0, 0, -1});
+        return facing({c.x, 0, s.z1 - wallThickness}, {0, 0, -1});
     }
 }
 
@@ -34,14 +42,14 @@ void wallSpan(Builder &b, int room, const Frame &f, bool alongX, float half, flo
         if ((d.a != room && d.b != room) || d.alongX != alongX)
             continue;
         const Vec3 delta = Vec3{d.x, 0, d.z} - f.origin;
-        if (std::abs(dot(delta, f.n) + kHalfWall) < .01f && std::abs(dot(delta, f.u)) < half)
+        if (std::abs(dot(delta, f.n) + wallThickness) < .01f && std::abs(dot(delta, f.u)) < half)
             openings.push_back(dot(delta, f.u));
     }
     std::ranges::sort(openings);
     const auto slab = [&](float from, float to, float y0, float y1) {
         if (to - from > .001f)
-            b.box(finish, f.at((from + to) * .5f, (y0 + y1) * .5f, -kHalfWall * .5f),
-                  f.size(to - from, y1 - y0, kHalfWall), true);
+            b.box(finish, f.at((from + to) * .5f, (y0 + y1) * .5f, -wallThickness * .5f),
+                  f.size(to - from, y1 - y0, wallThickness), true);
     };
     float from = -half;
     for (const float opening : openings) {
@@ -55,7 +63,6 @@ void wallSpan(Builder &b, int room, const Frame &f, bool alongX, float half, flo
 void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
     const Sector &s = sectors[room];
     const auto hall = s.hall(), bay = s.bay;
-    const bool west = bay.x0 == s.x0;
     for (const RoomRect &part : {hall, bay}) {
         const auto c = part.centre();
         b.box(floor, {c.x, floorY - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
@@ -64,20 +71,11 @@ void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
     const auto edge = [&](bool alongX, float plane, float from, float to, float inward) {
         if (to <= from)
             return;
-        const float mid = (from + to) * .5f, inner = plane + kHalfWall * inward;
+        const float mid = (from + to) * .5f, inner = plane + wallThickness * inward;
         const auto face = alongX ? facing({mid, 0, inner}, {0, 0, inward}) : facing({inner, 0, mid}, {inward, 0, 0});
         wallSpan(b, room, face, alongX, (to - from) * .5f, floorY - .68f, trim.wall);
     };
-    // Trace only the perimeter. The shared edge between the two floors stays completely open.
-    for (const auto &part : {hall, bay}) {
-        edge(true, part.z0, part.x0, part.x1, 1);
-        edge(true, part.z1, part.x0, part.x1, -1);
-    }
-    edge(false, s.x0, west ? bay.z0 : hall.z0, west ? bay.z1 : hall.z1, 1);
-    edge(false, s.x1, west ? hall.z0 : bay.z0, west ? hall.z1 : bay.z1, -1);
-    const float seam = west ? hall.x0 : hall.x1, inward = west ? 1.f : -1.f;
-    edge(false, seam, hall.z0, bay.z0, inward);
-    edge(false, seam, bay.z1, hall.z1, inward);
+    s.perimeter(edge);
 }
 } // namespace
 
@@ -108,7 +106,7 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
         if (!pilasters)
             continue;
         for (const float end : {-1.f, 1.f}) {
-            const float reach = end * (span * .5f - kHalfWall - .16f);
+            const float reach = end * (span * .5f - wallThickness - .16f);
             const Vec3 foot = p + (alongX ? Vec3{reach, floorY, 0} : Vec3{0, floorY, reach});
             if (std::ranges::any_of(doors, [&](const Door &door) {
                     return (door.a == room || door.b == room) && door.distance(foot) < 1.2f;
@@ -181,7 +179,8 @@ void portal(Builder &b, int id) {
         b.box(Interlock, at(face + side * .13f, 3.05f, -2.45f), size(.075f, .78f, .22f));
         // Each face names the sector behind the door.
         const bool aOnThisSide = (dot(sectors[door.a].centre() - origin, n) > 0) == (side > 0);
-        label(b, sectors[aOnThisSide ? door.b : door.a].name, at(side * (kHalfWall + .02f), 5.42f, 0), n * side, .05f);
+        label(b, sectors[aOnThisSide ? door.b : door.a].name, at(side * (wallThickness + .02f), 5.42f, 0), n * side,
+              .05f);
     }
 
     b.group(door.a, Motion::Door, door.b, slot);
@@ -350,7 +349,8 @@ void desk(Builder &b, const Frame &front, Finish display) {
     const Vec3 screen = front.at(0, 1.24f, -.25f);
     b.scene.terminals.push_back(screen);
     b.group(b.room, Motion::Fixed, -1, 0, screen);
-    b.box(Terminal, screen, front.size(1.7f, .48f, .02f));
+    const Vec3 right = front.u * .85f, up{0, .24f, 0};
+    b.quad(Terminal, screen - right - up, screen + right - up, screen + right + up, screen - right + up);
     b.group(b.room);
     b.box(display, front.at(.9f, 1.00f, -.245f), front.size(.035f, .025f, .02f));
     b.box(Pearl, front.at(0, .92f, .2f), front.size(1.2f, .03f, .3f));

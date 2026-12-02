@@ -1,7 +1,7 @@
 // The sixth level: the inferno. Basalt with fire in its joints under a sky of smoke, a
 // river of lava across a plain, pits of flesh, the forge of souls, a cathedral, an ossuary and the throne
 // room with the last rift.
-#include "Builder.h"
+#include "CampaignRooms.h"
 #include "Items.h"
 
 #include <cmath>
@@ -340,9 +340,25 @@ void buildThrone(Builder &b) {
 
 } // namespace
 
+void infernoFixture(Builder &b, const Frame &f, unsigned variant) {
+    ribs(b, f.at(0, 0, .55f), f.u, 2.7f, 4.4f);
+    if (variant % 3 == 0) {
+        cage(b, f.at(0, 0, 1.2f), sectors[b.room].roof, floorY + .9f);
+        skulls(b, f.at(1.65f, 0, 1.f), 4);
+    } else {
+        b.box(Basalt, f.at(0, .58f, .76f), f.size(3.6f, 1.16f, 1.48f), true);
+        for (int i = -2; i <= 2; ++i)
+            skull(b, f.at(i * .6f, 1.37f, .92f), f.n);
+        if (variant % 3 == 1)
+            firePot(b, f.at(-2.2f, 0, 1.55f));
+    }
+}
+
 void dressInfernoRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
     for (float side : {-1.f, 1.f}) {
+        if (!fitsChamberFeature(room, c + Vec3{side * 8, 0, -7}, 1.f, 2.f))
+            continue;
         spire(b, c + Vec3{side * 8, 0, -8}, .9f, sectors[room].roof);
         firePot(b, c + Vec3{side * 8, 0, -6});
     }

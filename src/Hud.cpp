@@ -11,8 +11,8 @@
 gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
     gpu::HudPacket packet{};
 
-    // ---- Map: the shader draws the sectors of this level as blocks; it gets them in metres and the scale
-    // that fits them ----
+    // Use the same shallow relief for rooms and the markers standing on them.
+    const auto mapHeight = [&](int room) { return room == state.room ? 3.f : 2.f; };
     const int level = sectors[static_cast<std::size_t>(state.room)].level;
     float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
     std::uint32_t rooms = 0, links = 0;
@@ -30,20 +30,20 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         packet.visits[rooms++] = {int(j) == state.room ? 2.f
                                   : state.visited[j]   ? 1.f
                                                        : 0.f,
-                                  s.roof, float(s.compound()), 0};
+                                  mapHeight(int(j)), float(s.compound()), 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
         if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
             packet.links[links++] = {
                 doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
-                2.f * std::round(4.f + 1.1f * std::max(sectors[doors[i].a].roof, sectors[doors[i].b].roof) +
-                                 (doors[i].a == state.room || doors[i].b == state.room ? 6.f : 0.f)) +
+                2.f * std::max(mapHeight(doors[i].a), mapHeight(doors[i].b)) +
                     float(doors[i].alongX)};
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
-    // Seen from the south-east, a base of X by Z metres is (X + Z) / 2 across and half as much down; the
-    // panel has 104 HUD pixels either side of its middle.
     const float reach = ((x1 - x0) + (z1 - z0)) * .5f;
-    packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 104 / reach, 10.f + sectors[state.room].roof * 1.1f};
+    if (state.flags & kMapOverview)
+        packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 1.f / reach, mapHeight(state.room)};
+    else
+        packet.map = {view.eye.x, view.eye.z, 1.8f, mapHeight(state.room)};
     packet.screen = {state.fade, float(state.screen), float(state.chosen),
                      float(std::min(state.lines.size(), std::size_t{gpu::kMenuRows}))};
 
@@ -68,7 +68,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                 continue;
             const auto &p = scene.placements[scene.slots.enemies + i];
             if (p.shown && scene.collision[scene.firstMovingBox + i].hi.y > floorY)
-                packet.guards[count++] = {p.origin.x, p.origin.z, 4.f + sectors[sectorAt(p.origin)].roof * 1.1f, 1};
+                packet.guards[count++] = {p.origin.x, p.origin.z, mapHeight(sectorAt(p.origin)), 1};
         }
     }
     packet.terminal = scene.activeTerminal;
@@ -131,7 +131,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         line(gpu::kMenuRow + i, state.lines[i]);
     constexpr std::string_view manual[]{"FIELD MANUAL",
                                         "MOUSE - LOOK          ESC - MENU",
-                                        "WASD - MOVE           SHIFT - RUN",
+                                        "WASD - RUN            TAB - LEVEL MAP",
                                         "SPACE - JUMP          W, S - CLIMB",
                                         "LEFT BUTTON - FIRE    1 TO 8 - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",

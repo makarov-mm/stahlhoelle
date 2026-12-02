@@ -13,7 +13,8 @@
 struct Scene;
 
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
-inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2;
+inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2,
+                               kMapOverview = 1u << 3;
 
 enum class Screen { Game, Menu, About, Ending }; // the shader lays the last two out alike
 

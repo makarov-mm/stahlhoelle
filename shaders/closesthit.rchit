@@ -48,6 +48,7 @@ void main() {
     hit.reflectivity = instance.albedo.a;
     hit.glow = 0.0;
     hit.lift = vec3(0.0);
+    hit.materialOffset = instance.geometry.w != 0u ? gl_ObjectToWorldEXT[3] : vec3(0.0);
     if (instance.skin.y != 0u) {
         // A model has few triangles and is meant to look round. Light and shadow are worked out from a point
         // lifted off the flat triangle towards the surface that its vertex normals describe; otherwise every

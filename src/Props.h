@@ -34,7 +34,7 @@ class Props {
   private:
     friend class Checkpoint;
     struct Item {
-        Promzona::Body body;
+        physics::Body body;
         float y{}, fall{}; // height of the underside; speed upwards, m/s
         float health{};    // of a barrel of fuel
         float fuse = -1;   // seconds until it blows up; negative while it is intact
@@ -43,10 +43,10 @@ class Props {
     void prepare(const Scene &scene);
     [[nodiscard]] Vec3 middle(std::size_t i) const;
 
-    Promzona::ContactWorld world_;
+    physics::ContactWorld world_;
     std::vector<Item> items_;                     // one per Scene::props
-    std::vector<Promzona::Body> walls_, walkers_; // the collision boxes of the level; who is on foot
+    std::vector<physics::Body> walls_, walkers_; // the collision boxes of the level; who is on foot
     std::vector<std::size_t> wallIds_;
-    std::vector<Promzona::Body *> bodies_;
+    std::vector<physics::Body *> bodies_;
     const Scene *scene_{};
 };

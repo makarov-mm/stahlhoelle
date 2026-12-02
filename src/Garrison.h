@@ -169,6 +169,6 @@ class Garrison {
     // Moves enemy `i` towards `goal` unless the player or another enemy is in the way; true if it moved.
     bool advance(std::size_t i, Vec3 goal, float speed, Vec3 player, float dt);
 
-    std::array<Enemy, spawns.size()> enemies_{};
+    std::vector<Enemy> enemies_ = std::vector<Enemy>(spawns.size());
     std::array<Projectile, 8> projectiles_{};
 };

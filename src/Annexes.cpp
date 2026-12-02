@@ -1,7 +1,6 @@
 // The outer sectors of the base: the barracks, the generator hall and the cargo depot.
 #include "Builder.h"
 
-#include <algorithm>
 #include <string_view>
 #include <utility>
 

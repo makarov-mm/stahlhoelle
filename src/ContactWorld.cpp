@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace Promzona {
+namespace physics {
 namespace {
 constexpr double kInfinity = std::numeric_limits<double>::infinity();
 constexpr double kCellSize = 8; // broad-phase grid, metres
@@ -181,8 +181,8 @@ void ContactWorld::collide(Body &a, Body &b) {
         contacts_.push_back(c);
 }
 
-// Applies gravity, fills the grid and lists every pair of bodies that share a cell.
-void ContactWorld::find_candidates(std::span<Body *const> bodies, double dt, Vec2 gravity) {
+// Fills the grid and lists every pair of bodies that share a cell.
+void ContactWorld::find_candidates(std::span<Body *const> bodies) {
     // Bodies move little in a step: the cells of the last step are emptied and filled again,
     // not built anew, which took thousands of allocations a step. A cell that nothing stood in
     // last time is dropped.
@@ -194,8 +194,6 @@ void ContactWorld::find_candidates(std::span<Body *const> bodies, double dt, Vec
     candidates_.clear();
     const auto cell = [](double coordinate) { return static_cast<int>(std::floor(coordinate / kCellSize)); };
     for (Body *b : bodies) {
-        if (!b->isStatic() && !b->sleeping)
-            b->v += gravity * dt;
         const double c = std::abs(std::cos(b->angle)), s = std::abs(std::sin(b->angle));
         const double width = b->circle ? b->radius : c * b->halfW + s * b->halfH;
         const double depth = b->circle ? b->radius : s * b->halfW + c * b->halfH;
@@ -233,10 +231,7 @@ void ContactWorld::prepare_contacts(double dt) {
         if (a.sleeping != b.sleeping) {
             const Body &awake = a.sleeping ? b : a;
             const Body &asleep = a.sleeping ? a : b;
-            // Something heavy that leans on something light moves it, however slowly it
-            // comes. Below the speed that wakes a sleeper, a walker who had stopped at a
-            // cigarette packet could not set off again: the packet held him like a wall,
-            // and the truck that waited for him to cross the street stood there with him.
+            // A slow push from a heavy body can wake a lighter prop.
             const double leaning = dot(awake.v, c.n) * (a.sleeping ? -1 : 1);
             if (awake.v.length() + std::abs(awake.w) > .35 || (leaning > .02 && asleep.invMass > awake.invMass * 3)) {
                 a.wake();
@@ -323,19 +318,17 @@ void ContactWorld::integrate(std::span<Body *const> bodies, double dt) {
     }
 }
 
-void ContactWorld::step(std::span<Body *const> bodies, double dt, Vec2 gravity) {
+void ContactWorld::step(std::span<Body *const> bodies, double dt) {
     if (!(dt > 0 && dt <= .05))
         throw std::invalid_argument("Contact timestep must be in (0,.05]");
     contacts_.clear();
-    find_candidates(bodies, dt, gravity);
-    candidate_pairs = candidates_.size();
+    find_candidates(bodies);
     for (const Candidate &c : candidates_)
         collide(*c.a, *c.b);
-    contact_count = contacts_.size();
     prepare_contacts(dt);
     solve_contacts();
     store_impulses();
     integrate(bodies, dt);
 }
 
-} // namespace Promzona
+} // namespace physics

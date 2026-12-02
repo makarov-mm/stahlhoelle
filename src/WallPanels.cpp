@@ -56,9 +56,11 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
     for (int id = sector::signalRelay; id < std::ssize(sectors); ++id) {
         const Sector &s = sectors[id];
         const float side = s.compound() && s.bay.x1 == s.x1 ? -1.f : 1.f;
-        const Vec3 at{side > 0 ? s.x0 + .30f : s.x1 - .30f, s.compound() ? s.roof - 1.3f : 4.6f,
+        Vec3 at{side > 0 ? s.x0 + .30f : s.x1 - .30f, s.compound() ? s.roof - 1.3f : 4.6f,
                       s.compound() ? s.bay.centre().z
                                    : s.centre().z + (currentLayout != LayoutVersion::Wings ? 8.f : -5.f)};
+        if (s.mainSection.x1 > s.mainSection.x0)
+            at.x = side > 0 ? s.bay.x0 + .30f : s.bay.x1 - .30f;
         const Vec3 across{0, 0, -1.7f * side}, up{0, 1.05f, 0}, normal{side, 0, 0};
         Mesh mesh;
         mesh.vertices = {{at - across + up, normal, 0, 0},

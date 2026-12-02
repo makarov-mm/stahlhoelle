@@ -1,6 +1,6 @@
 # Verhängnis
 
-Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 308 rooms and 510 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. L-shaped halls, T-shaped galleries and rooms with side alcoves share an open floor across their sections. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 308 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. Every level has six or seven independent loops. Each floor rolls one to five merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
 
 ## Building and running
 
@@ -19,7 +19,8 @@ The build compiles and validates six SPIR-V shaders and copies the assets. To di
 
 | Control | Action |
 | --- | --- |
-| WASD, Shift, Space | Move, run, jump |
+| WASD, Space | Run, jump |
+| Hold Tab | Show the entire level. The corner map follows the player at a fixed scale. |
 | W/S facing a ladder | Climb or descend |
 | Mouse, left button | Aim and attack |
 | 1–8 | Axe, shotgun, double shotgun, nailgun, super nailgun, grenade launcher, rocket launcher, thunderbolt |
@@ -29,11 +30,11 @@ The build compiles and validates six SPIR-V shaders and copies the assets. To di
 | Esc, arrows, Enter | Menu, select, confirm |
 | R | Restart after confirmation |
 
-The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Ice formations and mineral relics shatter under fire. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
+Each room has up to two placed pickups, including at most one medkit. Shell boxes scale to the level's enemy health and difficulty. Enemies can drop a backpack when ammunition for an owned weapon falls below two thirds of capacity. The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
 
 ## Checkpoints
 
-The game saves on sector changes, at 15-second intervals and on normal exit. The version 11 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
+The game saves on sector changes, at 15-second intervals and on normal exit. The version 18 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 17 saves keep their original 510 enemies and single-storey hall interiors. Version 16 saves retain the original merged-hall furnishings and patrols. Version 15 saves keep their original three merged halls. Version 14 saves retain their floor plans and supplies. Version 13 saves retain their compact room footprints. Version 12 saves retain the original dimensions of their furnished rooms. Version 11 saves retain their original compound-room interiors. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
 
 ## Checking a build
 
@@ -47,8 +48,8 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 
 ## Code and assets
 
-- `src/WholeCampaign.cpp` builds the floor plans, door graphs, key routes and encounters for new games. `src/CampaignRooms.cpp` builds the room interiors. The level files supply themed scenery, enemy rosters and equipment. `src/Level.h` and `src/Expedition.cpp` retain the original sectors and wing generator for existing checkpoints.
-- `src/Station.cpp`, `Garrison.cpp` and `Player.cpp` handle combat, AI and movement. Simulation runs at 120 Hz. Crates and barrels use the C++ contact solver from Promzona. Lifts move the visible platform and its collider together.
+- `src/BranchedCampaign.cpp` lays out the plots, merges halls, connects alternate routes and distributes supplies. `src/WholeCampaign.cpp` places encounters and supports earlier floor plans. `src/CampaignRooms.cpp` builds the room interiors, and `src/RoomInteriors.cpp` fits level-specific equipment to free runs of wall in halls and side bays. The level files supply themed scenery, enemy rosters and equipment. `src/Level.h` and `src/Expedition.cpp` retain the original sectors and wing generator for existing checkpoints.
+- `src/Station.cpp`, `Garrison.cpp` and `Player.cpp` handle combat, AI and movement. Simulation runs at 120 Hz. `src/ContactWorld.cpp` resolves collisions for crates and barrels. Lifts move the visible platform and its collider together.
 - `src/Effects.cpp` and `Blood.cpp` handle explosions, droplets, stains and footprints. A single fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
 - `src/Renderer.cpp` and `shaders/` implement Live RT and accumulating Path Trace. Animation frames share meshes across actors. The renderer selects the current picture of visible actors. MDL skins are enlarged with Scale2x and shaded with normal relief. See `src/Model.cpp` and `src/Skin.cpp`.
 - Models, recorded sounds, all ten music tracks and selected wall textures come from LibreQuake. The imported panels retain the original PNG files. The sources include all fifteen base-game enemy models, including Rotfish in the intake channel and the two large guardians in the Archive and Citadel. The game also includes all eight standard player weapons. See [asset credits](assets/LibreQuake-CREDITS.txt) and [licence](assets/LibreQuake-COPYING.txt).

@@ -23,15 +23,17 @@ void workLamp(Builder &b, Vec3 base, Vec3 n) {
     b.light(f.at(0, 2.1f, .5f), kWork, .3f);
 }
 
-// Floor-grown crystal columns break into the same facets as the smaller clusters.
+// Old checkpoints address loose objects by index. Rebuild their retired floor decorations as empty slots.
 void iceColumn(Builder &b, Vec3 base, float radius, float top) {
-    b.scene.props.push_back({Prop::Kind::Crystal, base, radius * 1.35f, top - base.y});
+    if (currentLayout < LayoutVersion::Compact)
+        b.scene.props.push_back({Prop::Kind::Crystal, base, radius * 1.35f, top - base.y});
 }
 
 // A spike of ice standing on the floor, or hanging from `y` if `down`.
 void spike(Builder &b, Vec3 at, float r, float length, bool down = false) {
     if (!down) {
-        b.scene.props.push_back({Prop::Kind::Crystal, at, r * 1.6f, length});
+        if (currentLayout < LayoutVersion::Compact)
+            b.scene.props.push_back({Prop::Kind::Crystal, at, r * 1.6f, length});
         return;
     }
     const Vec3 tip = at + Vec3{r * .4f, -length, r * .25f};
@@ -42,9 +44,10 @@ void spike(Builder &b, Vec3 at, float r, float length, bool down = false) {
     }
 }
 
-// A boulder of ice: a solid block with a smaller one on top.
+// Preserve the index of a boulder from the original ice field.
 void boulder(Builder &b, Vec3 base, Vec3 size) {
-    b.scene.props.push_back({Prop::Kind::Crystal, base, size.x * .5f, size.y * 1.5f});
+    if (currentLayout < LayoutVersion::Compact)
+        b.scene.props.push_back({Prop::Kind::Crystal, base, size.x * .5f, size.y * 1.5f});
 }
 
 // A marker pole with a red light, as stands along a path in the snow.
@@ -334,6 +337,24 @@ void buildIceVault(Builder &b) {
 }
 
 } // namespace
+
+void glacierFixture(Builder &b, const Frame &f, unsigned variant) {
+    switch (variant % 3) {
+    case 0:
+        for (float end : {-1.3f, 1.3f})
+            bunk(b, f.at(end, 0, .53f), f.n);
+        break;
+    case 1:
+        iceColumn(b, f.at(-.55f, 0, 1.35f), .73f, floorY + 3.6f);
+        spike(b, f.at(.95f, 0, .83f), .42f, 1.8f);
+        workLamp(b, f.at(2.15f, 0, 1.3f), f.n);
+        break;
+    default:
+        desk(b, facing(f.at(-.8f, 0, .58f), f.n), Jade);
+        rack(b, facing(f.at(1.15f, 0, .46f), f.n));
+        pipes(b, f, -2.6f, 2.6f, 3.f, 2);
+    }
+}
 
 void dressGlacierRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};

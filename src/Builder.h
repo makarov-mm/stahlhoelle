@@ -5,12 +5,12 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <numbers>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+inline constexpr float wallThickness = .275f; // Thickness built on each side of a sector boundary.
 inline constexpr float tau = 2 * std::numbers::pi_v<float>;
 
 // Surface finishes, in the order of Builder::finishes.
@@ -115,8 +115,6 @@ class Builder {
     Vec3 pivot_{};
 };
 
-// ---- Kit of parts (Kit.cpp) ------------------------------------------------------
-
 // A local frame on a wall or in front of a prop: `u` runs to the right of somebody facing it, `n` points at them.
 struct Frame {
     Vec3 origin, u, n;
@@ -194,8 +192,6 @@ void blower(Builder &, Vec3 hub, float radius);
 void container(Builder &, Vec3 base, bool alongX, Finish body);
 // Tiled lining of a pit in the deck, `bottom` being its floor, with water up to `surface`.
 void basin(Builder &, float x0, float x1, float z0, float z1, float bottom, float surface);
-
-// ---- Sectors ---------------------------------------------------------------------
 
 void buildIntake(Builder &);
 void buildLoadingBay(Builder &);

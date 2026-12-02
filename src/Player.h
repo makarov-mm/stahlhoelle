@@ -7,12 +7,12 @@
 // Input of one physics step; strafe and advance are in [-1, 1].
 struct Movement {
     float strafe{}, advance{};
-    bool run{}, jump{};
+    bool jump{};
 };
 
 class Player {
   public:
-    static constexpr float kWalkSpeed = 4.45f, kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
+    static constexpr float kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
 
     // Turns the head by a mouse movement in counts.
     void look(float dx, float dy);

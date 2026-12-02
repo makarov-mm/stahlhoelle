@@ -7,6 +7,8 @@ void dressCitadelRoom(Builder &b, int room) {
     for (float z : {-7.f, 7.f})
         for (float side : {-1.f, 1.f}) {
             const Vec3 foot = c + Vec3{10.f * side, 0, z};
+            if (!fitsChamberFeature(room, foot, .8f, .8f))
+                continue;
             b.box(Basalt, foot + Vec3{0, 2.5f, 0}, {1.6f, 5.f, 1.6f}, true);
             b.tube(Rust, foot + Vec3{0, 4.6f, 0}, c + Vec3{0, 6.6f, z}, .44f, 8);
             b.box(Ember, foot + Vec3{-side * .81f, 2.5f, 0}, {.04f, 3.9f, .16f});

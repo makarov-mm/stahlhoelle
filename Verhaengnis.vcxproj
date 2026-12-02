@@ -96,8 +96,11 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="tests\CampaignCheck.cpp" />
     <ClCompile Include="src\Blood.cpp" />
     <ClCompile Include="src\WholeCampaign.cpp" />
+    <ClCompile Include="src\BranchedCampaign.cpp" />
     <ClCompile Include="src\Expedition.cpp" />
     <ClCompile Include="src\CampaignRooms.cpp" />
+    <ClCompile Include="src\RoomInteriors.cpp" />
+    <ClCompile Include="src\RoomArchitecture.cpp" />
     <ClCompile Include="src\levels\BaseWing.cpp" />
     <ClCompile Include="src\levels\FoundryWing.cpp" />
     <ClCompile Include="src\levels\TempleWing.cpp" />
@@ -146,6 +149,8 @@ if errorlevel 1 exit /b 1
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\CampaignRooms.h" />
+    <ClInclude Include="src\RoomArchitecture.h" />
+    <ClInclude Include="src\CampaignPlan.h" />
     <ClInclude Include="src\Population.h" />
     <ClInclude Include="src\PopulationTypes.h" />
     <ClInclude Include="src\levels\BasePopulation.h" />

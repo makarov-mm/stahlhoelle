@@ -1,6 +1,6 @@
 // The second level: an old foundry of brick, timber and rusty plate around a cobbled yard, with the railway
 // that feeds it, the mine that the coal comes from and the stables on the way out.
-#include "Builder.h"
+#include "CampaignRooms.h"
 #include "Items.h"
 
 #include <algorithm>
@@ -538,9 +538,34 @@ void buildStables(Builder &b) {
     }
 }
 
+void foundryFixture(Builder &b, const Frame &f, unsigned variant) {
+    switch (variant % 3) {
+    case 0:
+        bench(b, f.at(-.6f, 0, .48f), f.n, 4.f);
+        pipes(b, f, -2.7f, 2.5f, 2.3f, 2);
+        stack(b, f.at(2, 0, .8f), 1.15f, 2);
+        break;
+    case 1:
+        cask(b, f.at(-.8f, 0, 1.05f), f.u, 1.f, 3.3f);
+        stack(b, f.at(1.95f, 0, .8f), 1.3f, 2);
+        break;
+    default:
+        b.box(Soot, f.at(0, 1.85f, .85f), f.size(5.4f, 3.7f, 1.7f), true);
+        b.box(Rust, f.at(0, 1.45f, 1.73f), f.size(3.2f, 2.15f, .12f));
+        b.box(Ember, f.at(0, 1.38f, 1.81f), f.size(2.55f, 1.6f, .08f));
+        for (int i = -3; i <= 3; ++i)
+            b.box(Iron, f.at(.36f * i, 1.38f, 1.88f), f.size(.08f, 1.7f, .08f));
+        b.tube(Soot, f.at(0, 3.7f, .85f), f.at(0, sectors[b.room].roof - floorY, .85f), .62f);
+        b.light(f.at(0, 1.7f, 2.5f), kFire, .7f);
+    }
+}
+
 void dressFoundryRoom(Builder &b, int room) {
     const auto &s = sectors[room];
-    furnace(b, {s.hall().x0 + 4, floorY, s.z0 + 3}, {0, 0, 1}, s.roof);
+    const auto hall = s.hall();
+    const Vec3 at{hall.x0 + 4, floorY, hall.z0 + 3};
+    if (fitsChamberFeature(room, at, 2.7f, 2.2f))
+        furnace(b, at, {0, 0, 1}, s.roof);
 }
 
 void buildFoundryEntrance(Builder &b) { buildCellar(b); }

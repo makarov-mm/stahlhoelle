@@ -6,6 +6,8 @@ void dressReservoirRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
     for (float side : {-1.f, 1.f}) {
         const Vec3 foot = c + Vec3{9.f * side, 0, 5};
+        if (!fitsChamberFeature(room, foot, 1.6f, 1.6f))
+            continue;
         b.tube(Gunmetal, foot, foot + Vec3{0, .32f, 0}, 1.6f, 20);
         b.tube(Coolant, foot + Vec3{0, .33f, 0}, foot + Vec3{0, 2.4f, 0}, 1.17f, 20);
         for (float y : {.4f, 1.4f, 2.4f})

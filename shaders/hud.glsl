@@ -105,14 +105,16 @@ bool inRect(vec2 p,vec4 rect) {
 bool inRoom(vec2 p,vec4 hall,vec4 bay) { return inRect(p,hall)||inRect(p,bay); }
 
 vec3 isoMap(vec3 c,vec2 p,vec2 res) {
-    const vec2 extent=vec2(120.,76.);
-    vec2 middle=vec2(extent.x+12.,res.y-extent.y-12.);
-    c=mix(c,panel(c,p,middle-extent,extent*2.),.38);
+    bool overview=(frame.state.x&8u)!=0u;
+    vec2 extent=overview?res*vec2(.45,.40):vec2(120.,76.);
+    vec2 middle=overview?res*.5:vec2(extent.x+12.,res.y-extent.y-12.);
+    c=mix(c,panel(c,p,middle-extent,extent*2.),overview?.89:.60);
     vec2 q=p-middle;
     if(abs(q.x)>extent.x-2.||abs(q.y)>extent.y-2.)return c;
-    float across=hud.map.z,down=across*.5,rise=across*.62; // pixels per metre: along the screen, down it, and up
+    float across=hud.map.z*(overview?min(extent.x-12.,2.*(extent.y-14.)):1.);
+    float down=across*.5,rise=across*.62; // pixels per metre: along the screen, down it, and up
     float lean=rise/(2.*down);
-    q.y-=10.;
+    q.y-=hud.map.w*rise;
     // The point of the floor that this pixel shows.
     vec2 ground=vec2(q.x/across+q.y/down,q.y/down-q.x/across)*.5;
     float nearest=-1.;
@@ -120,7 +122,7 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     float cover=0.;
     for(uint j=0u;j<hud.counts.x;j++) {
         vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
-        float seen=hud.visits[j].x,top=4.+hud.visits[j].y*1.1+(seen>1.5?6.:0.);
+        float seen=hud.visits[j].x,top=hud.visits[j].y;
         vec2 hit=blockHit(ground,block,top,lean);
         bool compound=hud.visits[j].z>.5;
         vec4 bay=hud.bays[j]-hud.map.xyxy;
@@ -130,7 +132,7 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
         }
         if(hit.x<=nearest)continue;
         vec2 at=ground+vec2(lean*hit.x);
-        vec3 metal=seen>1.5?vec3(.98,.80,.42):seen>.5?vec3(.16,.62,.50):vec3(.22,.31,.37);
+        vec3 metal=seen>1.5?vec3(.98,.80,.42):seen>.5?vec3(.16,.62,.50):vec3(.36,.48,.54);
         float edge=min(min(at.x-block.x,block.z-at.x),min(at.y-block.y,block.w-at.y));
         float line=1.2/across;
         if(compound && hit.y<.5) {
@@ -141,7 +143,7 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
             edge=inside?2.*line:0.;
         }
         nearest=hit.x;
-        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line?.91:(seen>1.5?.46:seen>.5?.24:.08);}
+        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line?.91:(seen>1.5?.46:seen>.5?.27:.16);}
         else {
             bool rim=hit.x>top-line*1.6||hit.x<line*1.6;
             ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=rim?.82:seen>.5?.35:.13;
@@ -154,9 +156,10 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
         float height=floor(door.w*.5);
         vec2 mid=vec2((o.x-o.y)*across,(o.x+o.y)*down-height*rise);
         vec2 axis=normalize(vec2(mod(door.w,2.)>.5?1.:-1.,.5));
-        float distance=segDist(q,mid-axis*2.7,mid+axis*2.7);
-        if(distance<1.85)c=vec3(.055,.065,.07);
-        if(distance<1.15)c=door.z>1.5?vec3(1.,.23,.12):door.z>.5?vec3(.48,1.,.75):vec3(1.,.68,.22);
+        float span=clamp(2.12*across,1.,4.);
+        float distance=segDist(q,mid-axis*span,mid+axis*span);
+        if(distance<1.4)c=vec3(.055,.065,.07);
+        if(distance<.85)c=door.z>1.5?vec3(1.,.23,.12):door.z>.5?vec3(.48,1.,.75):vec3(1.,.68,.22);
     }
     for(int i=0;i<4;i++)if(hud.guards[i].w>0.){
         vec2 at=hud.guards[i].xy-hud.map.xy;

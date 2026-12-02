@@ -156,6 +156,72 @@ Cast::Parts ammunition(Cast &cast, Finish body, Finish band, Finish round, int c
     });
 }
 
+// Fit each land patrol to its finished room, including stairs, upper floors, loose props and other defenders.
+void fitPatrols(const Scene &scene) {
+    std::array<std::vector<std::size_t>, sector::count> stationed;
+    for (std::size_t i = 0; i < spawns.size(); ++i) {
+        auto &s = spawns[i];
+        if (s.kind == Kind::Rotfish)
+            continue;
+        const int room = spawnRooms[i];
+        const auto &breed = breedOf(s.kind);
+        const float radius = breed.halfWidth + .08f;
+        const auto clear = [&](Vec3 at) {
+            if (!sectors[room].contains(at.x, at.z, -radius))
+                return false;
+            bool floor = false;
+            for (auto id : scene.solids[room]) {
+                const auto &box = scene.collision[id];
+                if (at.x + radius <= box.lo.x || at.x - radius >= box.hi.x || at.z + radius <= box.lo.z ||
+                    at.z - radius >= box.hi.z)
+                    continue;
+                if (box.lo.y < at.y + breed.height && box.hi.y > at.y + .035f)
+                    return false;
+                floor |= std::abs(box.hi.y - at.y) < .035f && at.x >= box.lo.x && at.x <= box.hi.x &&
+                         at.z >= box.lo.z && at.z <= box.hi.z;
+            }
+            if (!floor)
+                return false;
+            for (auto prior : stationed[room]) {
+                const auto delta = at - spawns[prior].post;
+                if (std::abs(delta.y) < 1.9f &&
+                    std::hypot(delta.x, delta.z) < radius + breedOf(spawns[prior].kind).halfWidth + .28f)
+                    return false;
+            }
+            for (const auto &prop : scene.props)
+                if (std::abs(at.y - prop.base.y) < 1.6f && std::abs(at.x - prop.base.x) < radius + prop.half &&
+                    std::abs(at.z - prop.base.z) < radius + prop.half)
+                    return false;
+            for (const auto &m : scene.machines)
+                if (m.kind == Scene::Machine::Kind::SpikeRotor && m.room == room && std::abs(m.hub.y - at.y) < 1.7f &&
+                    std::hypot(m.hub.x - at.x, m.hub.z - at.z) < 2.8f + radius)
+                    return false;
+            return true;
+        };
+        bool fits = clear(s.post);
+        const Vec3 patrol = s.beat - s.post;
+        for (const float height : {s.post.y, floorY}) {
+            if (fits)
+                break;
+            for (int ring = 0; ring <= 18 && !fits; ++ring)
+                for (int spoke = 0; spoke < 16 && !fits; ++spoke) {
+                    const float angle = (spoke + (i % 7) * .13f) * tau / 16;
+                    const Vec3 candidate{s.post.x + ring * std::cos(angle), height, s.post.z + ring * std::sin(angle)};
+                    if (clear(candidate)) {
+                        s.post = candidate;
+                        fits = true;
+                    }
+                }
+        }
+        if (!fits)
+            throw std::runtime_error("No clear patrol position in " + std::string(sectors[room].name));
+        s.beat = s.post + patrol;
+        if (!clear(s.beat) || !clear((s.post + s.beat) * .5f))
+            s.beat = s.post;
+        stationed[room].push_back(i);
+    }
+}
+
 void cast(Scene &scene, const std::filesystem::path &assets, const std::function<void(float)> &progress) {
     Cast cast{scene, assets};
     // Animated character and weapon models dominate loading time.
@@ -182,8 +248,9 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     scene.firstMovingBox = scene.collision.size();
     for (const Spawn &spawn : spawns) {
         cast.show(bodies[static_cast<std::size_t>(spawn.kind)], cast.slot());
+        const int level = sectors[sectorAt(spawn.post)].level;
         for (std::size_t r = 0; r < sectors.size(); ++r)
-            if (sectors[r].level == sectors[sectorAt(spawn.post)].level)
+            if (sectors[r].level == level)
                 scene.solids[r].push_back(scene.collision.size());
         scene.collision.push_back({spawn.post, spawn.post});
     }
@@ -324,35 +391,13 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     const Cast::Parts fuel = cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }),
                       drum = cast.make([](Builder &b) { barrelParts(b, {}, Olive); }),
                       box = cast.make([](Builder &b) { crate(b, {}, {1, 1, 1}, Olive); });
-    const auto mineral = [&](Finish finish) {
-        return cast.make([&](Builder &b) {
-            for (int branch = 0; branch < 5; ++branch) {
-                const float a = tau * branch / 5.f;
-                const Vec3 foot{.18f * std::cos(a), 0, .18f * std::sin(a)};
-                const float h = branch == 0 ? 1.f : .46f + .10f * branch;
-                const Vec3 crown = foot + Vec3{.1f * std::cos(a), h * .68f, .1f * std::sin(a)};
-                const Vec3 tip = crown + Vec3{.1f * std::cos(a), h * .32f, .1f * std::sin(a)};
-                for (int j = 0; j < 6; ++j) {
-                    const auto ring = [](int n) {
-                        const float t = tau * n / 6.f;
-                        return Vec3{.13f * std::cos(t), 0, .13f * std::sin(t)};
-                    };
-                    const auto u = ring(j), v = ring(j + 1);
-                    b.quad(finish, foot + u, crown + u, crown + v, foot + v);
-                    b.triangle(finish, crown + u, tip, crown + v);
-                }
-            }
-        });
-    };
-    const auto crystal = mineral(Ice), relic = mineral(Gold);
     scene.slots.props = static_cast<unsigned>(scene.placements.size());
-    for (const Prop &prop : scene.props)
-        cast.show(prop.kind == Prop::Kind::Fuel      ? fuel
-                  : prop.kind == Prop::Kind::Drum    ? drum
-                  : prop.kind == Prop::Kind::Crystal ? crystal
-                  : prop.kind == Prop::Kind::Relic   ? relic
-                                                     : box,
-                  cast.slot());
+    for (const Prop &prop : scene.props) {
+        const auto slot = cast.slot();
+        // Keep placement IDs stable when restoring old checkpoints with removed decorations.
+        if (!prop.retiredMineral())
+            cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, slot);
+    }
 
     // ---- The player's rockets (picture 0) and grenades (picture 1) ----
     const Cast::Loaded missile = cast.load("missile.mdl");
@@ -414,6 +459,8 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
             progress(done);
     };
     report(0);
+    if (currentLayout >= LayoutVersion::Strongholds)
+        spawns = plannedPatrols;
     Builder base;
     if (currentLayout != LayoutVersion::Wings)
         buildWholeCampaign(base);
@@ -508,6 +555,11 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
             for (const auto &door : doors)
                 if ((door.a == room || door.b == room) && door.distance(at) < 2.5f)
                     return false;
+            if (currentLayout >= LayoutVersion::Branched) {
+                for (std::size_t j = 0; j < i; ++j)
+                    if (pickupRooms[j] == room && length(pickups[j].at - at) < 3.f)
+                        return false;
+            }
             bool floor = false;
             for (auto id : scene.solids[room]) {
                 const auto &b = scene.collision[id];
@@ -533,6 +585,8 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
             }
     }
     addWallPanels(scene, assets);
+    if (currentLayout >= LayoutVersion::Strongholds)
+        fitPatrols(scene);
     // Most of the time goes into the models: their skins are refined and their frames blended.
     cast(scene, assets, [&](float done) { report(.06f + .84f * done); });
     report(.9f);
