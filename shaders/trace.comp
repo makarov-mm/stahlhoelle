@@ -1,0 +1,33 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "hit.glsl"
+#include "trace.glsl"
+
+layout(local_size_x=8,local_size_y=8) in;
+HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,scene,gl_RayFlagsOpaqueEXT,mask,o,eps,d,140.);
+    while(rayQueryProceedEXT(q)) {}
+    if(rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT)
+        return surfaceHit(rayQueryGetIntersectionInstanceCustomIndexEXT(q,true),
+                          rayQueryGetIntersectionPrimitiveIndexEXT(q,true),
+                          rayQueryGetIntersectionBarycentricsEXT(q,true),
+                          rayQueryGetIntersectionWorldToObjectEXT(q,true),
+                          rayQueryGetIntersectionObjectToWorldEXT(q,true),d,rayQueryGetIntersectionTEXT(q,true));
+    HitPayload miss;
+    miss.t=-1.;
+    return miss;
+}
+bool visible(vec3 o,vec3 d,float distance) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,scene,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,
+                          33u,o,eps,d,max(eps,distance-.02));
+    while(rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT;
+}
+void main() {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy), size=imageSize(accumulation);
+    if(all(lessThan(pixel,size))) renderPixel(pixel,size);
+}

@@ -432,7 +432,7 @@ std::wstring widen(std::string_view utf8) {
     return result;
 }
 
-std::filesystem::path executable_directory() {
+std::filesystem::path resource_directory() {
     std::wstring path(MAX_PATH, L'\0');
 
     for (;;) {
@@ -445,4 +445,14 @@ std::filesystem::path executable_directory() {
 
         path.resize(path.size() * 2); // truncated: retry with a larger buffer
     }
+}
+
+bool Window::held(HeldKey key) const {
+    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON};
+    return GetForegroundWindow() == hwnd_ && (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
+}
+
+void Window::warn_save() const {
+    MessageBoxW(hwnd_, L"Could not write the game save. Check available disk space and folder access.",
+                L"Verhängnis / save", MB_OK | MB_ICONWARNING);
 }

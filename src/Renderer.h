@@ -5,7 +5,7 @@
 #include "../shaders/shared.h"
 #include "Camera.h"
 #include "Hud.h"
-#include "Scene.h"
+#include "RenderScene.h"
 #include "Swapchain.h"
 #include "Vulkan.h"
 
@@ -61,11 +61,8 @@ class Renderer {
     const VulkanContext &context_;
     Buffer waves_, lamps_, hudBuffer_; // hudBuffer_: gpu::HudPacket
     const Scene &level_;
+    RenderScene renderScene_;
     std::function<void(float)> progress_; // only while the constructor runs
-    // lamps_ holds, for every sector, the lamps lit from it: [lampOffsets_[r], lampOffsets_[r + 1]). Its own
-    // come first, ownLamps_[r] of them; those of its neighbours shine in only through an open door.
-    std::array<unsigned, sector::count + 1> lampOffsets_{};
-    std::array<unsigned, sector::count> ownLamps_{};
     std::uint32_t waveTick_{};
 
     // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
@@ -77,9 +74,6 @@ class Renderer {
     Buffer tlasStorage_;
     UniqueAccelerationStructure tlas_;
     Buffer tlasInstances_, refitScratch_;
-    std::vector<unsigned> scenery_;
-    // placement -> animation frame -> instances (a procedural prop may have several finishes).
-    std::vector<std::vector<std::vector<unsigned>>> pictures_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
     FrameState previous_{};                                     // state of the last frame presented
 

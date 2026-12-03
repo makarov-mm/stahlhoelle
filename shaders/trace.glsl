@@ -1,0 +1,317 @@
+layout(set=0,binding=kBindingScene) uniform accelerationStructureEXT scene;
+layout(set=0,binding=kBindingGuide,rgba32f) uniform writeonly image2D guide;
+layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
+layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
+layout(set=0,binding=kBindingLamps,std430) readonly buffer Lamps {Lamp lamps[];};
+layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
+FRAME_INPUT uniform Inputs {FrameConstants frame;};
+const float eps=.002;
+const vec3 mist=vec3(.021,.031,.035);
+uint pcgHash(uint v) {
+    uint s=v*747796405u+2891336453u;
+    uint w=((s>>((s>>28u)+4u))^s)*277803737u;
+    return (w>>22u)^w;
+}
+float rnd(inout uint rng) {rng=pcgHash(rng); return float(rng>>8u)/16777216.;}
+void basis(vec3 n,out vec3 t,out vec3 b) {
+    float s=n.z>=0.?1.:-1., a=-1./(s+n.z), c=n.x*n.y*a;
+    t=vec3(1.+s*n.x*n.x*a,s*c,-s*n.x); b=vec3(c,s+n.y*n.y*a,-n.y);
+}
+// Cosine-weighted BSDF sampling adapted from vulkan-rt-vs-pt-editor.
+vec3 cosineBounce(vec3 n,inout uint rng) {
+    float r=sqrt(rnd(rng)),phi=6.2831853*rnd(rng);
+    vec3 t,b; basis(n,t,b);
+    return normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.,1.-r*r)));
+}
+#ifdef METAL_BACKEND
+#define TRACE_HEIGHT imageSize(accumulation).y
+#else
+#define TRACE_HEIGHT gl_LaunchSizeEXT.y
+#endif
+#include "surfaces.glsl"
+HitPayload traceSurface(vec3 o,vec3 d,uint mask);
+bool visible(vec3 o,vec3 d,float distance);
+float luminance(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+vec3 fog(vec3 c,float distance){return mix(mist,c,exp(-max(0.,distance)*.012));}
+const vec2 rim[8]=vec2[](
+    vec2(1,0),vec2(.7071,.7071),vec2(0,1),vec2(-.7071,.7071),
+    vec2(-1,0),vec2(-.7071,-.7071),vec2(0,-1),vec2(.7071,-.7071)
+);
+bool seesLamp(vec3 origin,vec3 delta) {
+    float dist=max(length(delta),eps);
+    return visible(origin,delta/dist,dist);
+}
+float diskVisibility(vec3 origin,vec3 delta,vec3 tangent,vec3 bitangent) {
+    uint mask=0u;
+    vec2 gradient=vec2(0);
+    float center=seesLamp(origin,delta)?1.:0.;
+    // Uniform regions need only the centre and four cardinal probes. Refine mixed visibility.
+    for(int pass=0;pass<2;pass++) {
+        for(int i=pass;i<8;i+=2) {
+            if(seesLamp(origin,delta+tangent*rim[i].x+bitangent*rim[i].y)) {
+                mask|=1u<<i;
+                gradient+=rim[i];
+            }
+        }
+        if(pass==0 && mask==0x55u && center==1.) return 1.;
+        if(pass==0 && mask==0u && center==0.) return 0.;
+    }
+
+    // A single silhouette cutting the emitter produces a circular segment.
+    // Locate the cut and integrate its area instead of quantizing the shadow to a ray count.
+    uint shifted=((mask<<1u)|(mask>>7u))&255u;
+    if(bitCount(mask^shifted)==2) {
+        vec2 axis=normalize(gradient);
+        vec3 diameter=tangent*axis.x+bitangent*axis.y;
+        float low=center>0.?-1.:0., high=center>0.?0.:1.;
+        for(int i=0;i<6;i++) {
+            float mid=.5*(low+high);
+            if(seesLamp(origin,delta+mid*diameter)) high=mid;
+            else low=mid;
+        }
+        float cut=.5*(low+high);
+        return (acos(cut)-cut*sqrt(max(0.,1.-cut*cut)))/3.14159265;
+    }
+    // Multiple silhouettes or a small blocker inside the disk: integrate along its spokes.
+    float area=0.;
+    for(int i=0;i<8;i++) {
+        float tip=float((mask>>i)&1u);
+        if(tip==center) {area+=tip;continue;}
+        vec3 radius=tangent*rim[i].x+bitangent*rim[i].y;
+        float low=0.,high=1.;
+        for(int j=0;j<4;j++) {
+            float mid=.5*(low+high);
+            if(seesLamp(origin,delta+radius*mid)==(center>0.)) low=mid;
+            else high=mid;
+        }
+        float edge=.5*(low+high);
+        area+=mix(tip,center,edge*edge);
+    }
+    return area*.125;
+}
+vec3 lampResponse(vec3 delta,vec3 n,vec3 inDir,vec3 color,float gloss,float power) {
+    float d2=max(dot(delta,delta),eps*eps);
+    vec3 l=delta*inversesqrt(d2);
+    float ndl=max(0.,dot(n,l));
+    // A tighter highlight is brighter, so that a material reflects as much light whatever its polish.
+    vec3 spec=vec3(gloss*.1*(power+2.)*pow(max(dot(n,normalize(l-inDir)),0.),power));
+    return (color+spec)*(ndl/(1.5+d2));
+}
+Lamp lampAt(int i,int end){if(i<end)return lamps[i];return hud.flashes[i-end];}
+vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool soft) {
+    vec3 n=h.normal;
+    // Choose the three most influential lamps of the sector at the surface, including orientation. The
+    // short-lived flashes of the fight are numbered after them and compete only among themselves: if one of
+    // them could push a lamp out of the three, the light of that lamp would blink whenever a shot is fired.
+    ivec3 ids=ivec3(-1); vec3 scores=vec3(0); vec3 fill=vec3(0);
+    int first=int(frame.effects.y),end=int(frame.counters.w);
+    int flash=-1; float flashScore=0.;
+    for(int i=first;i<end+int(hud.counts.z);i++) {
+        Lamp lamp=lampAt(i,end);
+        if(lamp.gate.x!=0u && hud.transmission[lamp.gate.x-1u]<=0.)continue;
+        vec3 delta=lamp.position.xyz-p;
+        float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
+        vec3 irradiance=lampEnergy(lamp)*(ndl/(2.+d2));
+        fill+=irradiance;
+        float s=luminance(lamp.energy.rgb)*(ndl/(2.+d2));
+        if(lamp.gate.x!=0u)s*=smoothstep(0.,1.,hud.transmission[lamp.gate.x-1u]);
+        if(i>=end){if(s>flashScore){flashScore=s;flash=i;}continue;}
+        if(s>scores.x){scores=scores.xxy; ids=ids.xxy; scores.x=s; ids.x=i;}
+        else if(s>scores.y){scores.z=scores.y; ids.z=ids.y; scores.y=s; ids.y=i;}
+        else if(s>scores.z){scores.z=s;ids.z=i;}
+    }
+    vec3 lit=color*(vec3(.055,.073,.077)*(1.+.30*n.y)+.14*fill);
+    for(int i=0;i<4;i++) {
+        int id=i<3?ids[i]:flash; // the fourth is the strongest flash, if there is one
+        if(id<0) continue;
+        Lamp lamp=lampAt(id,end);lamp.energy.rgb=lampEnergy(lamp);
+        vec3 delta=lamp.position.xyz-p;
+        float visibility;
+        vec3 origin=p+n*eps;
+        // Rays are what a frame costs. In real time only the strongest lamp casts a shadow with a soft edge,
+        // and a lamp that adds less than a twentieth of what the strongest does casts none.
+        bool traced=(frame.state.x&1u)!=0u;
+        if(soft && (traced || i==0)) {
+            vec3 t,b; basis(normalize(delta),t,b);
+            if((frame.state.x&1u)!=0u) {
+                float phi=6.28318*rnd(rng),r=sqrt(rnd(rng))*lamp.position.w;
+                delta+=r*(t*cos(phi)+b*sin(phi));
+                visibility=seesLamp(origin,delta)?1.:0.;
+            } else {
+                visibility=diskVisibility(origin,delta,t*lamp.position.w,b*lamp.position.w);
+            }
+        } else visibility=seesLamp(origin,delta)?1.:0.;
+        lit+=visibility*lampResponse(delta,n,inDir,color,h.reflectivity,shininess(h.material))*lamp.energy.rgb;
+    }
+    if(p.y<kWaterY && abs(p.x)<kPoolHalfX && abs(p.z)<kPoolHalfZ)
+        lit+=color*vec3(.06,.48,.33)*(.11+1.7*caustics(p.xz+p.y*.45));
+    if(h.material==kBasinTile)lit+=color*vec3(.12,.68,.54)*(.22+2.4*caustics(p.xz));
+    return lit;
+}
+vec3 extinction(vec3 tint,float distance) {return exp(-(vec3(.035)+(1.-tint)*.92)*distance);}
+float fresnelGlass(vec3 d,vec3 n){return .043+.957*pow(1.-clamp(dot(-d,n),0.,1.),5.);}
+vec3 waterGlint(vec3 p,vec3 reflected) {
+    vec3 glint=vec3(0);
+    for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
+        vec3 delta=lamps[i].position.xyz-p;
+        float d2=max(dot(delta,delta),.01);
+        float lobe=pow(max(0.,dot(delta*inversesqrt(d2),reflected)),135.);
+        glint+=lampEnergy(lamps[i])*lobe/(1.+d2)*1.8;
+    }
+    return glint;
+}
+// One shared loop for primary, reflected and transmitted rays keeps the water and
+// glass paths from expanding into nested copies of the lighting shader on the GPU.
+vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
+    vec3 sum=vec3(0),weight=vec3(1);
+    vec3 reflectionOrigin=vec3(0),reflectionDir=vec3(0),reflectionWeight=vec3(0);
+    bool hasReflection=false,wet=false;
+    for(int branch=0;branch<2;branch++) {
+        if(branch==1) {
+            if(!hasReflection)break;
+            o=reflectionOrigin;d=reflectionDir;weight=reflectionWeight;wet=false;
+            h=traceSurface(o,d,15u);
+        }
+        for(int depth=0;depth<12;depth++) {
+            if(h.t<0.){sum+=weight*mist;break;}
+            vec3 p=o+h.t*d+h.lift;
+            dress(h,p-h.materialOffset,d);
+            vec3 n=h.normal;
+            if(wet) {
+                vec3 trans=exp(-h.t*vec3(1.05,.38,.27));
+                sum+=weight*(1.-trans)*vec3(.008,.062,.058);
+                weight*=trans;
+            } else {
+                float trans=exp(-h.t*.012);
+                sum+=weight*(1.-trans)*mist;weight*=trans;
+            }
+            if(h.material==kTerminal) {
+                compositeTerminal(h,p,sum,weight);
+                o=p+d*(2.*eps);
+            } else if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
+            else if(h.material==kFire) {
+                // Fire and smoke hide part of what is behind them; the ray goes on.
+                if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
+                o=p+d*(2.*eps);
+            } else if(h.material==kWater || h.material==kGlass) {
+                bool water=h.material==kWater;
+                bool entering=h.frontFace!=0u;
+                bool topWater=water && abs(n.y)>.99;
+                if(topWater)n=liquidNormal(p.xz)*(entering?1.:-1.);
+                else if(!water && !entering)weight*=extinction(h.albedo,h.t);
+                float ior=water?1.333:kGlassIor;
+                vec3 transmitted=refract(d,n,entering?1./ior:ior);
+                vec3 reflected=reflect(d,n);
+                if(topWater && entering){reflected.y=max(.012,reflected.y);reflected=normalize(reflected);}
+                if(water)sum+=weight*waterGlint(p,reflected);
+                vec3 offset=topWater?vec3(0,entering?eps:-eps,0):n*eps;
+                if(dot(transmitted,transmitted)<.0001) {o=p+offset;d=reflected;}
+                else {
+                    if(branch==0 && !hasReflection) {
+                        float f=water?.025+.975*pow(1.-clamp(dot(-d,n),0.,1.),5.):fresnelGlass(d,n);
+                        reflectionOrigin=p+offset;reflectionDir=reflected;reflectionWeight=weight*f;hasReflection=true;
+                        weight*=1.-f;
+                    }
+                    o=p-offset;d=transmitted;
+                    if(water)wet=entering;
+                }
+            } else if(h.material==kMirror) {
+                sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);
+                weight*=h.albedo;o=p+n*eps;d=reflect(d,n);
+            } else {
+                float reflectivity=0.;
+                if(branch==0 && depth==0 && h.reflectivity>.08 && h.t<42.)
+                    reflectivity=h.reflectivity*(.31+.69*pow(1.-clamp(dot(-d,n),0.,1.),3.));
+                vec3 surface=finish(h,p-h.materialOffset);
+                sum+=weight*(1.-reflectivity)*(illuminate(h,p,d,surface,rng,branch==0 && depth==0)+surface*h.glow*2.4);
+                if(reflectivity==0.)break;
+                weight*=reflectivity;o=p+n*eps;d=reflect(d,n);
+            }
+            if(depth==11){sum+=weight*mist;break;}
+            h=traceSurface(o,d,15u);
+        }
+    }
+    return sum;
+}
+vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
+    vec3 sum=vec3(0),weight=vec3(1); bool submerged=false;
+    int diffuseHits=0;
+    for(int bounce=0;bounce<9;bounce++) {
+        if(h.t<0.){sum+=weight*mist;break;}
+        vec3 p=o+d*h.t+h.lift;
+        dress(h,p-h.materialOffset,d);
+        vec3 n=h.normal;
+        if(submerged) {
+            vec3 trans=exp(-h.t*vec3(1.05,.38,.27));
+            sum+=weight*(1.-trans)*vec3(.008,.062,.058);
+            weight*=trans;
+        }
+        if(h.material==kTerminal) {
+            compositeTerminal(h,p,sum,weight);
+            o=p+d*(2.*eps);
+        } else if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
+        else if(h.material==kFire) {
+            if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
+            o=p+d*(2.*eps);
+        } else if(h.material==kGlass || h.material==kMirror) {
+            if(h.material==kMirror){sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);d=reflect(d,n);weight*=h.albedo;}
+            else {
+                if(h.frontFace==0u)weight*=extinction(h.albedo,h.t);
+                vec3 tr=refract(d,n,h.frontFace!=0u?1./kGlassIor:kGlassIor);
+                d=dot(tr,tr)<.001 || rnd(rng)<fresnelGlass(d,n)?reflect(d,n):tr;
+            }
+            o=p+eps*d;
+        } else if(h.material==kWater) {
+            bool topWater=abs(n.y)>.99;
+            if(topWater)n=liquidNormal(p.xz)*(h.frontFace!=0u?1.:-1.);
+            float f=.025+.975*pow(1.-clamp(dot(-d,n),0.,1.),5.);
+            vec3 tr=refract(d,n,submerged?1.333:1./1.333);
+            if(dot(tr,tr)<.01 || rnd(rng)<f) d=reflect(d,n);
+            else {d=tr;submerged=h.frontFace!=0u;}
+            o=p+(topWater?vec3(0,submerged?-eps:eps,0):eps*d);
+        } else {
+            vec3 albedo=finish(h,p-h.materialOffset);
+            sum+=weight*(1.-h.reflectivity)*(illuminate(h,p,d,albedo,rng,true)+albedo*h.glow*2.4);
+            if(++diffuseHits>=4)break;
+            if(rnd(rng)<h.reflectivity) {d=reflect(d,n);weight*=mix(vec3(1),albedo,.28);}
+            else {d=cosineBounce(n,rng);weight*=albedo;}
+            o=p+n*eps;
+        }
+        if(bounce==8) break;
+        h=traceSurface(o,normalize(d),15u);
+    }
+    return min(sum,vec3(16));
+}
+// Approximate single scattering around the practicals; clip the integral at the first surface.
+vec3 scattering(vec3 o,vec3 d,float farT) {
+    vec3 sum=vec3(0);
+    for(uint i=uint(frame.effects.y);i<frame.counters.w;i++){
+        vec3 rel=lamps[i].position.xyz-o;
+        float t=dot(rel,d);
+        if(t<0. || t>farT+1.8) continue;
+        vec3 off=rel-t*d;
+        float d2=dot(off,off);
+        sum+=lampEnergy(lamps[i])*(.0016*exp(-d2*1.5)+.0005*exp(-d2*.14))
+            *smoothstep(-1.8,.9,farT-t);
+    }
+    return sum;
+}
+void renderPixel(ivec2 pixel, ivec2 extent) {
+    uint rng=pcgHash(uint(pixel.x)+pcgHash(uint(pixel.y)+pcgHash(frame.counters.y)));
+    bool pt=(frame.state.x&1u)!=0u;
+    vec2 jitter=pt?vec2(rnd(rng),rnd(rng)):vec2(.5);
+    vec2 ndc=(vec2(pixel)+jitter)/vec2(extent)*2.-1.;
+    vec3 o=frame.eye.xyz, d=normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
+    // The eye sees the weapon in the player's hands (bit 16) but not his body (bit 8), which it sits inside;
+    // every later ray, off a mirror or a polished floor, sees the body and not the weapon.
+    HitPayload first=traceSurface(o,d,23u);
+    vec4 geometry=vec4(0.);
+    if(first.t>0.) geometry=vec4(first.normal,(first.material==kWater && !pt)?-first.t:first.t);
+    imageStore(guide,pixel,geometry);
+    vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
+    if(pt && first.t>0.)color=fog(color,first.t);
+    color+=scattering(o,d,first.t<0.?120.:first.t);
+    uint history=pt?min(frame.counters.x,8191u):min(frame.counters.x,4u);
+    if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));
+    imageStore(accumulation,pixel,vec4(color,1));
+}

@@ -23,7 +23,7 @@ public:
     Checkpoint(const Checkpoint &) = delete;
     Checkpoint &operator=(const Checkpoint &) = delete;
 
-    // %LOCALAPPDATA%\Verhaengnis, or VERHAENGNIS_SAVE_DIR if that is set.
+    // The user's application-data folder, or VERHAENGNIS_SAVE_DIR if set.
     [[nodiscard]] static std::filesystem::path user_directory();
     [[nodiscard]] Resume load(Player &, Station &, Scene &);
 
@@ -36,7 +36,11 @@ public:
 
 private:
     std::filesystem::path file_;
-    void *lock_{}; // handle of the lock file
+#ifdef _WIN32
+    void *lock_{};
+#else
+    int lockFd_ = -1;
+#endif
     bool preserve_damaged_{}, use_backup_{};
     template <class Visit> static void fields(Visit &, Player &, Station &, LayoutVersion, bool old = false);
     template <class Visit> static bool simulation(Visit &, Player &, Station &, LayoutVersion);

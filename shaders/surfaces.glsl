@@ -382,7 +382,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
     vec3 up=n.y>.68?vec3(0,0,1):vec3(0,1,0);
     vec2 uv=vec2(dot(p,right),dot(p,up));
     if(h.material==kWood&&n.y<=.68&&n.x>n.z){uv=vec2(uv.y,uv.x);vec3 t=right;right=up;up=t;} // boards lie along a beam
-    float reach=h.t*length(frame.up.xyz)*2./float(gl_LaunchSizeEXT.y)/max(.15,abs(dot(d,h.normal)));
+    float reach=h.t*length(frame.up.xyz)*2./float(TRACE_HEIGHT)/max(.15,abs(dot(d,h.normal)));
     float step=max(.0025,reach*1.5);
     vec3 here=earthProfile(h.material,uv);
     float du=earthProfile(h.material,uv+vec2(step,0)).x-here.x,dv=earthProfile(h.material,uv+vec2(0,step)).x-here.x;
@@ -458,7 +458,7 @@ vec3 finish(HitPayload h,vec3 p) {
     vec3 toEye=frame.eye.xyz-p;
     float distance=max(length(toEye),.001);
     float footprint=2.*length(frame.up.xyz)*distance /
-                    (float(gl_LaunchSizeEXT.y)*max(.12,abs(dot(toEye/distance,h.normal))));
+                    (float(TRACE_HEIGHT)*max(.12,abs(dot(toEye/distance,h.normal))));
     float grain=finishGrain(uv,footprint,h.material);
     vec3 base=h.albedo;
     if(h.material==kPanel){

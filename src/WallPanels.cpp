@@ -1,21 +1,26 @@
 #include "Scene.h"
-#include "Window.h"
 
 #include <algorithm>
 #include <array>
 #include <stdexcept>
+#ifdef _WIN32
+#include "Window.h"
 #include <wincodec.h>
 #include <wrl/client.h>
 
 #pragma comment(lib, "windowscodecs.lib")
-using Microsoft::WRL::ComPtr;
+#else
+#include <png.h>
+#endif
 
 namespace {
-Skin loadPanel(IWICImagingFactory *factory, const std::filesystem::path &path, Scene &scene) {
+#ifdef _WIN32
+using Microsoft::WRL::ComPtr;
+std::vector<std::uint32_t> readPixels(IWICImagingFactory *factory, const std::filesystem::path &path, unsigned &w, unsigned &h) {
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICFormatConverter> convert;
-    UINT w{}, h{};
+
     if (FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand,
                                                   &decoder)) ||
         FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) || !w || !h || w > 2048 || h > 2048 ||
@@ -26,6 +31,28 @@ Skin loadPanel(IWICImagingFactory *factory, const std::filesystem::path &path, S
     std::vector<std::uint32_t> pixels(std::size_t(w) * h);
     if (FAILED(convert->CopyPixels(nullptr, w * 4, w * h * 4, reinterpret_cast<BYTE *>(pixels.data()))))
         throw std::runtime_error("Cannot read wall panel pixels");
+    return pixels;
+}
+#else
+std::vector<std::uint32_t> readPixels(const std::filesystem::path &path, unsigned &w, unsigned &h) {
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    struct Cleanup {
+        png_image *image;
+        ~Cleanup() { png_image_free(image); }
+    } cleanup{&image};
+    if (!png_image_begin_read_from_file(&image, path.c_str()) || image.width > 2048 || image.height > 2048)
+        throw std::runtime_error("Cannot decode wall panel " + path.string());
+    w = image.width;
+    h = image.height;
+    image.format = PNG_FORMAT_RGBA;
+    std::vector<std::uint32_t> pixels(size_t(w) * h);
+    if (!png_image_finish_read(&image, nullptr, pixels.data(), 0, nullptr))
+        throw std::runtime_error("Cannot read wall panel " + path.string());
+    return pixels;
+}
+#endif
+Skin appendPanel(Scene &scene, const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h) {
     Skin skin{static_cast<std::uint32_t>(scene.texels.size()), w, h};
     for (auto pixel : pixels) {
         const unsigned r = pixel & 255u, g = (pixel >> 8) & 255u, b = (pixel >> 16) & 255u;
@@ -34,6 +61,7 @@ Skin loadPanel(IWICImagingFactory *factory, const std::filesystem::path &path, S
     }
     return skin;
 }
+#ifdef _WIN32
 struct Apartment {
     HRESULT status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ~Apartment() {
@@ -41,17 +69,26 @@ struct Apartment {
             CoUninitialize();
     }
 };
+#endif
 } // namespace
 
 void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
+#ifdef _WIN32
     Apartment apartment;
     ComPtr<IWICImagingFactory> factory;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
         throw std::runtime_error("Windows imaging component is unavailable");
+    const auto decode = [&](const auto &path, auto &w, auto &h) { return readPixels(factory.Get(), path, w, h); };
+#else
+    const auto decode = readPixels;
+#endif
     constexpr std::array names{"comp1_4", "aqmetl01", "grk_arch_tcap", "plank4", "gig1_skull", "aqconc03"};
     std::array<Skin, names.size()> skins;
-    for (std::size_t i = 0; i < skins.size(); ++i)
-        skins[i] = loadPanel(factory.Get(), assets / "panels" / (std::string(names[i]) + ".png"), scene);
+    for (std::size_t i = 0; i < skins.size(); ++i) {
+        unsigned w{}, h{};
+        auto pixels = decode(assets / "panels" / (std::string(names[i]) + ".png"), w, h);
+        skins[i] = appendPanel(scene, pixels, w, h);
+    }
     constexpr std::array<int, 9> byLevel{0, 1, 2, 5, 0, 4, 1, 3, 4};
     for (int id = sector::signalRelay; id < std::ssize(sectors); ++id) {
         const Sector &s = sectors[id];

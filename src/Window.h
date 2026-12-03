@@ -13,14 +13,7 @@
 #include <string>
 #include <string_view>
 
-// One-shot actions and relative mouse motion since the previous frame.
-struct Input {
-    float dx{}, dy{};
-    bool audio{}, jump{}, path{}, help{}, hud{}, rate{}, reset{}, fire{}, use{};
-    int weapon{};          // 1 to 8 if that key was pressed
-    int step{};            // -1 for the up arrow, 1 for the down arrow
-    bool accept{}, back{}; // Enter; Esc
-};
+#include "Input.h"
 
 class Window {
 public:
@@ -51,6 +44,9 @@ public:
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
     bool confirm_restart();
+    bool minimized() const { return IsIconic(hwnd_); }
+    bool held(HeldKey key) const;
+    void warn_save() const;
     void capture_mouse_if_focused();
     // Covers the whole monitor without a frame, or goes back to the window it was.
     void setFullscreen(bool on);
@@ -87,4 +83,4 @@ private:
 [[nodiscard]] std::wstring widen(std::string_view utf8);
 
 // Folder of the running executable (shaders are looked up next to it).
-[[nodiscard]] std::filesystem::path executable_directory();
+[[nodiscard]] std::filesystem::path resource_directory();

@@ -10,9 +10,11 @@
 [![Threads](https://img.shields.io/badge/Threads-000000?logo=threads&logoColor=white)](https://www.threads.net/@m.m.makarov)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/m.m.makarov/)
 
-Verhängnis is a first-person shooter for Windows, written in C++ with Vulkan hardware ray tracing. The campaign has nine levels, 308 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. Every level has six or seven independent loops. Each floor rolls one to five merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+Verhängnis is a first-person shooter written in C++ with Vulkan ray tracing on Windows and native Metal ray tracing on macOS. The campaign has nine levels, 308 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. Every level has six or seven independent loops. Each floor rolls one to five merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
 
 ## Building and running
+
+### Windows
 
 Install Visual Studio 2026 with Desktop development with C++, the v145 toolset and the Windows SDK. Install the Vulkan SDK and set `VULKAN_SDK` to its root. The project selects the latest C++ language mode supported by the installed compiler.
 
@@ -24,6 +26,26 @@ msbuild .\Verhaengnis.slnx /m /p:Configuration=Release /p:Platform=x64
 ```
 
 The build compiles and validates six SPIR-V shaders and copies the assets. To distribute the game, copy the complete Release folder including its asset licences. Running the game requires Windows x64, a Vulkan 1.3 driver and a GPU supporting hardware ray tracing.
+
+### macOS
+
+Use an Apple Silicon Mac with a ray-tracing-capable Metal device, a C++23 Xcode toolchain, and CMake 3.26 or newer. The Metal build uses SDL3 for the window, input and audio, and libpng for wall panels. It compiles the shared GLSL lighting, material, water and HUD code to Metal Shading Language at build time. Metal creates the pipelines on the selected GPU at launch.
+
+```sh
+brew install cmake ninja sdl3 libpng glslang spirv-cross
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+open build/bin/Release/Verhaengnis.app
+```
+
+For a reproducible offscreen frame, run the bundle executable directly:
+
+```sh
+build/bin/Release/Verhaengnis.app/Contents/MacOS/Verhaengnis --capture frame.bmp --seed 173 --level 1 --frames 1
+```
+
+The two CTest checks exercise the campaign and deathmatch without a window or GPU. Both offscreen capture and interactive play require a Metal device. macOS stores saves in `~/Library/Application Support/Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to select another slot directory.
 
 ## Playing
 

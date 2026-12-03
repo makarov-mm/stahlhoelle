@@ -1,0 +1,163 @@
+#include "RenderScene.h"
+#include <algorithm>
+#include <cmath>
+
+namespace {
+gpu::vec4 toVec4(Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
+} // namespace
+
+RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
+    for (const Mesh &mesh : scene.meshes) {
+        // Metal geometry descriptors require aligned byte offsets into the combined buffers.
+        while ((vertices.size() * sizeof(Vertex)) % bufferAlignment)
+            vertices.emplace_back();
+        while ((indices.size() * sizeof(uint32_t)) % bufferAlignment)
+            indices.emplace_back();
+        meshes.push_back({static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(mesh.vertices.size()),
+                          static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(mesh.indices.size())});
+        vertices.append_range(mesh.vertices);
+        indices.append_range(mesh.indices);
+    }
+
+    for (const Instance &instance : scene.instances) {
+        const MeshRange &mesh = meshes.at(instance.mesh);
+        instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
+                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
+                                             uint32_t(instance.motion == Motion::Lift)},
+                                .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
+        // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
+        const std::uint32_t m = instance.material;
+        gpu::InstanceData &data = instanceData.back();
+        if (m == gpu::kInterlock)
+            data.albedo.x = float(instance.motionIndex);
+        if (m == gpu::kTerminal || m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
+            data.albedo = toVec4(instance.pivot);
+    }
+}
+
+RenderScene::RenderScene(const Scene &scene) : level_(scene) {
+    // From any sector only its own lamps and those of its neighbours are lit, so every sector
+    // gets its own contiguous copy of the lamps it can see, its own first.
+    for (int r = 0; r < std::ssize(sectors); r++) {
+        for (const bool own : {true, false}) {
+            std::size_t offset = 0;
+            for (int j = 0; j < std::ssize(sectors); j++) {
+                const std::size_t n = scene.lightCounts[j];
+                if (own && j == r)
+                    lamps.append_range(std::span{scene.lamps}.subspan(offset, n));
+                if (!own && j != r) {
+                    const auto gate = std::ranges::find_if(
+                        doors, [&](const Door &d) { return (d.a == r && d.b == j) || (d.b == r && d.a == j); });
+                    if (gate != doors.end())
+                        for (auto lamp : std::span{scene.lamps}.subspan(offset, n)) {
+                            lamp.gate.x = 1u + static_cast<unsigned>(gate - doors.begin());
+                            lamps.push_back(lamp);
+                        }
+                }
+                offset += n;
+            }
+            if (own)
+                ownLamps_[r] = static_cast<unsigned>(lamps.size()) - lampOffsets_[r];
+        }
+        lampOffsets_[r + 1] = static_cast<unsigned>(lamps.size());
+    }
+    pictures_.resize(scene.placements.size());
+    for (unsigned i = 0; const Instance &instance : scene.instances) {
+        if (instance.motion == Motion::Placed) {
+            auto &frames = pictures_[instance.motionIndex];
+            if (frames.size() <= instance.frame)
+                frames.resize(instance.frame + 1);
+            frames[instance.frame].push_back(i);
+        } else
+            scenery_.push_back(i);
+        ++i;
+    }
+}
+
+// The sectors that can be seen: the one the player is in, and those behind its doors that are not shut.
+std::array<bool, sector::count> RenderScene::sectorsInView(const FrameState &state) {
+    std::array<bool, sector::count> inView{};
+    inView[static_cast<std::size_t>(state.room)] = true;
+    for (std::size_t i = 0; i < doors.size(); ++i)
+        if (state.lift[i] > 0 && (doors[i].a == state.room || doors[i].b == state.room))
+            inView[static_cast<std::size_t>(doors[i].a)] = inView[static_cast<std::size_t>(doors[i].b)] = true;
+    return inView;
+}
+
+std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state) const {
+    std::vector<InstancePose> visible;
+    visible.reserve(512);
+    const auto inView = sectorsInView(state);
+    const auto seen = [&](int room) { return inView[static_cast<std::size_t>(room)]; };
+    for (const unsigned i : scenery_) {
+        const Instance &part = level_.instances[i];
+        InstancePose e{i};
+        if (!seen(part.firstRoom) && !seen(part.lastRoom))
+            continue;
+        const Vec3 p = part.pivot;
+        switch (part.motion) {
+        case Motion::Rotor: { // about the turbine shaft, which runs along Z
+            const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
+            e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
+            break;
+        }
+        case Motion::Fan: { // every blower turns at its own speed and phase
+            const float a = state.time * (2.5f + .24f * float(part.firstRoom % 5)) + p.x;
+            const float c = std::cos(a), s = std::sin(a);
+            e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
+            break;
+        }
+        case Motion::Machine: {
+            const auto pose = level_.machines[part.motionIndex].pose(level_.machineTime);
+            e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
+                            {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
+                            {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
+            break;
+        }
+        case Motion::Lift:
+            e.transform.matrix[0][3] = level_.lifts[part.motionIndex].shift;
+            e.transform.matrix[1][3] = level_.lifts[part.motionIndex].offset;
+            break;
+        case Motion::Door:
+            e.transform.matrix[1][3] = state.lift[part.motionIndex];
+            break;
+        case Motion::Fixed:
+        case Motion::Placed:
+            break;
+        }
+        visible.push_back(e);
+    }
+    for (std::size_t slot = 0; slot < pictures_.size(); ++slot) {
+        const auto &p = level_.placements[slot];
+        if (!p.shown || (p.room >= 0 && !seen(p.room)) || p.frame >= pictures_[slot].size())
+            continue;
+        for (const unsigned i : pictures_[slot][p.frame]) {
+            InstancePose e{i};
+            e.transform = {{{p.x.x, p.y.x, p.z.x, p.origin.x},
+                            {p.x.y, p.y.y, p.z.y, p.origin.y},
+                            {p.x.z, p.y.z, p.z.z, p.origin.z}}};
+            visible.push_back(e);
+        }
+    }
+    return visible;
+}
+
+gpu::FrameConstants RenderScene::constants(const CameraView &view, const FrameState &state, unsigned samples,
+                                           unsigned frame, unsigned wave) const {
+    return {
+        .eye = toVec4(view.eye),
+        .forward = toVec4(view.forward),
+        .right = toVec4(view.right),
+        .up = toVec4(view.up),
+        .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room),
+                    state.hurt},
+        .splash = state.splash,
+        // Behind shut doors the lamps of the neighbours light nothing here.
+        .counters = {samples, frame, wave,
+                     std::ranges::count(sectorsInView(state), true) > 1
+                         ? lampOffsets_[static_cast<std::size_t>(state.room) + 1]
+                         : lampOffsets_[static_cast<std::size_t>(state.room)] +
+                               ownLamps_[static_cast<std::size_t>(state.room)]},
+        .state = {state.flags, 0, 0, 0},
+    };
+}

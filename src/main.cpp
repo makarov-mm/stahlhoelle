@@ -2,11 +2,17 @@
 #include "../tests/CampaignCheck.h"
 #include "Checkpoint.h"
 #include "Player.h"
+#ifdef __APPLE__
+#include "mac/MetalRenderer.h"
+#include "mac/Window.h"
+#else
 #include "Renderer.h"
-#include "Sound.h"
-#include "Station.h"
 #include "VulkanContext.h"
 #include "Window.h"
+#include <shellapi.h>
+#endif
+#include "Sound.h"
+#include "Station.h"
 
 #include <algorithm>
 #include <array>
@@ -17,12 +23,13 @@
 #include <cwchar>
 #include <exception>
 #include <format>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <print>
 #include <random>
-#include <shellapi.h> // needs <windows.h>, which Window.h provides
+
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -54,13 +61,7 @@ struct Options {
     bool pt = false, clean = false; // start path traced; hide the HUD
 };
 
-Options options() {
-    int count = 0;
-    using ArgumentList = std::unique_ptr<LPWSTR[], decltype([](LPWSTR *list) { LocalFree(list); })>;
-    const ArgumentList owner{CommandLineToArgvW(GetCommandLineW(), &count)};
-    if (!owner)
-        throw std::runtime_error("Could not read the command line");
-    const std::span args{owner.get(), static_cast<std::size_t>(count)};
+Options options(std::span<const wchar_t *const> args) {
     Options opts;
     for (std::size_t i = 1; i < args.size(); i++) {
         const std::wstring_view arg = args[i];
@@ -80,7 +81,7 @@ Options options() {
             const auto digits = args[++i];
             errno = 0;
             const unsigned long value = std::wcstoul(digits, &end, 10);
-            if (end == digits || *digits == L'-' || *end || errno == ERANGE)
+            if (value > std::numeric_limits<unsigned>::max() || end == digits || *digits == L'-' || *end || errno == ERANGE)
                 throw std::runtime_error(kUsage);
             opts.seed = value;
         } else if (arg == L"--frames" && hasValue) {
@@ -153,19 +154,25 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 
 void run(const Options &opt) {
     if (opt.checkDeathmatch) {
-        check_deathmatch(executable_directory() / "assets", opt.seed.value_or(173), opt.captureLevel);
+        check_deathmatch(resource_directory() / "assets", opt.seed.value_or(173), opt.captureLevel);
         return;
     }
     if (opt.checkCampaign) {
-        check_campaign(executable_directory() / "assets", opt.seed.value_or(173));
+        check_campaign(resource_directory() / "assets", opt.seed.value_or(173));
         return;
     }
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
     Window window{L"Verhängnis", 1920, 1080, capture};
     // Loading takes a while; the window shows how far it has got.
+#ifdef __APPLE__
+    window.show_progress(0, L"STARTING METAL");
+    MetalContext context{window};
+    using Renderer = MetalRenderer;
+#else
     window.show_progress(0, L"STARTING VULKAN");
     VulkanContext context{window.instance(), window.handle()};
+#endif
     Scene scene;
     std::optional<Renderer> render;
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
@@ -173,15 +180,15 @@ void run(const Options &opt) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
-        scene = buildBase(executable_directory() / "assets",
+        scene = buildBase(resource_directory() / "assets",
                           [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel);
-        render.emplace(context, scene, executable_directory() / "shaders",
+        render.emplace(context, scene, resource_directory() / "shaders",
                        [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
         window.endProgress();
     };
     buildWorld(opt.seed.value_or(capture ? 173u : std::random_device{}()), Difficulty::Normal);
     bool freshPreview = true;
-    Sound sound(!capture, executable_directory() / "assets");
+    Sound sound(!capture, resource_directory() / "assets");
     Player player;
     Station station;
     if (capture && opt.captureLevel) {
@@ -224,9 +231,7 @@ void run(const Options &opt) {
             return;
         }
         if (!saveWarning)
-            MessageBoxW(window.handle(),
-                        L"Could not write the game save. Check available disk space and folder access.",
-                        L"Verhängnis / save", MB_OK | MB_ICONWARNING);
+            window.warn_save();
         saveWarning = true;
     };
     int savedRoom = sectorAt(player.position());
@@ -235,8 +240,8 @@ void run(const Options &opt) {
         const auto now = Clock::now();
         const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
         last = now;
-        const VkExtent2D size{window.width(), window.height()};
-        if (!capture && (!size.width || !size.height || IsIconic(window.handle()))) {
+        const PixelSize size{window.width(), window.height()};
+        if (!capture && (!size.width || !size.height || window.minimized())) {
             window.wait_for_messages();
             last = Clock::now();
             continue;
@@ -393,7 +398,7 @@ void run(const Options &opt) {
             }
         } else if (mode == Mode::About) {
             lines = {"ABOUT VERHÄNGNIS",
-                     "A FIRST-PERSON SHOOTER IN C++ AND VULKAN",
+                     "A FIRST-PERSON SHOOTER IN C++",
                      "WITH HARDWARE RAY TRACING",
                      "",
                      "MODELS: LIBREQUAKE, BSD LICENCE",
@@ -449,13 +454,12 @@ void run(const Options &opt) {
             player.look(input.dx, input.dy);
         else if (!begun)
             player.look(25 * dt, 0);
-        const bool focused = !capture && GetForegroundWindow() == window.handle();
-        const auto held = [&](int key) { return focused && (GetAsyncKeyState(key) & 0x8000) != 0; };
-        if (playing && held(VK_TAB))
+        const auto held = [&](HeldKey key) { return !capture && window.held(key); };
+        if (playing && held(HeldKey::Map))
             state.flags |= kMapOverview;
         else
             state.flags &= ~kMapOverview;
-        Movement move{.strafe = float(held('D')) - float(held('A')), .advance = float(held('W')) - float(held('S'))};
+        Movement move{.strafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left)), .advance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward))};
         if (!playing || station.complete || station.dead)
             move = {};
         jumping = playing && (jumping || input.jump);
@@ -511,7 +515,7 @@ void run(const Options &opt) {
         // An automatic weapon fires for as long as the button is held.
         const bool trigger =
             playing && mode == Mode::Playing &&
-            (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON)));
+            (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(HeldKey::Fire)));
         const bool fired = trigger && station.fire(scene, v);
         sinceArc += dt;
         if (fired) {
@@ -704,7 +708,7 @@ void run(const Options &opt) {
         state.splash = pendingSplash;
 
         // ---- Render ----------------------------------------------------------------
-        if (render->render(v, size, state)) {
+        if (render->render(v, {size.width, size.height}, state)) {
             if (state.waveSteps)
                 pendingSplash = {};
             ++displayFrames;
@@ -738,6 +742,7 @@ void run(const Options &opt) {
 
 // A GUI process starts without usable standard streams. Send them to the console of the parent
 // process if there is one, keep redirections to files or pipes, and discard the output otherwise.
+#ifdef _WIN32
 void connectStandardStreams() {
     const bool console = AttachConsole(ATTACH_PARENT_PROCESS) != FALSE;
     for (const auto &[id, stream] : {std::pair{STD_OUTPUT_HANDLE, stdout}, std::pair{STD_ERROR_HANDLE, stderr}}) {
@@ -762,7 +767,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
                           std::wstring_view{GetCommandLineW()}.contains(L"--check-");
 
     try {
-        run(options());
+        int count = 0;
+        using ArgumentList = std::unique_ptr<LPWSTR[], decltype([](LPWSTR *list) { LocalFree(list); })>;
+        const ArgumentList owner{CommandLineToArgvW(GetCommandLineW(), &count)};
+        if (!owner)
+            throw std::runtime_error("Could not read the command line");
+        const std::span args{owner.get(), static_cast<std::size_t>(count)};
+        run(options(args));
     } catch (const std::exception &e) {
         if (scripted) {
             OutputDebugStringA(e.what());
@@ -776,3 +787,24 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     return 0;
 }
+
+#else
+} // namespace
+
+int main(int argc, char **argv) {
+    try {
+        std::vector<std::wstring> values;
+        std::vector<const wchar_t *> args;
+        for (int i = 0; i < argc; ++i)
+            values.push_back(widen(argv[i]));
+        for (const auto &value : values)
+            args.push_back(value.c_str());
+        run(options(args));
+        return 0;
+    } catch (const std::exception &error) {
+        std::println(stderr, "{}", error.what());
+        if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Verhängnis", error.what(), nullptr);
+        return 1;
+    }
+}
+#endif

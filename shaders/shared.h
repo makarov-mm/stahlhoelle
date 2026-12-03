@@ -9,10 +9,15 @@ struct uvec4 { uint x,y,z,w; };
 #define CONSTANT inline constexpr
 #else
 #define CONSTANT const
+#ifdef METAL_BACKEND
+#define FRAME_INPUT layout(std140,set=0,binding=kBindingFrame)
+#else
+#define FRAME_INPUT layout(push_constant)
+#endif
 #endif
 CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBindingVertices=3u,
               kBindingIndices=4u, kBindingInstances=5u, kBindingWaves=6u, kBindingLamps=7u, kBindingGuide=8u,
-              kBindingHud=9u, kBindingSkins=10u;
+              kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u;
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,

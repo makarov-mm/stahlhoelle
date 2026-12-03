@@ -30,8 +30,6 @@ enum ShaderGroup : std::uint32_t { kRaygen, kMiss, kShadowMiss, kHitGroup, kGrou
 
 constexpr VkTransformMatrixKHR kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
 
-gpu::vec4 toVec4(Vec3 v, float w = 0.0f) { return {v.x, v.y, v.z, w}; }
-
 template <typename T> std::span<const std::byte> bytesOf(const std::vector<T> &values) {
     return std::as_bytes(std::span{values});
 }
@@ -143,7 +141,7 @@ class UploadBatch {
 
 Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
                    std::function<void(float)> progress)
-    : context_{context}, level_{scene}, progress_{progress ? std::move(progress) : [](float) {}}, swapchain_{context} {
+    : context_{context}, level_{scene}, renderScene_{scene}, progress_{progress ? std::move(progress) : [](float) {}}, swapchain_{context} {
     progress_(0);
     createPipeline(shaderDirectory);
     progress_(.1f);
@@ -266,33 +264,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
 void Renderer::createSceneResources(const Scene &scene) {
     const VkDevice device = context_.device();
     UploadBatch upload{context_};
-    // From any sector only its own lamps and those of its neighbours are lit, so every sector
-    // gets its own contiguous copy of the lamps it can see, its own first.
-    std::vector<gpu::Lamp> local;
-    for (int r = 0; r < std::ssize(sectors); r++) {
-        for (const bool own : {true, false}) {
-            std::size_t offset = 0;
-            for (int j = 0; j < std::ssize(sectors); j++) {
-                const std::size_t n = scene.lightCounts[j];
-                if (own && j == r)
-                    local.append_range(std::span{scene.lamps}.subspan(offset, n));
-                if (!own && j != r) {
-                    const auto gate = std::ranges::find_if(
-                        doors, [&](const Door &d) { return (d.a == r && d.b == j) || (d.b == r && d.a == j); });
-                    if (gate != doors.end())
-                        for (auto lamp : std::span{scene.lamps}.subspan(offset, n)) {
-                            lamp.gate.x = 1u + static_cast<unsigned>(gate - doors.begin());
-                            local.push_back(lamp);
-                        }
-                }
-                offset += n;
-            }
-            if (own)
-                ownLamps_[r] = static_cast<unsigned>(local.size()) - lampOffsets_[r];
-        }
-        lampOffsets_[r + 1] = static_cast<unsigned>(local.size());
-    }
-    lamps_ = upload.add(bytesOf(local), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    lamps_ = upload.add(bytesOf(renderScene_.lamps), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
     hudBuffer_ = context_.createBuffer(sizeof(gpu::HudPacket),
                                        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
@@ -300,34 +272,8 @@ void Renderer::createSceneResources(const Scene &scene) {
     waves_ = upload.add(bytesOf(stillWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
     // ---- Geometry: all meshes in one vertex and one index buffer -------------
-    struct MeshRange {
-        std::uint32_t firstVertex, vertexCount, firstIndex, indexCount;
-    };
-    std::vector<Vertex> vertices;
-    std::vector<std::uint32_t> indices;
-    std::vector<MeshRange> meshes;
-    for (const Mesh &mesh : scene.meshes) {
-        meshes.push_back({static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(mesh.vertices.size()),
-                          static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(mesh.indices.size())});
-        vertices.append_range(mesh.vertices);
-        indices.append_range(mesh.indices);
-    }
-
-    std::vector<gpu::InstanceData> instanceData;
-    for (const Instance &instance : scene.instances) {
-        const MeshRange &mesh = meshes.at(instance.mesh);
-        instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
-                                .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
-                                             uint32_t(instance.motion == Motion::Lift)},
-                                .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
-        // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
-        const std::uint32_t m = instance.material;
-        gpu::InstanceData &data = instanceData.back();
-        if (m == gpu::kInterlock)
-            data.albedo.x = float(instance.motionIndex);
-        if (m == gpu::kTerminal || m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
-            data.albedo = toVec4(instance.pivot);
-    }
+    const RenderGeometry geometry(scene);
+    const auto &[vertices, indices, meshes, instanceData] = geometry;
     constexpr VkBufferUsageFlags kGeometryUsage =
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
     vertices_ = upload.add(bytesOf(vertices), kGeometryUsage);
@@ -424,17 +370,6 @@ void Renderer::createSceneResources(const Scene &scene) {
     }
     // The buffer has room for every instance; only those near the current room are in the structure.
     templates_ = tlasInstances;
-    pictures_.resize(scene.placements.size());
-    for (unsigned i = 0; const Instance &instance : scene.instances) {
-        if (instance.motion == Motion::Placed) {
-            auto &frames = pictures_[instance.motionIndex];
-            if (frames.size() <= instance.frame)
-                frames.resize(instance.frame + 1);
-            frames[instance.frame].push_back(i);
-        } else
-            scenery_.push_back(i);
-        ++i;
-    }
     const auto initial = visibleInstances(FrameState{});
     std::ranges::copy(initial, tlasInstances.begin());
     tlasInstances_ =
@@ -621,74 +556,14 @@ void Renderer::createFrames() {
     }
 }
 
-namespace {
-
-// The sectors that can be seen: the one the player is in, and those behind its doors that are not shut.
-std::array<bool, sector::count> sectorsInView(const FrameState &state) {
-    std::array<bool, sector::count> inView{};
-    inView[static_cast<std::size_t>(state.room)] = true;
-    for (std::size_t i = 0; i < doors.size(); ++i)
-        if (state.lift[i] > 0 && (doors[i].a == state.room || doors[i].b == state.room))
-            inView[static_cast<std::size_t>(doors[i].a)] = inView[static_cast<std::size_t>(doors[i].b)] = true;
-    return inView;
-}
-
-} // namespace
-
 std::vector<VkAccelerationStructureInstanceKHR> Renderer::visibleInstances(const FrameState &state) const {
+    const auto poses = renderScene_.visibleInstances(state);
     std::vector<VkAccelerationStructureInstanceKHR> visible;
-    visible.reserve(512);
-    const auto inView = sectorsInView(state);
-    const auto seen = [&](int room) { return inView[static_cast<std::size_t>(room)]; };
-    for (const unsigned i : scenery_) {
-        const Instance &part = level_.instances[i];
-        auto e = templates_[i];
-        if (!seen(part.firstRoom) && !seen(part.lastRoom))
-            continue;
-        const Vec3 p = part.pivot;
-        switch (part.motion) {
-        case Motion::Rotor: { // about the turbine shaft, which runs along Z
-            const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
-            e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
-            break;
-        }
-        case Motion::Fan: { // every blower turns at its own speed and phase
-            const float a = state.time * (2.5f + .24f * float(part.firstRoom % 5)) + p.x;
-            const float c = std::cos(a), s = std::sin(a);
-            e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
-            break;
-        }
-        case Motion::Machine: {
-            const auto pose = level_.machines[part.motionIndex].pose(level_.machineTime);
-            e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
-                            {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
-                            {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
-            break;
-        }
-        case Motion::Lift:
-            e.transform.matrix[0][3] = level_.lifts[part.motionIndex].shift;
-            e.transform.matrix[1][3] = level_.lifts[part.motionIndex].offset;
-            break;
-        case Motion::Door:
-            e.transform.matrix[1][3] = state.lift[part.motionIndex];
-            break;
-        case Motion::Fixed:
-        case Motion::Placed:
-            break;
-        }
-        visible.push_back(e);
-    }
-    for (std::size_t slot = 0; slot < pictures_.size(); ++slot) {
-        const auto &p = level_.placements[slot];
-        if (!p.shown || (p.room >= 0 && !seen(p.room)) || p.frame >= pictures_[slot].size())
-            continue;
-        for (const unsigned i : pictures_[slot][p.frame]) {
-            auto e = templates_[i];
-            e.transform = {{{p.x.x, p.y.x, p.z.x, p.origin.x},
-                            {p.x.y, p.y.y, p.z.y, p.origin.y},
-                            {p.x.z, p.y.z, p.z.z, p.origin.z}}};
-            visible.push_back(e);
-        }
+    visible.reserve(poses.size());
+    for (const auto &pose : poses) {
+        auto instance = templates_[pose.index];
+        std::memcpy(instance.transform.matrix, pose.transform.matrix, sizeof(instance.transform.matrix));
+        visible.push_back(instance);
     }
     return visible;
 }
@@ -900,7 +775,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     // The instances only need rewriting when something has moved: a door, the fans, the turbine or anything
     // the game places. A change of sector, a door that opens or shuts on another sector, or a change of the
     // placements changes the list of instances, which takes a full build.
-    const bool relisted = state.revision != previous_.revision || sectorsInView(state) != sectorsInView(previous_);
+    const bool relisted = state.revision != previous_.revision || RenderScene::sectorsInView(state) != RenderScene::sectorsInView(previous_);
     if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
         state.lift != previous_.lift)
         updateScene(commandBuffer, state, relisted);
@@ -929,22 +804,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     vkCmdUpdateBuffer(commandBuffer, hudBuffer_.buffer, 0, sizeof(packet), &packet);
     memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, readers,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-    gpu::FrameConstants constants{
-        .eye = toVec4(view.eye),
-        .forward = toVec4(view.forward),
-        .right = toVec4(view.right),
-        .up = toVec4(view.up),
-        .effects = {state.time, float(lampOffsets_[static_cast<std::size_t>(state.room)]), float(state.room),
-                    state.hurt},
-        .splash = state.splash,
-        // Behind shut doors the lamps of the neighbours light nothing here.
-        .counters = {accumulatedFrames_, static_cast<std::uint32_t>(frameIndex_), waveTick_,
-                     std::ranges::count(sectorsInView(state), true) > 1
-                         ? lampOffsets_[static_cast<std::size_t>(state.room) + 1]
-                         : lampOffsets_[static_cast<std::size_t>(state.room)] +
-                               ownLamps_[static_cast<std::size_t>(state.room)]},
-        .state = {state.flags, 0, 0, 0},
-    };
+    auto constants = renderScene_.constants(view, state, accumulatedFrames_, static_cast<unsigned>(frameIndex_), waveTick_);
     constexpr auto stages = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_RAYGEN_BIT_KHR;
     const auto push = [&] {
         vkCmdPushConstants(commandBuffer, pipelineLayout_, stages, 0, sizeof(constants), &constants);

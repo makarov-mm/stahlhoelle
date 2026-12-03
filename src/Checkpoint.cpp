@@ -4,9 +4,18 @@
 #include "Player.h"
 #include "Scene.h"
 #include "Station.h"
+#ifdef _WIN32
 #include "Window.h"
 
 #include <shlobj.h> // needs <windows.h>, which Window.h provides
+
+#else
+#include <cerrno>
+#include <cstdlib>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +59,13 @@ fs::path suffix(fs::path file, const wchar_t *ending) {
 } // namespace
 
 fs::path Checkpoint::user_directory() {
+#ifndef _WIN32
+    if (const char *overrideDir = std::getenv("VERHAENGNIS_SAVE_DIR"); overrideDir && *overrideDir)
+        return overrideDir;
+    if (const char *home = std::getenv("HOME"); home && *home)
+        return fs::path(home) / "Library/Application Support/Verhaengnis";
+    return {};
+#else
     if (const DWORD size = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", nullptr, 0)) {
         std::wstring path(size, L'\0');
         DWORD n = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", path.data(), size);
@@ -68,6 +84,7 @@ fs::path Checkpoint::user_directory() {
     fs::path result = fs::path(dir) / L"Verhaengnis";
     CoTaskMemFree(dir);
     return result;
+#endif
 }
 
 Checkpoint::Checkpoint(const fs::path &dir,
@@ -81,18 +98,36 @@ Checkpoint::Checkpoint(const fs::path &dir,
     if (ec)
         return;
     // Held without sharing for as long as this instance lives: a second copy of the game cannot open it.
+#ifdef _WIN32
     HANDLE handle = CreateFileW((dir / L"base.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
                                 FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle != INVALID_HANDLE_VALUE)
         lock_ = handle;
+#else
+    lockFd_ = ::open((dir / "base.lock").c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+    if (lockFd_ >= 0 && flock(lockFd_, LOCK_EX | LOCK_NB) != 0) {
+        ::close(lockFd_);
+        lockFd_ = -1;
+    }
+#endif
 }
 
 Checkpoint::~Checkpoint() {
+#ifdef _WIN32
     if (lock_)
         CloseHandle(lock_);
+#else
+    if (lockFd_ >= 0) ::close(lockFd_);
+#endif
 }
 
-bool Checkpoint::writable() const { return lock_ && !preserve_damaged_; }
+bool Checkpoint::writable() const {
+#ifdef _WIN32
+    return lock_ && !preserve_damaged_;
+#else
+    return lockFd_ >= 0 && !preserve_damaged_;
+#endif
+}
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
@@ -328,6 +363,7 @@ bool Checkpoint::save(Player &p, Station &s) {
     const auto data = values.str();
     const std::string bytes = std::format("VERHAENGNIS {} {}\n{}", kVersion, checksum(data), data);
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
+#ifdef _WIN32
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (out == INVALID_HANDLE_VALUE)
         return false;
@@ -341,10 +377,35 @@ bool Checkpoint::save(Player &p, Station &s) {
         else
             ok = MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
     }
+#else
+    int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    size_t written = 0;
+    while (written < bytes.size()) {
+        auto n = ::write(fd, bytes.data() + written, bytes.size() - written);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) break;
+        written += static_cast<size_t>(n);
+    }
+    bool ok = written == bytes.size() && ::fsync(fd) == 0;
+    if (::close(fd) != 0) ok = false;
+    if (ok && !use_backup_) {
+        // Link the last complete generation before replacing either visible name.
+        const auto pending = suffix(backup, L".tmp");
+        ::unlink(pending.c_str());
+        if (::link(file_.c_str(), pending.c_str()) == 0) {
+            ok = ::rename(pending.c_str(), backup.c_str()) == 0;
+            if (!ok) ::unlink(pending.c_str());
+        } else ok = errno == ENOENT;
+    }
+    if (ok) ok = ::rename(tmp.c_str(), file_.c_str()) == 0;
+#endif
     if (ok)
         use_backup_ = false;
-    else
-        DeleteFileW(tmp.c_str());
+    else {
+        std::error_code ignored;
+        fs::remove(tmp, ignored);
+    }
     return ok;
 }
 
