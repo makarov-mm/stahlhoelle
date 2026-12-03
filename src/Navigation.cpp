@@ -8,6 +8,7 @@
 
 namespace {
 
+constexpr float kClearanceRange = 1.f;
 constexpr float kRadius = .25f;                 // of the walker
 constexpr float kHeadroom = 1.7f, kKnee = .55f; // obstacles between these heights above the floor block the way
 constexpr float kLowest = floorY - 1.5f, kHighest = floorY + 6.f;
@@ -31,6 +32,7 @@ Navigation::Navigation(const Scene &scene) {
     std::array<float, kLayers> none;
     none.fill(kNone);
     heights_.assign(cells, none);
+    clearance_.resize(cells);
 
     // Every cell gets the list of the boxes near it.
     std::vector<std::vector<std::uint32_t>> near(cells);
@@ -38,10 +40,10 @@ Navigation::Navigation(const Scene &scene) {
         if (std::ranges::find(scene.doorColliders, i) != scene.doorColliders.end())
             continue;
         const Box &b = scene.collision[i];
-        const int ax = std::max(0, static_cast<int>((b.lo.x - kRadius - x0_) / kCell)),
-                  bx = std::min(nx_ - 1, static_cast<int>((b.hi.x + kRadius - x0_) / kCell));
-        const int az = std::max(0, static_cast<int>((b.lo.z - kRadius - z0_) / kCell)),
-                  bz = std::min(nz_ - 1, static_cast<int>((b.hi.z + kRadius - z0_) / kCell));
+        const int ax = std::max(0, static_cast<int>((b.lo.x - kClearanceRange - x0_) / kCell)),
+                  bx = std::min(nx_ - 1, static_cast<int>((b.hi.x + kClearanceRange - x0_) / kCell));
+        const int az = std::max(0, static_cast<int>((b.lo.z - kClearanceRange - z0_) / kCell)),
+                  bz = std::min(nz_ - 1, static_cast<int>((b.hi.z + kClearanceRange - z0_) / kCell));
         for (int z = az; z <= bz; ++z)
             for (int x = ax; x <= bx; ++x)
                 near[static_cast<std::size_t>(z * nx_ + x)].push_back(static_cast<std::uint32_t>(i));
@@ -70,8 +72,18 @@ Navigation::Navigation(const Scene &scene) {
             std::ranges::sort(floors);
             std::size_t layers = 0;
             for (std::size_t i = 0; i < floors.size() && layers < kLayers; ++i)
-                if (i + 1 == floors.size() || floors[i + 1] > floors[i] + kKnee)
-                    heights_[cell][layers++] = floors[i];
+                if (i + 1 == floors.size() || floors[i + 1] > floors[i] + kKnee) {
+                    const float h = floors[i];
+                    float space = kClearanceRange;
+                    for (auto id : near[cell]) {
+                        const Box &box = scene.collision[id];
+                        if (box.lo.y < h + kHeadroom && box.hi.y > h + kKnee)
+                            space = std::min(space, std::max({box.lo.x - cx, cx - box.hi.x,
+                                                            box.lo.z - cz, cz - box.hi.z, 0.f}));
+                    }
+                    clearance_[cell][layers] = static_cast<std::uint8_t>(space * 100);
+                    heights_[cell][layers++] = h;
+                }
         }
     cost_.resize(cells * kLayers);
     parent_.resize(cells * kLayers);
@@ -90,7 +102,7 @@ Vec3 Navigation::centre(Node node) const {
             z0_ + (float(cell / nx_) + .5f) * kCell};
 }
 
-Navigation::Node Navigation::nodeAt(Vec3 feet, float reach) const {
+Navigation::Node Navigation::nodeAt(Vec3 feet, float reach, float radius) const {
     // The floor nearest in height, in the cell of `feet` or, failing that, in one of the cells around it.
     Node best = -1;
     float bestGap = reach;
@@ -101,7 +113,8 @@ Navigation::Node Navigation::nodeAt(Vec3 feet, float reach) const {
                 continue;
             for (int layer = 0; layer < kLayers; ++layer) {
                 const float h = heights_[static_cast<std::size_t>(cell)][layer];
-                if (const float gap = std::abs(h - feet.y) + std::hypot(dx, dz); h != kNone && gap < bestGap) {
+                if (const float gap = std::abs(h - feet.y) + std::hypot(dx, dz); h != kNone && gap < bestGap &&
+                    clearance_[cell][layer] >= radius * 100.f) {
                     bestGap = gap;
                     best = cell * kLayers + layer;
                 }
@@ -110,7 +123,7 @@ Navigation::Node Navigation::nodeAt(Vec3 feet, float reach) const {
     return best;
 }
 
-Navigation::Node Navigation::neighbour(Node from, int dx, int dz) const {
+Navigation::Node Navigation::neighbour(Node from, int dx, int dz, float radius) const {
     const int cell = from / kLayers, x = cell % nx_ + dx, z = cell / nx_ + dz;
     if (x < 0 || z < 0 || x >= nx_ || z >= nz_)
         return -1;
@@ -120,7 +133,7 @@ Navigation::Node Navigation::neighbour(Node from, int dx, int dz) const {
     float gap = kStep;
     for (int layer = 0; layer < kLayers; ++layer)
         if (const float other = heights_[static_cast<std::size_t>(next)][layer];
-            other != kNone && std::abs(other - h) <= gap) {
+            other != kNone && std::abs(other - h) <= gap && clearance_[next][layer] >= radius * 100.f) {
             gap = std::abs(other - h);
             best = next * kLayers + layer;
         }
@@ -132,8 +145,8 @@ float Navigation::ground(Vec3 feet) const {
     return node < 0 ? feet.y : centre(node).y;
 }
 
-bool Navigation::walkable(Vec3 a, Vec3 b) const {
-    Node at = nodeAt(a, 1.f);
+bool Navigation::walkable(Vec3 a, Vec3 b, float radius) const {
+    Node at = nodeAt(a, 1.f, radius);
     const float span = std::hypot(b.x - a.x, b.z - a.z);
     const int samples = static_cast<int>(span / (kCell * .5f)) + 1;
     for (int i = 1; i <= samples && at >= 0; ++i) {
@@ -146,15 +159,15 @@ bool Navigation::walkable(Vec3 a, Vec3 b) const {
         // Diagonal steps must not cut the corner of an obstacle.
         const int dx = cell % nx_ - here % nx_, dz = cell / nx_ - here / nx_;
         if (std::abs(dx) > 1 || std::abs(dz) > 1 ||
-            (dx && dz && (neighbour(at, dx, 0) < 0 || neighbour(at, 0, dz) < 0)))
+            (dx && dz && (neighbour(at, dx, 0, radius) < 0 || neighbour(at, 0, dz, radius) < 0)))
             return false;
-        at = neighbour(at, dx, dz);
+        at = neighbour(at, dx, dz, radius);
     }
-    return at >= 0;
+    return at >= 0 && at / kLayers == cellAt(b.x, b.z) && std::abs(centre(at).y - b.y) <= kStep + .05f;
 }
 
-std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to) const {
-    const Node start = nodeAt(from, 1.5f), goal = nodeAt(to, 1.5f);
+std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to, float radius) const {
+    const Node start = nodeAt(from, 1.5f, radius), goal = nodeAt(to, 1.5f, radius);
     if (start < 0 || goal < 0)
         return {};
     ++search_;
@@ -193,9 +206,9 @@ std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to) const {
             for (int dx = -1; dx <= 1; ++dx) {
                 if (!dx && !dz)
                     continue;
-                if (dx && dz && (neighbour(node, dx, 0) < 0 || neighbour(node, 0, dz) < 0))
+                if (dx && dz && (neighbour(node, dx, 0, radius) < 0 || neighbour(node, 0, dz, radius) < 0))
                     continue;
-                if (const Node next = neighbour(node, dx, dz); next >= 0)
+                if (const Node next = neighbour(node, dx, dz, radius); next >= 0)
                     visit(next, node, cost + kCell * (dx && dz ? 1.41421f : 1.f));
             }
     }

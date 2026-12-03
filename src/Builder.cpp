@@ -168,7 +168,7 @@ void Builder::flush() {
             continue;
         const auto [color, gloss, material, mask] = finishes[i];
         scene.instances.push_back({static_cast<std::uint32_t>(scene.meshes.size()), color, gloss, material, mask,
-                                   i == RotorSteel || i == RotorCopper ? Motion::Rotor : motion_, room, lastRoom_,
+                                   motion_, room, lastRoom_,
                                    index_, pivot_});
         scene.meshes.push_back(std::exchange(batches_[i], {}));
     }

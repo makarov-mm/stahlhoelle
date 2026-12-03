@@ -3,6 +3,7 @@
 // explosions and the mission.
 
 #include "Camera.h"
+#include "Deathmatch.h"
 #include "Effects.h"
 #include "Garrison.h"
 #include "Items.h"
@@ -17,28 +18,6 @@
 
 struct Scene;
 
-struct Loadout {
-    float health = kMaxHealth, armour = 0;
-    std::array<int, static_cast<std::size_t>(Ammo::Count)> ammo{};            // by Ammo
-    std::array<bool, static_cast<std::size_t>(Weapon::Count)> owned{true};    // by Weapon
-    unsigned keys{}; // one bit per level whose key has been found
-    Weapon weapon = Weapon::Axe;
-
-    [[nodiscard]] int &rounds(Ammo kind) { return ammo[static_cast<std::size_t>(kind)]; }
-    [[nodiscard]] bool usesAmmo(std::size_t kind) const {
-        for (std::size_t i = 0; i < guns.size(); ++i)
-            if (owned[i] && guns[i].perShot > 0 && static_cast<std::size_t>(guns[i].ammo) == kind)
-                return true;
-        return false;
-    }
-    [[nodiscard]] int ammunition() const { return ammo[static_cast<std::size_t>(gunOf(weapon).ammo)]; }
-    // True if the player has `gun` and the rounds for a shot from it.
-    [[nodiscard]] bool ready(Weapon gun) const {
-        return owned[static_cast<std::size_t>(gun)] &&
-               ammo[static_cast<std::size_t>(gunOf(gun).ammo)] >= gunOf(gun).perShot;
-    }
-};
-
 [[nodiscard]] bool portalOpen(int stage, unsigned keys, const Garrison &garrison);
 
 class Station {
@@ -46,6 +25,8 @@ class Station {
     std::array<float, doorCapacity> lift{}; // how far each door has risen
     SectorSet visited = 1;                  // one bit per sector
     Loadout loadout;
+    std::optional<Deathmatch> match;
+    std::vector<std::pair<Weapon, Vec3>> botReports;
     Combat combat;           // what has happened since the caller last cleared it
     std::vector<Take> taken; // what has been picked up since the caller last cleared it
     int refused = -1;        // a door that stayed locked before the player since the caller last cleared it
@@ -85,6 +66,7 @@ class Station {
 
   private:
     friend class Checkpoint;
+    friend class Deathmatch;
     struct Flash {
         Vec3 at, rgb;
         float life{}, span = 1; // seconds left; seconds it lasts
@@ -94,6 +76,7 @@ class Station {
         float life{};  // seconds left; not flying at zero
         float trail{}; // seconds until the next wisp of smoke
         bool grenade{};
+        int owner{}; // participant in a deathmatch
     };
     struct Pack { // what a fallen enemy has left
         Vec3 at;
@@ -108,9 +91,11 @@ class Station {
     void hurt(float damage);
     // One shot along `direction` as far as `reach`: it wounds an enemy, knocks a prop or leaves a mark.
     // Returns how far it went.
-    float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach);
+    float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter = 0);
+    float nearestFighter(const Scene &, Vec3 eye, Vec3 direction, float reach, int shooter) const;
+    void discharge(Scene &, const CameraView &, Weapon weapon, int shooter);
     // `share` is the part of the damage that reaches the player.
-    void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1);
+    void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1, int owner = -1);
     void fly(Scene &scene, float dt);
 
     std::array<bool, doorCapacity> opening_{};

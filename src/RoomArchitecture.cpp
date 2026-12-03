@@ -85,7 +85,7 @@ Placement Scene::Machine::pose(float time) const {
 }
 
 Vec3 Scene::Machine::lamp(const Placement &p) const {
-    return p.origin + (kind == Kind::SpikeRotor ? p.toWorld({2.25f, .28f, 0}) : Vec3{0, -.29f, 0});
+    return p.origin + (kind == Kind::SpikeRotor ? p.toWorld({1.60f, .26f, 0}) : Vec3{0, -.29f, 0});
 }
 
 bool Scene::Machine::touches(Vec3 feet, float time) const {
@@ -106,13 +106,14 @@ void buildSpikeRotor(Builder &b, Vec3 floor, bool stone) {
     b.tube(Gunmetal, {0, -.24f, 0}, {0, .24f, 0}, .80f, 12);
     for (const Vec3 axis : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}}) {
         const auto side = cross(axis, {0, 1, 0}) * .22f, up = Vec3{0, .18f, 0};
-        b.tube(stone ? Copper : RotorSteel, axis * .56f, axis * 1.73f, .16f, 8);
+        b.tube(stone ? Copper : Silver, axis * .56f, axis * 1.78f, .18f, 8);
+        b.tube(Gunmetal, axis * 1.53f, axis * 1.70f, .235f, 8);
         const auto base = axis * 1.66f, tip = axis * 2.48f;
         const std::array ring{base + side, base + up, base - side, base - up};
         for (int i = 0; i < 4; ++i)
             b.triangle(Pearl, ring[i], ring[(i + 1) % 4], tip);
     }
-    b.box(Amber, {2.08f, .18f, 0}, {.37f, .12f, .22f});
+    b.box(Amber, {1.60f, .21f, 0}, {.15f, .07f, .16f});
     b.group(b.room);
 }
 

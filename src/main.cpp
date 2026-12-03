@@ -43,12 +43,12 @@ constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2, 0, 1, 2}, kLockK
 // Where a door is heard from.
 constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
 constexpr char kUsage[] =
-    "Use --capture FILE.bmp [--level 1..9] [--seed N] [--pt] [--frames N] [--clean] or --check-campaign";
+    "Use --capture FILE.bmp [--level 1..9] [--seed N] [--pt] [--frames N] [--clean] or --check-campaign or --check-deathmatch";
 
 struct Options {
     std::filesystem::path capture; // render `frames` frames, save the last one here and quit
     std::optional<unsigned> seed;
-    bool checkCampaign{};
+    bool checkCampaign{}, checkDeathmatch{};
     int captureLevel = 0;
     int frames = 48;
     bool pt = false, clean = false; // start path traced; hide the HUD
@@ -93,6 +93,8 @@ Options options() {
             opts.frames = static_cast<int>(std::clamp(frames, 1L, 8192L));
         } else if (arg == L"--check-campaign")
             opts.checkCampaign = true;
+        else if (arg == L"--check-deathmatch")
+            opts.checkDeathmatch = true;
         else if (arg == L"--pt")
             opts.pt = true;
         else if (arg == L"--clean")
@@ -100,7 +102,7 @@ Options options() {
         else
             throw std::runtime_error(kUsage);
     }
-    if (opts.captureLevel && opts.capture.empty())
+    if (opts.captureLevel && opts.capture.empty() && !opts.checkDeathmatch)
         throw std::runtime_error(kUsage);
     return opts;
 }
@@ -150,6 +152,10 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
 }
 
 void run(const Options &opt) {
+    if (opt.checkDeathmatch) {
+        check_deathmatch(executable_directory() / "assets", opt.seed.value_or(173), opt.captureLevel);
+        return;
+    }
     if (opt.checkCampaign) {
         check_campaign(executable_directory() / "assets", opt.seed.value_or(173));
         return;
@@ -163,12 +169,12 @@ void run(const Options &opt) {
     Scene scene;
     std::optional<Renderer> render;
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                          LayoutVersion format = LayoutVersion::Strongholds) {
+                          LayoutVersion format = LayoutVersion::Strongholds, int arenaLevel = -1) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
         scene = buildBase(executable_directory() / "assets",
-                          [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); });
+                          [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel);
         render.emplace(context, scene, executable_directory() / "shaders",
                        [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
         window.endProgress();
@@ -204,14 +210,14 @@ void run(const Options &opt) {
         checkpoint.emplace(Checkpoint::user_directory(), buildWorld);
 
     // ---- The menu: the game starts in it, and Esc comes back to it ----
-    enum class Mode { Menu, Skill, About, Playing, Ending };
+    enum class Mode { Menu, Skill, ArenaLevel, About, Playing, Ending, Results };
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
     std::string notice; // what the menu has to say, for a few seconds
     float noticeLife = 0;
     const auto saveGame = [&] {
-        if (!checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
+        if (scene.arenaLevel >= 0 || !checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
             return;
         if (checkpoint->save(player, station)) {
             saveWarning = false;
@@ -281,15 +287,16 @@ void run(const Options &opt) {
             resetFrameState();
         };
         if (input.reset && !capture && mode == Mode::Playing && window.confirm_restart()) {
-            mode = Mode::Skill;
-            chosen = 1;
+            mode = station.match ? Mode::ArenaLevel : Mode::Skill;
+            chosen = station.match ? scene.arenaLevel : 1;
         }
 
         // ---- Menu ------------------------------------------------------------------
         std::vector<std::string> lines;
         noticeLife = std::max(0.f, noticeLife - dt);
         if (mode == Mode::Menu) {
-            lines = {"NEW GAME", "LOAD GAME", "ABOUT", "QUIT"};
+            lines = station.match ? std::vector<std::string>{"END MATCH", "QUIT"}
+                                  : std::vector<std::string>{"NEW GAME", "DEATHMATCH", "LOAD GAME", "ABOUT", "QUIT"};
             if (begun)
                 lines.insert(lines.begin(), "RESUME");
             const int choices = static_cast<int>(lines.size());
@@ -305,7 +312,12 @@ void run(const Options &opt) {
                     mode = Mode::Playing;
                 else if (choice == "NEW GAME") {
                     mode = Mode::Skill;
+                } else if (choice == "DEATHMATCH") {
+                    mode = Mode::ArenaLevel;
+                } else if (choice == "END MATCH") {
+                    mode = Mode::Results;
                 } else if (choice == "LOAD GAME") {
+                    if (scene.arenaLevel >= 0) buildWorld(std::random_device{}(), Difficulty::Normal);
                     const auto resumed = checkpoint->load(player, station, scene);
                     if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
                         resetFrameState();
@@ -326,6 +338,37 @@ void run(const Options &opt) {
                     break;
                 }
                 chosen = mode == Mode::Skill ? 1 : 0;
+            }
+        } else if (mode == Mode::ArenaLevel) {
+            constexpr std::array<std::string_view, kLevels> arenas{"THE BASE", "THE FOUNDRY", "THE TEMPLE",
+                "THE GLACIER", "THE ORBITAL", "THE INFERNO", "THE RESERVOIR", "THE ARCHIVE", "THE CITADEL"};
+            for (int i = 0; i < kLevels; ++i)
+                lines.push_back(std::format("{}  {}", i + 1, arenas[i]));
+            chosen = (chosen + input.step + kLevels) % kLevels;
+            if (input.back) {
+                mode = Mode::Menu;
+                chosen = 0;
+            } else if (input.accept) {
+                saveGame();
+                const unsigned seed = std::random_device{}();
+                buildWorld(seed, Difficulty::Normal, {}, LayoutVersion::Strongholds, chosen);
+                freshPreview = false;
+                restart();
+                station.match.emplace(scene, chosen, seed);
+                station.tick(scene, kArrivals[chosen].feet, 0);
+                player.arrive(*station.match->playerSpawn, kArrivals[chosen].yaw);
+                station.match->playerSpawn.reset();
+                mode = Mode::Playing;
+                begun = true;
+                chosen = 0;
+            }
+        } else if (mode == Mode::Results) {
+            lines = station.match->results();
+            if (input.accept || input.back) {
+                restart();
+                mode = Mode::Menu;
+                begun = false;
+                chosen = 0;
             }
         } else if (mode == Mode::Skill) {
             lines = {"EASY", "NORMAL", "HARD", "HELL"};
@@ -377,7 +420,7 @@ void run(const Options &opt) {
                 begun = false;
                 mode = Mode::Menu;
             }
-        } else if (station.dead) {
+        } else if (station.dead && !station.match) {
             // The player has been killed: once the picture has gone dark, Enter goes back to the menu.
             if (station.fade >= 1 && (input.accept || input.back)) {
                 restart();
@@ -426,7 +469,17 @@ void run(const Options &opt) {
         for (stepClock += playing ? dt : 0; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
             move.jump = std::exchange(jumping, false);
             station.tick(scene, player.position(), kPhysicsStep);
-            player.move(scene, move, kPhysicsStep);
+            if (station.match && station.match->playerSpawn) {
+                player.arrive(*station.match->playerSpawn, kArrivals[scene.arenaLevel].yaw);
+                station.match->playerSpawn.reset();
+            }
+            if (station.match && station.match->finished()) {
+                mode = Mode::Results;
+                lines = station.match->results();
+                stepClock = 0;
+                break;
+            }
+            if (!station.dead) player.move(scene, move, kPhysicsStep);
         }
         const Vec3 p = player.position();
         const float moved = length(p - old);
@@ -457,7 +510,7 @@ void run(const Options &opt) {
             station.select(static_cast<Weapon>(input.weapon - 1));
         // An automatic weapon fires for as long as the button is held.
         const bool trigger =
-            playing &&
+            playing && mode == Mode::Playing &&
             (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(VK_LBUTTON)));
         const bool fired = trigger && station.fire(scene, v);
         sinceArc += dt;
@@ -492,6 +545,10 @@ void run(const Options &opt) {
             if (gain > .015f)
                 sound.play(cue, distance > .5f ? dot(to, normalize(v.right)) / distance : 0, gain, variant);
         };
+        constexpr std::array botCues{Cue::Swing, Cue::Shot, Cue::Boom, Cue::Nail, Cue::Nail, Cue::Lob, Cue::Launch, Cue::Arc};
+        for (const auto &[weapon, at] : station.botReports)
+            hear(botCues[static_cast<std::size_t>(weapon)], at);
+        station.botReports.clear();
         Combat combat = std::exchange(station.combat, {});
         // Of several noises of one kind in a frame only the nearest is played, except for attacks.
         std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
@@ -553,28 +610,34 @@ void run(const Options &opt) {
             state.rounds[i] = kit.ammo[static_cast<std::size_t>(guns[i].ammo)];
         }
         state.dead = station.dead;
+        state.matchStatus = station.match ? station.match->status() : "";
         state.message = station.complete || station.dead ? "" : station.message;
         if (state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
             state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
         const auto encounter = encounters[level];
-        if (state.message.empty() && (room == encounter.approach || room == encounter.chamber) && !station.complete)
+        if (!station.match && state.message.empty() && (room == encounter.approach || room == encounter.chamber) && !station.complete)
             state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
                             : station.portalReady() ? "PORTAL ACTIVE"
                                                     : "FIND THE KEY";
         if (atTerminal && state.message.empty())
             state.message = "E - SWITCH TERMINAL PAGE";
         state.fade = playing ? station.fade : 0;
-        state.banner = station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
+        state.banner = station.match && station.dead ? "RESPAWNING" : station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
         state.framesPerSecond = showRate ? framesPerSecond : 0;
-        state.screen = mode == Mode::Skill    ? Screen::Menu
+        state.screen = mode == Mode::Results ? Screen::About
+                       : mode == Mode::ArenaLevel ? Screen::Menu
+                       : mode == Mode::Skill    ? Screen::Menu
                        : mode == Mode::Menu   ? Screen::Menu
                        : mode == Mode::About  ? Screen::About
                        : mode == Mode::Ending ? Screen::Ending
                                               : Screen::Game;
         state.lines = std::move(lines);
         state.chosen = chosen;
-        state.prompt = mode == Mode::Skill                           ? "CHOOSE DIFFICULTY"
+        state.prompt = mode == Mode::ArenaLevel ? "CHOOSE ARENA - TEN MINUTES"
+                       : mode == Mode::Results ? "ENTER OR ESC - MAIN MENU"
+                       : station.match && station.dead && playing ? "BACK IN THE FIGHT SHORTLY"
+                       : mode == Mode::Skill                           ? "CHOOSE DIFFICULTY"
                        : mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
                        : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
                        : station.fade >= 1  ? "PRESS ENTER"
@@ -696,7 +759,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     // Capture runs are scripted: report errors to the caller instead of waiting at a message box.
     const bool scripted = std::wstring_view{GetCommandLineW()}.contains(L"--capture") ||
-                          std::wstring_view{GetCommandLineW()}.contains(L"--check-campaign");
+                          std::wstring_view{GetCommandLineW()}.contains(L"--check-");
 
     try {
         run(options());

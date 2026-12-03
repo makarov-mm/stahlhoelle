@@ -137,6 +137,7 @@ if errorlevel 1 exit /b 1
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
     </ClCompile>
     <ClCompile Include="src\Station.cpp" />
+    <ClCompile Include="src\Deathmatch.cpp" />
     <ClCompile Include="src\Temple.cpp" />
     <ClCompile Include="src\Glacier.cpp" />
     <ClCompile Include="src\Orbital.cpp" />
@@ -182,6 +183,8 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\Skin.h" />
     <ClInclude Include="src\Sound.h" />
     <ClInclude Include="src\Station.h" />
+    <ClInclude Include="src\Deathmatch.h" />
+    <ClInclude Include="src\Loadout.h" />
     <ClInclude Include="src\Swapchain.h" />
     <ClInclude Include="src\Vec3.h" />
     <ClInclude Include="src\Vulkan.h" />

@@ -77,12 +77,21 @@ constexpr Vec3 fromQuake(Vec3 q, float lift) {
 } // namespace
 
 Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance,
-                unsigned detail, unsigned frameLimit) {
-    const std::vector<std::uint8_t> bytes = readFile(file), palette = readFile(paletteFile);
+                unsigned detail, unsigned frameLimit, int shirt) {
+    const auto bytes = readFile(file);
+    auto palette = readFile(paletteFile);
     Reader in{bytes, displayPath(file)};
     if (palette.size() != 768)
         throw std::runtime_error(std::format("{} is not a 256-colour palette", displayPath(paletteFile)));
 
+    if (shirt >= 0) {
+        const auto original = palette;
+        for (int band : {16, 96})
+            for (int shade = 0; shade < 16; ++shade) {
+                const int source = shirt + (shirt >= 128 ? 15 - shade : shade);
+                std::copy_n(original.begin() + 3 * source, 3, palette.begin() + 3 * (band + shade));
+            }
+    }
     // ---- Header ----
     if (in.take<std::uint32_t>() != 0x4f504449u || in.take<std::int32_t>() != 6) // "IDPO"
         in.fail("is not a Quake MDL of version 6");

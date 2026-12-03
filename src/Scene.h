@@ -102,7 +102,7 @@ struct PoolSurface {
 // Groups of Scene::placements; each number is the first placement of its group.
 struct Slots {
     unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, props{}, rockets{}, puffs{}, sparks{}, debris{}, beam{},
-        body{}, packs{}, stains{}, drops{};
+        body{}, corpses{}, packs{}, stains{}, drops{};
 };
 inline constexpr unsigned kStains = 64, kDrops = 32;
 inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = 40, kSparks = 32, kDebris = 16;
@@ -113,6 +113,7 @@ struct Scene {
     // ---- Things that move: written by the game every tick ----
     std::vector<Placement> placements;
     Slots slots;
+    int arenaLevel = -1;
     unsigned revision{};            // counts the changes to `placements`
     std::vector<gpu::Lamp> flashes; // short-lived lights: muzzle flashes, bolts, impacts
 
@@ -184,4 +185,4 @@ inline constexpr Vec3 kTurbineHub{0, 4.95f, -16.95f};
 
 // Builds the level; the models of its garrison are read from `assets`.
 // `progress`, if given, is called now and then with the share of the work that is done, 0 .. 1.
-[[nodiscard]] Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress = {});
+[[nodiscard]] Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress = {}, int arenaLevel = -1);

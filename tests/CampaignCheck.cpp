@@ -189,6 +189,41 @@ void checkCompoundRooms(const Scene &scene) {
 
     std::println("Open floor joins and single-room HUD outlines: PASS");
 }
+void checkNearMiss(Scene &scene) {
+    // Find a clear firing lane in this seed, with room for a sidestep on the far side of the shot.
+    for (std::size_t i = 0; i < spawns.size(); ++i) {
+        if (spawns[i].kind != Kind::Grunt)
+            continue;
+        const Vec3 start = spawns[i].post;
+        const int room = spawnRooms[i];
+        for (const Vec3 direction : {Vec3{1, 0, 0}, Vec3{-1, 0, 0}, Vec3{0, 0, 1}, Vec3{0, 0, -1}}) {
+            const Vec3 side{-direction.z, 0, direction.x};
+            const Vec3 player = start - direction * 5.f - side * .8f;
+            const Vec3 eye = player + Vec3{0, breedOf(Kind::Grunt).height * .55f, 0};
+            if (sectorAt(player) != room || !scene.navigation->walkable(start, player) ||
+                !scene.navigation->walkable(start, start + side * 1.8f) || scene.castRay(eye, direction, 6) < 6)
+                continue;
+            Garrison garrison;
+            Combat combat;
+            garrison.tick(scene, kArrivals[sectors[room].level].feet, 0, combat);
+            garrison.reactToShot(scene, eye, direction, 6);
+            const auto &pose = scene.placements[scene.slots.enemies + i];
+            for (int tick = 0; tick < 5; ++tick)
+                garrison.tick(scene, player, 1.f / 60, combat);
+            if (length(pose.origin - start) > .01f)
+                continue;
+            for (int tick = 0; tick < 19; ++tick)
+                garrison.tick(scene, player, 1.f / 60, combat);
+            const Vec3 movement = pose.origin - start;
+            if (dot(movement, side) > .7f && std::abs(dot(movement, direction)) < .05f) {
+                std::println("Near miss: delayed lateral dodge in sector {}: PASS", room);
+                return;
+            }
+        }
+    }
+    throw std::runtime_error("No grunt evaded a near miss in the generated campaign");
+}
+
 void checkPhysicsAndEffects(Scene &scene) {
     constexpr float step = 1.f / 120;
     const auto &platform = *std::ranges::find_if(scene.lifts, [](const auto &l) { return l.slide == 0; });
@@ -647,6 +682,7 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(game.fire(scene, view) && game.fallen() == 1, "Shot through water failed to kill intake fish");
     }
     require(std::ranges::none_of(scene.props, &Prop::retiredMineral), "Mineral decoration in compact campaign");
+    checkNearMiss(scene);
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkPhysicsAndEffects(scene);
@@ -659,6 +695,177 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Branched);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
+}
+
+void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
+    generateCampaign(seed, Difficulty::Normal);
+    Scene scene = buildBase(assets, {}, level);
+    Station game;
+    Player player;
+    game.match.emplace(scene, level, seed);
+    auto &match = *game.match;
+    game.tick(scene, kArrivals[level].feet, 0);
+    require(match.playerSpawn.has_value(), "No deathmatch spawn");
+    player.arrive(*match.playerSpawn, 0);
+    match.playerSpawn.reset();
+    require(game.lockedDoors().none() && !game.portalReady(), "Campaign objectives on arena");
+    TestSlot slot;
+    Checkpoint checkpoint(slot.dir);
+    require(!checkpoint.save(player, game) && !std::filesystem::exists(slot.dir / "base.sav"),
+            "Arena overwrote campaign");
+    const auto item = std::ranges::find_if(
+        pickups, [&](const Pickup &p) { return sectors[sectorAt(p.at)].level == level && p.item == Item::Nailgun; });
+    require(item != pickups.end(), "Missing arena weapon");
+    const auto itemSlot = scene.slots.items + static_cast<unsigned>(item - pickups.begin());
+    player.arrive(item->at, 0);
+    game.tick(scene, player.position(), .01f);
+    require(game.loadout.owned[static_cast<unsigned>(Weapon::Nailgun)] && !scene.placements[itemSlot].shown,
+            "Arena pickup failed");
+    bool refilled = false, respawned = false;
+    int botFrags = 0, playerRespawns = 0;
+    std::vector<Vec3> route;
+    std::vector<int> traffic(sectors.size());
+    std::vector<float> gaps;
+    std::array<Vec3, Deathmatch::participants> lastBot{};
+    std::array<int, Deathmatch::participants> still{};
+    std::mt19937 tour(seed);
+    float travelled = 0, gap = 0, dry = 0, live = 0;
+    int seenSteps = 0, blockedSamples = 0, samples = 0, shots = 0, arms = 0, ammo = 0;
+    int rethink = 0;
+    for (int tick = 0; tick < 12001 && !match.finished(); ++tick) {
+        if (tick == 39) {
+            match.damage(game, 1, 0, 1000);
+            require(match.frags(0) == 1 && !match.alive(1), "Player frag failed");
+            match.damage(game, 0, 2, 1000);
+            require(game.dead && match.frags(2) >= 1, "Bot frag failed");
+        }
+        game.tick(scene, player.position(), .05f);
+        if (match.playerSpawn) {
+            player.arrive(*match.playerSpawn, 0);
+            match.playerSpawn.reset();
+            require(!game.dead && game.loadout.health == kMaxHealth && sectorAt(player.position()) >= 0 &&
+                        sectors[sectorAt(player.position())].level == level,
+                    "Bad player respawn");
+            ++playerRespawns;
+            respawned = true;
+        }
+        if (tick > 110 && !game.dead) {
+            const Vec3 from = player.position();
+            auto view = player.view(1);
+            Vec3 target{};
+            float nearest = 32.f;
+            for (int id = 1; id < Deathmatch::participants; ++id) {
+                if (!match.alive(id))
+                    continue;
+                const Vec3 direction = match.position(id) + Vec3{0, 1, 0} - view.eye;
+                const float range = length(direction);
+                if (range < nearest && scene.castRay(view.eye, normalize(direction), range) >= range) {
+                    nearest = range;
+                    target = normalize(direction);
+                }
+            }
+            live += .05f;
+            if (nearest < 32.f) {
+                if (gap > 0)
+                    gaps.push_back(gap);
+                gap = 0;
+                ++seenSteps;
+                view.forward = target;
+                view.right = normalize(cross(target, {0, 1, 0}));
+                shots += game.fire(scene, view);
+                if (std::ranges::none_of(guns, [&](const Gun &gun) {
+                        return gun.perShot && game.loadout.ready(static_cast<Weapon>(&gun - guns.data()));
+                    }))
+                    dry += .05f;
+            } else
+                gap += .05f;
+            if (route.empty() || --rethink <= 0) {
+                route.clear();
+                rethink = 140;
+                std::vector<Vec3> goals;
+                for (std::size_t n = 0; n < pickups.size(); ++n)
+                    if (sectors[pickupRooms[n]].level == level && scene.placements[scene.slots.items + n].shown &&
+                        length(pickups[n].at - from) > 2)
+                        goals.push_back(pickups[n].at);
+                std::shuffle(goals.begin(), goals.end(), tour);
+                // Approach one of several local supply points, then continue on foot.
+                goals.resize(std::min(goals.size(), std::size_t{8}));
+                std::ranges::sort(goals, {}, [&](Vec3 p) { return length(p - from); });
+                for (auto dest : goals) {
+                    route = scene.navigation->route(from, dest, .34f);
+                    if (!route.empty())
+                        break;
+                }
+            }
+            while (!route.empty() && std::hypot(route.front().x - from.x, route.front().z - from.z) < .43f)
+                route.erase(route.begin());
+            if (!route.empty()) {
+                auto delta = route.front() - from;
+                delta.y = 0;
+                delta = normalize(delta);
+                const auto facing = player.view(1);
+                const auto forward = normalize(Vec3{facing.forward.x, 0, facing.forward.z});
+                player.move(scene, {.strafe = dot(delta, facing.right), .advance = dot(delta, forward)}, .05f);
+                travelled += length(player.position() - from);
+            }
+            for (auto take : game.taken) {
+                arms += take == Take::Weapon;
+                ammo += take == Take::Ammo;
+            }
+        } else {
+            route.clear();
+            if (gap > 0)
+                gaps.push_back(gap);
+            gap = 0;
+        }
+        if (tick % 20 == 0) {
+            for (int id = 1; id < Deathmatch::participants; ++id) {
+                if (!match.alive(id)) {
+                    still[id] = 0;
+                    continue;
+                }
+                auto at = match.position(id);
+                ++traffic[sectorAt(at)];
+                ++samples;
+                still[id] = length(at - lastBot[id]) < .4f ? still[id] + 1 : 0;
+                if (still[id] >= 4)
+                    ++blockedSamples;
+                lastBot[id] = at;
+            }
+        }
+        if (tick > 400 && scene.placements[itemSlot].shown)
+            refilled = true;
+        const auto &body = scene.placements[scene.slots.corpses + Deathmatch::bodiesPerFighter];
+        if (tick == 43)
+            require(body.shown && body.frame > 0, "Missing fall animation");
+        if (tick == 110)
+            require(match.alive(1) && body.shown && body.frame == Deathmatch::deathClip.count * kSubFrames - 1,
+                    "Body must remain after its owner respawns");
+        if (tick == 150)
+            require(body.shown && body.frame >= Deathmatch::deathClip.count * kSubFrames, "Missing body decay");
+        if (tick == 175)
+            require(!body.shown, "Expired body still shown");
+        game.botReports.clear();
+        game.combat = {};
+        game.taken.clear();
+    }
+    require(travelled > 10 && shots > 0 && live > 0 && samples > 0, "Arena traversal did not exercise combat");
+    gaps.push_back(gap);
+    std::ranges::sort(gaps);
+    std::println(
+        "Tour: {:.0f} m, visibility {:.0f}%, empty interval p90 {:.1f} s / max {:.1f} s, busiest room {:.0f}% of bot "
+        "time, stationary 4s+ {:.1f}%, {} shots, {} weapon / {} ammo pickups, melee only in sight {:.1f} s",
+        travelled, 5.f * seenSteps / live, gaps[(gaps.size() - 1) * 9 / 10], gaps.back(),
+        100.f * std::ranges::max(traffic) / samples, 100.f * blockedSamples / samples, shots, arms, ammo, dry);
+    for (int id = 1; id < Deathmatch::participants; ++id)
+        botFrags += match.frags(id);
+    require(match.finished() && respawned && refilled && botFrags > playerRespawns + 1 && !game.complete &&
+                match.results().size() == Deathmatch::participants + 2,
+            "Incomplete arena match");
+    std::println(
+        "Deathmatch level {}, seed {}: 600 seconds, pickup refill, respawns, {} bot frags, final standings: PASS",
+        level + 1, seed, botFrags);
 }

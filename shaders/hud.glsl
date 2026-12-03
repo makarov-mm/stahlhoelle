@@ -195,7 +195,8 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         int rows=int(hud.screen.w),chosen=int(hud.screen.z);
         for(int i=0;i<rows;i++) {
             if(mode<1.5) {
-                float y=top+140.+42.*float(i);
+                float spacing=min(42., (res.y-top-205.)/max(1.,float(rows-1)));
+                float y=top+140.+spacing*float(i);
                 c=centred(c,p,middle,y,int(kMenuRow)+i,4.,i==chosen?0:4);
                 // A lozenge either side of the chosen row.
                 float reach=float(rowLength(int(kMenuRow)+i))*16.+22.;

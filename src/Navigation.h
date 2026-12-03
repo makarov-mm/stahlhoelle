@@ -16,9 +16,9 @@ class Navigation {
     explicit Navigation(const Scene &scene);
 
     // Way points for the feet from `from` to `to`, the start left out; empty if there is no way.
-    [[nodiscard]] std::vector<Vec3> route(Vec3 from, Vec3 to) const;
+    [[nodiscard]] std::vector<Vec3> route(Vec3 from, Vec3 to, float radius = 0) const;
     // True if the straight line from `a` to `b` can be walked.
-    [[nodiscard]] bool walkable(Vec3 a, Vec3 b) const;
+    [[nodiscard]] bool walkable(Vec3 a, Vec3 b, float radius = 0) const;
     // The standing height nearest to `feet` in its cell, or `feet.y` if nobody can stand there.
     [[nodiscard]] float ground(Vec3 feet) const;
 
@@ -30,14 +30,16 @@ class Navigation {
 
     using Node = std::int32_t; // cell * kLayers + layer, or negative for none
     [[nodiscard]] int cellAt(float x, float z) const;
-    [[nodiscard]] Node nodeAt(Vec3 feet, float reach) const;
+    [[nodiscard]] Node nodeAt(Vec3 feet, float reach, float radius = 0) const;
     // The node of the cell `dx`, `dz` away that can be stepped onto from `from`.
-    [[nodiscard]] Node neighbour(Node from, int dx, int dz) const;
+    [[nodiscard]] Node neighbour(Node from, int dx, int dz, float radius) const;
     [[nodiscard]] Vec3 centre(Node node) const;
 
     float x0_{}, z0_{};
     int nx_{}, nz_{};
     std::vector<std::array<float, kLayers>> heights_; // per cell, ascending
+    // Horizontal clearance around each standing cell, in centimetres.
+    std::vector<std::array<std::uint8_t, kLayers>> clearance_;
     // Scratch of the search; a mark equal to the current search number says the entry is in use.
     mutable std::vector<float> cost_;
     mutable std::vector<Node> parent_;

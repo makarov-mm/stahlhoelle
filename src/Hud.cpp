@@ -61,7 +61,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     }
     const Vec3 goal = kGoals[level];
     const auto encounter = encounters[level];
-    if (state.room == encounter.approach || state.room == encounter.chamber) {
+    if (scene.arenaLevel < 0 && (state.room == encounter.approach || state.room == encounter.chamber)) {
         unsigned count = 0;
         for (std::size_t i = 0; i < spawns.size() && count < std::size(packet.guards); ++i) {
             if (!spawns[i].portalGuard || spawnRooms[i] != encounter.approach)
@@ -100,7 +100,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     line(gpu::kTitleRow, "VERHÄNGNIS");
     if (state.screen == Screen::Game) {
         line(gpu::kSectorRow,
-             std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
+             !state.matchStatus.empty() ? state.matchStatus : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
         const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
         line(gpu::kModeRow,
              std::format("{}{}", mode, state.framesPerSecond ? std::format("  {} FPS", state.framesPerSecond) : ""));

@@ -1,4 +1,6 @@
 #include "Scene.h"
+#include "Deathmatch.h"
+#include <random>
 
 #include "Builder.h"
 #include "CampaignRooms.h"
@@ -33,6 +35,27 @@ Mesh blend(const Mesh &a, const Mesh &b, float t) {
         const Vertex &to = b.vertices[i];
         v.position = v.position + (to.position - v.position) * t;
         v.normal = normalize(v.normal + (to.normal - v.normal) * t);
+    }
+    return mesh;
+}
+
+// Break the grounded pose into patches. Faces in one patch keep their relative
+// positions as it settles and shrinks. All skins and bodies reuse the same frames.
+Mesh crumble(const Mesh &rest, float time) {
+    Mesh mesh = rest;
+    constexpr float cell = .23f;
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const auto a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+        const Vec3 centre =
+            (rest.vertices[a].position + rest.vertices[b].position + rest.vertices[c].position) * (1.f / 3);
+        const Vec3 pivot{(std::floor(centre.x / cell) + .5f) * cell, 0, (std::floor(centre.z / cell) + .5f) * cell};
+        const float noise = std::sin(pivot.x * 17.1f + pivot.z * 41.3f);
+        const float t = std::clamp((time - .16f * (1 + noise)) / .68f, 0.f, 1.f);
+        const float scale = std::max(.001f, 1.f - t * t * (3 - 2 * t));
+        const Vec3 scatter =
+            normalize(Vec3{pivot.x + .08f * noise, 0, pivot.z}) * (.24f * t) + Vec3{0, .20f * t * (1 - t), 0};
+        for (auto v : {a, b, c})
+            mesh.vertices[v].position = pivot + (rest.vertices[v].position - pivot) * scale + scatter;
     }
     return mesh;
 }
@@ -229,30 +252,62 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
     float loaded = 0;
 
     // ---- Enemies: a placement and a collision box each ----
-    std::array<Cast::Loaded, breeds.size()> bodies;
-    std::ranges::transform(breeds, bodies.begin(), [&](const Breed &breed) {
-        progress(loaded++ / animated);
-        return cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
-    });
-    for (auto mesh : bodies[static_cast<std::size_t>(Kind::Rotfish)].pictures) {
-        const auto &vertices = scene.meshes[mesh].vertices;
-        Box b{vertices.front().position, vertices.front().position};
-        for (auto &vertex : vertices) {
-            const auto v = vertex.position;
-            b.lo = {std::min(b.lo.x, v.x), std::min(b.lo.y, v.y), std::min(b.lo.z, v.z)};
-            b.hi = {std::max(b.hi.x, v.x), std::max(b.hi.y, v.y), std::max(b.hi.z, v.z)};
-        }
-        scene.fishFrames.push_back(b);
-    }
-    scene.slots.enemies = static_cast<unsigned>(scene.placements.size());
     scene.firstMovingBox = scene.collision.size();
-    for (const Spawn &spawn : spawns) {
-        cast.show(bodies[static_cast<std::size_t>(spawn.kind)], cast.slot());
-        const int level = sectors[sectorAt(spawn.post)].level;
-        for (std::size_t r = 0; r < sectors.size(); ++r)
-            if (sectors[r].level == level)
-                scene.solids[r].push_back(scene.collision.size());
-        scene.collision.push_back({spawn.post, spawn.post});
+    scene.slots.enemies = static_cast<unsigned>(scene.placements.size());
+    if (scene.arenaLevel >= 0) {
+        auto body = cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size());
+        constexpr std::array colours{208, 96, 176, 192, 144};
+        static_assert(colours.size() == Deathmatch::botCount);
+        std::array<Skin, Deathmatch::participants> uniforms{body.skin};
+        int id = 0;
+        for (int colour : colours) {
+            const auto skin = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing,
+                                        kCoarseSkin, 1, colour);
+            body.skin = {static_cast<unsigned>(scene.texels.size()), skin.width, skin.height};
+            scene.texels.insert(scene.texels.end(), skin.texels.begin(), skin.texels.end());
+            uniforms[++id] = body.skin;
+            cast.show(body, cast.slot());
+            for (std::size_t r = 0; r < sectors.size(); ++r)
+                if (sectors[r].level == scene.arenaLevel)
+                    scene.solids[r].push_back(scene.collision.size());
+            scene.collision.push_back({{0, -100, 0}, {0, -100, 0}});
+        }
+        auto corpse = cast.load("player.mdl", Stance::Standing, {&Deathmatch::deathClip, 1}, 0, kCoarseSkin);
+        const Mesh rest = scene.meshes[corpse.pictures.back()];
+        for (unsigned frame = 1; frame <= Deathmatch::crumbleFrames; ++frame) {
+            corpse.pictures.push_back(static_cast<unsigned>(scene.meshes.size()));
+            scene.meshes.push_back(crumble(rest, float(frame) / Deathmatch::crumbleFrames));
+        }
+        scene.slots.corpses = static_cast<unsigned>(scene.placements.size());
+        for (Skin uniform : uniforms) {
+            corpse.skin = uniform;
+            for (int n = 0; n < Deathmatch::bodiesPerFighter; ++n)
+                cast.show(corpse, cast.slot());
+        }
+    } else {
+        std::array<Cast::Loaded, breeds.size()> bodies;
+        std::ranges::transform(breeds, bodies.begin(), [&](const Breed &breed) {
+            progress(loaded++ / animated);
+            return cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
+        });
+        for (auto mesh : bodies[static_cast<std::size_t>(Kind::Rotfish)].pictures) {
+            const auto &vertices = scene.meshes[mesh].vertices;
+            Box b{vertices.front().position, vertices.front().position};
+            for (auto &vertex : vertices) {
+                const auto v = vertex.position;
+                b.lo = {std::min(b.lo.x, v.x), std::min(b.lo.y, v.y), std::min(b.lo.z, v.z)};
+                b.hi = {std::max(b.hi.x, v.x), std::max(b.hi.y, v.y), std::max(b.hi.z, v.z)};
+            }
+            scene.fishFrames.push_back(b);
+        }
+        for (const Spawn &spawn : spawns) {
+            cast.show(bodies[static_cast<std::size_t>(spawn.kind)], cast.slot());
+            const int level = sectors[sectorAt(spawn.post)].level;
+            for (std::size_t r = 0; r < sectors.size(); ++r)
+                if (sectors[r].level == level)
+                    scene.solids[r].push_back(scene.collision.size());
+            scene.collision.push_back({spawn.post, spawn.post});
+        }
     }
 
     // ---- Items ----
@@ -453,7 +508,7 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
 
 } // namespace
 
-Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress) {
+Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress, int arenaLevel) {
     const auto report = [&](float done) {
         if (progress)
             progress(done);
@@ -583,6 +638,20 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
                     fits = true;
                 }
             }
+    }
+    scene.arenaLevel = arenaLevel;
+    if (arenaLevel >= 0) {
+        std::vector<std::size_t> spots;
+        for (std::size_t i = 0; i < pickups.size(); ++i)
+            if (sectors[pickupRooms[i]].level == arenaLevel)
+                spots.push_back(i);
+        std::mt19937 rng(campaignSeed);
+        std::shuffle(spots.begin(), spots.end(), rng);
+        constexpr std::array stock{Item::SuperShotgun, Item::Health, Item::Nailgun, Item::Armour, Item::RocketLauncher,
+            Item::Shells, Item::SuperNailgun, Item::Health, Item::GrenadeLauncher, Item::Nails, Item::Thunderbolt,
+            Item::Rockets, Item::Health, Item::Cells, Item::Shotgun, Item::Shells};
+        for (std::size_t i = 0; i < spots.size(); ++i)
+            pickups[spots[i]].item = stock[i % stock.size()];
     }
     addWallPanels(scene, assets);
     if (currentLayout >= LayoutVersion::Strongholds)

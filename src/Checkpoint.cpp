@@ -28,7 +28,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 18; // of the field list in Checkpoint::fields
+constexpr int kVersion = 19; // of the field list in Checkpoint::fields
 constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
 
 // FNV-1a.
@@ -238,7 +238,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     for (auto &e : s.garrison_.enemies_) {
         v(e.mode, e.position, e.yaw, e.picture, e.placed, e.outbound, e.moving, e.aware, e.clock, e.rest, e.cooldown,
           e.replan, e.health, e.struck, e.strikes);
-        if (e.mode > Garrison::Mode::Dead || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
+        if (e.mode > Garrison::Mode::Evade || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
             return false;
     }
     for (auto &b : s.garrison_.projectiles_) {
@@ -295,7 +295,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
 }
 
 bool Checkpoint::save(Player &p, Station &s) {
-    if (!writable())
+    if (s.match || !writable())
         return false;
     std::ostringstream values;
     values.imbue(std::locale::classic());
@@ -375,7 +375,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const bool version15 = header == std::format("VERHAENGNIS 15 {}", sum);
     const bool version16 = header == std::format("VERHAENGNIS 16 {}", sum);
     const bool version17 = header == std::format("VERHAENGNIS 17 {}", sum);
-    if (!legacy && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
+    const bool version18 = header == std::format("VERHAENGNIS 18 {}", sum);
+    if (!legacy && !version18 && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
         !version11 && !version12 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);

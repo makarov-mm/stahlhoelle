@@ -114,6 +114,8 @@ class Garrison {
     void tick(Scene &scene, Vec3 player, float dt, Combat &combat);
     // Wounds the enemy that a shot from `eye` meets within `reach`; false if it meets none.
     bool shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float damage, Combat &combat);
+    // A round has already travelled this far. Nearby mobile enemies can react to its passage.
+    void reactToShot(const Scene &, Vec3 origin, Vec3 direction, float distance);
     // Distance at which the ray meets an enemy, or `limit`.
     [[nodiscard]] float nearest(const Scene &scene, Vec3 origin, Vec3 direction, float limit) const;
     // Wounds everybody within `radius` of an explosion, the more the nearer.
@@ -138,7 +140,7 @@ class Garrison {
 
   private:
     friend class Checkpoint;
-    enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead };
+    enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead, Evade };
     [[nodiscard]] static bool alive(Mode mode) { return mode != Mode::Dying && mode != Mode::Dead; }
     struct Enemy {
         Mode mode = Mode::Duty;
@@ -147,7 +149,7 @@ class Garrison {
         unsigned picture{};
         bool placed{}, outbound = true, moving{}, aware{};
         float clock{};    // seconds into the current clip
-        float rest{};     // seconds left to stand at the end of the beat
+        float rest{};     // rest on patrol, or recovery before another evasive step in combat
         float cooldown{}; // seconds until the next attack
         float replan{};   // seconds until the route is looked up again
         float health{};
@@ -162,12 +164,14 @@ class Garrison {
         bool grenade{};
         Kind owner{};
     };
-    void duty(std::size_t i, Vec3 player, float dt);
+    void duty(const Scene &, std::size_t i, Vec3 player, float dt);
     void hunt(const Scene &, std::size_t i, Vec3 player, bool sees, float dt);
     void attack(std::size_t i, Vec3 player, float dt, Combat &);
     void wound(std::size_t i, float damage, Combat &);
     // Moves enemy `i` towards `goal` unless the player or another enemy is in the way; true if it moved.
-    bool advance(std::size_t i, Vec3 goal, float speed, Vec3 player, float dt);
+    bool advance(const Scene &, std::size_t i, Vec3 goal, float speed, Vec3 player, float dt,
+                 bool keepFacing = false, bool steer = false);
+    bool clearStep(const Scene &, std::size_t i, Vec3 next, Vec3 player) const;
 
     std::vector<Enemy> enemies_ = std::vector<Enemy>(spawns.size());
     std::array<Projectile, 8> projectiles_{};

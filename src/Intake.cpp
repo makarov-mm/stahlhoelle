@@ -34,12 +34,14 @@ void turbine(Builder &b) {
         if (i % 3 == 0)
             b.tube(Amber, polar(a, 4.51f, .232f), polar(a, 4.51f, .245f), .047f, 8);
     }
+    b.group(b.room, Motion::Rotor);
     for (int i = 0; i < 15; ++i) {
         float a = tau * i / 15.f;
         b.quad(i % 3 == 0 ? RotorCopper : RotorSteel, polar(a, .88f, .22f), polar(a + .28f, 3.54f, -.34f),
                polar(a + .52f, 3.58f, -.56f), polar(a + .48f, 1.04f, -.12f));
         b.tube(RotorSteel, polar(a, .94f, .23f), polar(a + .28f, 3.54f, -.32f), .055f, 6);
     }
+    b.group(b.room);
     b.tube(Copper, hub + Vec3{0, 0, .12f}, hub + Vec3{0, 0, .68f}, .85f, 32);
     b.tube(Amber, hub + Vec3{0, 0, .69f}, hub + Vec3{0, 0, .73f}, .61f, 32);
     b.tube(Black, hub + Vec3{0, 0, .74f}, hub + Vec3{0, 0, .76f}, .40f, 32);

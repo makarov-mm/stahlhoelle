@@ -36,6 +36,7 @@ struct FrameState {
     bool portalReady{};
     bool dead{}; // the picture goes dark because the player has died
     std::string ammoName, weaponName;
+    std::string matchStatus;
     std::string message; // a notice below the top of the picture
     // The end of the level: how dark the picture has gone (0 .. 1) and what is written across it.
     float fade{};

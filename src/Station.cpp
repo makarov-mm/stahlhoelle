@@ -51,6 +51,7 @@ DoorSet Station::openDoors() const {
 
 DoorSet Station::lockedDoors() const {
     DoorSet mask;
+    if (match) return mask;
     for (std::size_t level = 0; level < kLocks.size(); ++level)
         if (!((loadout.keys >> level) & 1u))
             mask |= kLocks[level].doors;
@@ -83,7 +84,7 @@ void Station::notify(std::string_view text) {
 void Station::flash(Vec3 at, Vec3 rgb, float span) { flashes_[flashHead_++ % flashes_.size()] = {at, rgb, span, span}; }
 
 void Station::hurt(float damage) {
-    if (protection > 0 || damage <= 0)
+    if (dead || protection > 0 || damage <= 0)
         return;
     // Armour takes its share of every wound for as long as it lasts.
     damage *= std::array{.6f, 1.f, 1.35f, 1.8f}[static_cast<unsigned>(difficulty)];
@@ -230,15 +231,22 @@ void Station::collect(Scene &scene, Vec3 feet) {
     }
 }
 
-void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share) {
+void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share, int owner) {
     combat.heard.push_back({Noise::Blast, centre});
-    garrison_.blast(centre, radius, damage, combat);
+    if (match) {
+        for (int id = 0; id < Deathmatch::participants; ++id) {
+            const float part = 1 - length(match->position(id) + kChest - centre) / radius;
+            if (part > 0)
+                match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f));
+        }
+    } else
+        garrison_.blast(centre, radius, damage, combat);
     for (const auto wound : combat.blastWounds)
         effects_.bleed(wound, normalize(wound - centre));
     combat.blastWounds.clear();
     drop(combat.falls);
     props_.blast(centre, radius, damage);
-    if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0) {
+    if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0 && !match) {
         hurt(damage * share * part);
         recoil += .05f * part; // the blast jolts the view
     }
@@ -264,7 +272,7 @@ void Station::fly(Scene &scene, float dt) {
             const float reach = length(missile.velocity) * dt;
             const Scene::Hit wall = scene.strike(missile.position, direction, reach);
             const float prop = props_.nearest(missile.position, direction, wall.distance);
-            const float enemy = garrison_.nearest(scene, missile.position, direction, prop);
+            const float enemy = nearestFighter(scene, missile.position, direction, prop, missile.owner);
             missile.life -= dt;
             // A rocket bursts on whatever it meets, a grenade on an enemy or a prop, or when its time is up.
             const bool burst =
@@ -287,7 +295,7 @@ void Station::fly(Scene &scene, float dt) {
                 missile.life = 0;
                 const Gun &gun = gunOf(missile.grenade ? Weapon::GrenadeLauncher : Weapon::RocketLauncher);
                 explode(scene, missile.position - direction * .1f, missile.grenade ? kGrenadeRadius : kRocketRadius,
-                        gun.damage, kOwnShare);
+                        gun.damage, kOwnShare, missile.owner);
             }
         }
         Placement placement{.shown = missile.life > 0, .frame = missile.grenade ? 1u : 0u};
@@ -303,13 +311,13 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     placed_ = true;
     feet_ = feet;
     visited.set(sectorAt(feet));
-    if (!std::exchange(briefed_, true))
+    if (!match && !std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
     if (messageLife_ <= 0 && !complete && !dead)
         message.clear();
     sinceShot_ += dt;
-    if (dead && !scene.freezeFx)
+    if (dead && !match && !scene.freezeFx)
         effects_.tick(scene, dt);
     if (complete || dead)
         fade = std::min(1.f, fade + dt / kFadeTime);
@@ -331,7 +339,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     }
 
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
-    if (!scene.freezeFx && !complete && !dead) {
+    if (!scene.freezeFx && !complete && (!dead || match)) {
         elapsed += dt;
         for (auto &platform : scene.lifts) {
             const float cycle = std::fmod(elapsed, 12.f);
@@ -365,7 +373,10 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         spin_ = std::fmod(spin_ + dt, 2000.f);
         scene.rippleClock = std::fmod(scene.rippleClock + dt, 7200.f);
         Combat round;
-        garrison_.tick(scene, feet, dt, round);
+        if (match)
+            match->tick(*this, scene, feet, dt);
+        else
+            garrison_.tick(scene, feet, dt, round);
         drop(round.falls);
         combat.heard.append_range(round.heard);
         if (round.damage > 0)
@@ -381,7 +392,12 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
 
         // ---- Whoever is on foot pushes the loose props aside ----
         std::vector<Props::Walker> walkers{{feet, walked, kPlayerRadius, kPlayerHeight}};
-        const std::vector<Garrison::Body> enemies = garrison_.standing(level());
+        std::vector<Garrison::Body> enemies;
+        if (match) {
+            for (int id = 1; id < Deathmatch::participants; ++id)
+                if (match->alive(id)) enemies.push_back({match->position(id), .32f, 1.72f});
+        } else
+            enemies = garrison_.standing(level());
         for (std::size_t i = 0; i < enemies.size(); ++i) {
             const Vec3 was = i < trodden_.size() ? trodden_[i] : enemies[i].feet;
             Vec3 speed = dt > 0 ? (enemies[i].feet - was) * (1 / dt) : Vec3{};
@@ -398,7 +414,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         props_.shards.clear();
         effects_.tick(scene, dt);
         effects_.track(scene, feet, walked, dt);
-        collect(scene, feet);
+        if (!match) collect(scene, feet);
         // Lava burns whoever stands in it.
         scald_ = std::max(0.f, scald_ - dt);
         if (scald_ <= 0 && std::ranges::any_of(scene.lava, [&](const Box &pool) {
@@ -419,7 +435,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                 }
         }
         if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
-            std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
+            !match && std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             if (portalReady() && !dead) {
                 complete = true;
                 const Garrison::Tally tally = garrison_.tally(level());
@@ -486,7 +502,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
             refused = static_cast<int>(i);
         }
-        opening_[i] = !locked && (player || garrison_.hunting(doors[i], within));
+        opening_[i] = match || (!locked && (player || garrison_.hunting(doors[i], within)));
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
         Box &panel = scene.collision[scene.doorColliders[i]];
@@ -499,7 +515,7 @@ bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
     return (keys & (1u << stage)) && !garrison.guardsLeft(stage);
 }
 
-bool Station::portalReady() const { return portalOpen(level(), loadout.keys, garrison_); }
+bool Station::portalReady() const { return !match && portalOpen(level(), loadout.keys, garrison_); }
 
 void Station::advance() {
     complete = false;
@@ -515,7 +531,12 @@ void Station::select(Weapon weapon) {
         loadout.weapon = weapon;
 }
 
-float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach) {
+float Station::nearestFighter(const Scene &scene, Vec3 eye, Vec3 direction, float reach, int shooter) const {
+    int victim;
+    return match ? match->trace(eye, direction, reach, shooter, victim) : garrison_.nearest(scene, eye, direction, reach);
+}
+
+float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter) {
     // Follow the apparent sight line through the air/water boundary, just as the camera ray does.
     if (direction.y < -.01f) {
         const auto crosses = [&](const PoolSurface &water) {
@@ -532,18 +553,23 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
                 entry = t;
         if (entry > 0 && scene.castRay(eye, direction, entry) >= entry &&
             props_.nearest(eye, direction, entry) >= entry &&
-            garrison_.nearest(scene, eye, direction, entry) >= entry) {
+            nearestFighter(scene, eye, direction, entry, shooter) >= entry) {
             const Vec3 tangent{direction.x / 1.333f, 0, direction.z / 1.333f};
             const Vec3 submerged = tangent + Vec3{0, -std::sqrt(std::max(0.f, 1.f - dot(tangent, tangent))), 0};
-            return entry + shot(scene, eye + direction * entry + submerged * .012f, submerged, damage, reach - entry);
+            return entry + shot(scene, eye + direction * entry + submerged * .012f, submerged, damage, reach - entry, shooter);
         }
     }
     const Scene::Hit wall = scene.strike(eye, direction, reach);
     std::size_t prop = Props::kNone;
     Vec3 normal = wall.normal;
     const float limit = props_.nearest(eye, direction, wall.distance, &prop, &normal);
-    if (const float enemy = garrison_.nearest(scene, eye, direction, limit); enemy < limit) {
-        garrison_.shoot(scene, eye, direction, limit, damage, combat);
+    int victim = -1;
+    const float enemy = match ? match->trace(eye, direction, limit, shooter, victim) : garrison_.nearest(scene, eye, direction, limit);
+    if (!match && reach > 2.f)
+        garrison_.reactToShot(scene, eye, direction, enemy);
+    if (enemy < limit) {
+        if (match) match->damage(*this, victim, shooter, damage);
+        else garrison_.shoot(scene, eye, direction, limit, damage, combat);
         effects_.bleed(eye + direction * enemy, direction);
         drop(combat.falls);
         flash(eye + direction * (enemy - .2f), kWoundFlash, kFlashLife * 2); // the wound shows red for a moment
@@ -577,26 +603,36 @@ bool Station::fire(Scene &scene, const CameraView &view) {
     ++shots_;
     ++score.shots;
     recoil += gun.kick;
+    discharge(scene, view, loadout.weapon, 0);
+    return true;
+}
+
+void Station::discharge(Scene &scene, const CameraView &view, Weapon weapon, int shooter) {
+    const Gun &gun = gunOf(weapon);
     const Vec3 direction = normalize(view.forward), right = normalize(view.right);
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;
     if (gun.fire != Fire::Melee)
         flash(muzzle, gun.fire == Fire::Beam ? kArcFlash : kMuzzleFlash, kFlashLife);
     switch (gun.fire) {
     case Fire::Melee:
-        shot(scene, view.eye, direction, gun.damage, 1.8f);
+        shot(scene, view.eye, direction, gun.damage, 1.8f, shooter);
         break;
     case Fire::Ray:
-        shot(scene, view.eye, direction, gun.damage, kReach);
+        shot(scene, view.eye, direction, gun.damage, kReach, shooter);
         break;
     case Fire::TwinRay:
         for (const float side : {-.5f, .5f})
-            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach);
+            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach, shooter);
         break;
-    case Fire::Beam:
-        beamFrom_ = muzzle - normalize(view.up) * .1f;
-        beamEnd_ = view.eye + direction * shot(scene, view.eye, direction, gun.damage, kBeamReach);
-        flash(beamEnd_ - direction * .2f, kArcFlash, kFlashLife * 2);
+    case Fire::Beam: {
+        const auto end = view.eye + direction * shot(scene, view.eye, direction, gun.damage, kBeamReach, shooter);
+        if (!shooter) {
+            beamFrom_ = muzzle - normalize(view.up) * .1f;
+            beamEnd_ = end;
+        }
+        flash(end - direction * .2f, kArcFlash, kFlashLife * 2);
         break;
+    }
     case Fire::Grenade:
     case Fire::Rocket:
         if (const auto free = std::ranges::find_if(missiles_, [](const Missile &m) { return m.life <= 0; });
@@ -604,17 +640,16 @@ bool Station::fire(Scene &scene, const CameraView &view) {
             const Vec3 from = muzzle - normalize(view.up) * .12f;
             if (gun.fire == Fire::Grenade) {
                 // Lobbed a little above the line of sight.
-                *free = {from, normalize(direction + Vec3{0, .18f, 0}) * kGrenadeSpeed, kGrenadeFuse, 0, true};
+                *free = {from, normalize(direction + Vec3{0, .18f, 0}) * kGrenadeSpeed, kGrenadeFuse, 0, true, shooter};
             } else {
                 // From the muzzle towards what the sight is on.
                 const float wall = scene.castRay(view.eye, direction, kReach);
-                const Vec3 target = view.eye + direction * garrison_.nearest(scene, view.eye, direction, wall);
-                *free = {from, normalize(target - from) * kRocketSpeed, kRocketLife, 0, false};
+                const Vec3 target = view.eye + direction * nearestFighter(scene, view.eye, direction, wall, shooter);
+                *free = {from, normalize(target - from) * kRocketSpeed, kRocketLife, 0, false, shooter};
             }
         }
         break;
     }
-    return true;
 }
 
 void Station::hold(Scene &scene, const CameraView &view) {

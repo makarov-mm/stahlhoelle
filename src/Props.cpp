@@ -151,7 +151,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         wallIds_.erase(duplicates.begin(), duplicates.end());
         for (const auto i : wallIds_)
             bodies_.push_back(&walls_[i]);
-        world_.step(bodies_, std::min(dt, .05f));
+        world_.step(bodies_, std::min(double(dt), .05));
     }
 
     std::vector<Vec3> blown;

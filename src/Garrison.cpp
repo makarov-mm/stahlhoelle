@@ -50,29 +50,75 @@ float face(float &yaw, Vec3 heading, float dt) {
 
 } // namespace
 
-bool Garrison::advance(std::size_t i, Vec3 goal, float speed, Vec3 player, float dt) {
-    Enemy &enemy = enemies_[i];
-    const Breed &breed = breedOf(spawns[i].kind);
-    const Vec3 toGoal = goal - enemy.position;
-    if (face(enemy.yaw, toGoal, dt) > .6f)
+bool Garrison::clearStep(const Scene &scene, std::size_t i, Vec3 next, Vec3 player) const {
+    const Vec3 from = enemies_[i].position;
+    const auto &breed = breedOf(spawns[i].kind);
+    if (spawns[i].kind != Kind::Rotfish && !scene.navigation->walkable(from, next))
         return false;
-    const float distance = planar(toGoal), stride = std::min(distance, speed * dt);
-    Vec3 next = enemy.position + Vec3{toGoal.x, 0, toGoal.z} * (stride / std::max(distance, .0001f));
-    // The height follows the floor: quickly, but without jumping from step to step.
-    next.y += std::clamp(goal.y - next.y, -4.f * dt, 4.f * dt);
-    if (std::abs(player.y - next.y) < breed.height && planar(player - next) < kPersonalSpace)
-        return false;
-    for (auto j : levelPatrols[sectors[spawnRooms[i]].level])
-        if (j != i && alive(enemies_[j].mode) && std::abs(enemies_[j].position.y - next.y) < 1.5f &&
-            planar(enemies_[j].position - next) < .8f &&
-            planar(enemies_[j].position - next) < planar(enemies_[j].position - enemy.position))
+    const float radius = breed.halfWidth;
+    // The grid assumes open doors and a slim walker. Test the actual body before moving.
+    for (auto id : scene.solids[sectorAt(next)]) {
+        if (id >= scene.firstMovingBox)
+            continue;
+        const Box &b = scene.collision[id];
+        if (b.hi.y > next.y + .46f && b.lo.y < next.y + breed.height &&
+            next.x + radius > b.lo.x && next.x - radius < b.hi.x &&
+            next.z + radius > b.lo.z && next.z - radius < b.hi.z)
             return false;
-    enemy.position = next;
+    }
+    const auto closing = [&](Vec3 other, float spacing) {
+        const float gap = planar(next - other);
+        return gap < spacing && gap < planar(from - other);
+    };
+    if (std::abs(player.y - next.y) < breed.height && closing(player, std::max(kPersonalSpace, radius + .3f)))
+        return false;
+    for (auto j : levelPatrols[sectors[spawnRooms[i]].level]) {
+        const Enemy &other = enemies_[j];
+        if (j != i && other.placed && alive(other.mode) && std::abs(other.position.y - next.y) < 1.5f &&
+            closing(other.position, radius + breedOf(spawns[j].kind).halfWidth + .08f))
+            return false;
+    }
     return true;
 }
 
+bool Garrison::advance(const Scene &scene, std::size_t i, Vec3 goal, float speed, Vec3 player, float dt,
+                       bool keepFacing, bool steer) {
+    Enemy &enemy = enemies_[i];
+    const Vec3 delta = goal - enemy.position;
+    const float distance = planar(delta);
+    if (distance < .015f || dt <= 0 || (!keepFacing && face(enemy.yaw, delta, dt) > .6f))
+        return false;
+    const Vec3 forward{delta.x / distance, 0, delta.z / distance};
+    const Vec3 side{-forward.z, 0, forward.x};
+    const auto tryStep = [&](Vec3 dir) {
+        Vec3 next = enemy.position + dir * std::min(distance, speed * dt);
+        const float floor = spawns[i].kind == Kind::Rotfish ? goal.y : scene.navigation->ground(next);
+        next.y += std::clamp(floor - next.y, -4.f * dt, 4.f * dt);
+        if (!clearStep(scene, i, next, player))
+            return false;
+        enemy.position = next;
+        return true;
+    };
+    if (tryStep(forward))
+        return true;
+    if (steer) {
+        // Slide along the obstruction towards the waypoint before attempting a passing manoeuvre.
+        if (std::abs(forward.x) > .05f && std::abs(forward.z) > .05f) {
+            const Vec3 x{std::copysign(1.f, forward.x), 0, 0}, z{0, 0, std::copysign(1.f, forward.z)};
+            const bool xFirst = std::abs(forward.x) >= std::abs(forward.z);
+            if (tryStep(xFirst ? x : z) || tryStep(xFirst ? z : x))
+                return true;
+        }
+        const float hand = i % 2 ? 1.f : -1.f;
+        for (float lateral : {hand, -hand})
+            if (tryStep(forward * .42f + side * (.9075f * lateral)) || tryStep(side * lateral))
+                return true;
+    }
+    return false;
+}
+
 // An enemy that has not noticed anybody walks its beat or stands at the end of it.
-void Garrison::duty(std::size_t i, Vec3 player, float dt) {
+void Garrison::duty(const Scene &scene, std::size_t i, Vec3 player, float dt) {
     const Spawn &spawn = spawns[i];
     Enemy &enemy = enemies_[i];
     const Breed &breed = breedOf(spawn.kind);
@@ -80,7 +126,7 @@ void Garrison::duty(std::size_t i, Vec3 player, float dt) {
     bool moving = false;
     if (spawn.post != spawn.beat && enemy.rest <= 0) {
         const Vec3 goal = enemy.outbound ? spawn.beat : spawn.post;
-        moving = advance(i, goal, breed.walkSpeed, player, dt);
+        moving = advance(scene, i, goal, breed.walkSpeed, player, dt);
         if (planar(goal - enemy.position) < .02f) { // arrived: stand a while, then walk back
             enemy.outbound = !enemy.outbound;
             enemy.rest = kPause;
@@ -99,7 +145,7 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
     const float range = planar(toPlayer);
     enemy.cooldown = std::max(0.f, enemy.cooldown - dt);
     const bool ranged = breed.strike != Strike::Bite;
-    const bool inReach = ranged ? sees && range < kEngage : range < kBiteReach && std::abs(toPlayer.y) < 1.2f;
+    const bool inReach = sees && (ranged ? range < kEngage : range < kBiteReach && std::abs(toPlayer.y) < 1.2f);
     if (inReach && enemy.cooldown <= 0 && face(enemy.yaw, toPlayer, dt) < kAim) {
         enemy.mode = Mode::Attack;
         enemy.clock = 0;
@@ -121,39 +167,51 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
             enemy.outbound = !enemy.outbound;
         goal = {std::clamp(goal.x, water.center.x - water.w + .45f, water.center.x + water.w - .45f), spawns[i].post.y,
                 std::clamp(goal.z, water.center.z - water.d + .45f, water.center.z + water.d - .45f)};
-        moving = advance(i, goal, breed.runSpeed, player, dt);
+        moving = advance(scene, i, goal, breed.runSpeed, player, dt);
         enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
         return;
     }
-    const bool closeEnough = breed.runSpeed == 0 || (ranged ? sees && range < kHold : inReach);
-    if (closeEnough)
+    if (ranged && sees && range < kHold && breed.runSpeed > 0) {
         face(enemy.yaw, toPlayer, dt);
-    else {
-        // With the player in plain view and nothing to walk round, straight at him. Otherwise the route is
-        // looked up again when the player has left its end; the enemies take turns.
+        // Keep aiming while yielding ground or changing the angle between volleys.
+        if (range < 3.8f || enemy.cooldown > breed.pause * .35f) {
+            const Vec3 radial = normalize(Vec3{toPlayer.x, 0, toPlayer.z});
+            const Vec3 side{-radial.z, 0, radial.x};
+            const float hand = enemy.outbound ? 1.f : -1.f;
+            const Vec3 retreat = range < 3.8f ? radial * -.9f : Vec3{};
+            for (float sign : {hand, -hand}) {
+                const Vec3 dir = normalize(retreat + side * sign);
+                if (advance(scene, i, enemy.position + dir, breed.runSpeed * .78f, player, dt, true)) {
+                    enemy.outbound = sign > 0;
+                    moving = true;
+                    break;
+                }
+            }
+        }
+    } else if (breed.runSpeed > 0 && (ranged || !inReach)) {
         enemy.replan -= dt;
-        if (sees && scene.navigation->walkable(enemy.position, player))
-            enemy.way.assign(1, player);
-        else if (enemy.replan <= 0 && (enemy.way.empty() || planar(enemy.way.back() - player) > 1.f)) {
-            enemy.way = scene.navigation->route(enemy.position, player);
-            // If there is no way to him, there is no hurry to look for one again.
+        if (enemy.replan <= 0) {
+            if (sees && scene.navigation->walkable(enemy.position, player, breed.halfWidth + .08f))
+                enemy.way.assign(1, player);
+            else if (enemy.way.size() <= 1 || planar(enemy.way.back() - player) > .9f ||
+                     std::abs(enemy.way.back().y - player.y) > .55f ||
+                     !scene.navigation->walkable(enemy.position, enemy.way.front(), breed.halfWidth + .08f))
+                enemy.way = scene.navigation->route(enemy.position, player, breed.halfWidth + .08f);
             enemy.replan = (enemy.way.empty() ? 2.5f : kReplan) + .07f * float(i % 8);
         }
-        // Head for the farthest of the next way points that can be reached in a straight line.
-        while (enemy.way.size() > 1 && planar(enemy.way.front() - enemy.position) < .3f)
+        while (!enemy.way.empty() && planar(enemy.way.front() - enemy.position) < .22f &&
+               std::abs(enemy.way.front().y - enemy.position.y) < .5f)
             enemy.way.erase(enemy.way.begin());
         if (!enemy.way.empty()) {
             std::size_t ahead = 0;
             for (std::size_t k = 1; k < std::min<std::size_t>(enemy.way.size(), 8); ++k)
-                if (scene.navigation->walkable(enemy.position, enemy.way[k]))
+                if (scene.navigation->walkable(enemy.position, enemy.way[k], breed.halfWidth + .08f))
                     ahead = k;
             enemy.way.erase(enemy.way.begin(), enemy.way.begin() + static_cast<std::ptrdiff_t>(ahead));
-            Vec3 goal = enemy.way.front();
-            goal.y = scene.navigation->ground(enemy.position);
-            moving = advance(i, goal, breed.runSpeed, player, dt);
-        } else
-            face(enemy.yaw, toPlayer, dt);
-    }
+            moving = advance(scene, i, enemy.way.front(), breed.runSpeed, player, dt, false, true);
+        }
+    } else
+        face(enemy.yaw, toPlayer, dt);
     if (moving != std::exchange(enemy.moving, moving))
         enemy.clock = 0;
     enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
@@ -170,6 +228,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
     if (at >= steps) {
         enemy.mode = Mode::Hunt;
         enemy.cooldown = breed.pause;
+        enemy.outbound = !enemy.outbound;
         enemy.clock = 0;
         return;
     }
@@ -262,19 +321,41 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                 combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
                 if (enemy.mode == Mode::Duty)
                     enemy.mode = Mode::Hunt;
+                enemy.rest = 0;
             }
 
+            if (enemy.mode != Mode::Duty)
+                enemy.rest = std::max(0.f, enemy.rest - dt);
             enemy.clock += dt;
             switch (enemy.mode) {
             case Mode::Duty:
-                duty(i, player, dt);
+                duty(scene, i, player, dt);
                 break;
             case Mode::Hunt:
                 hunt(scene, i, player, sees, dt);
                 break;
             case Mode::Attack:
-                attack(i, player, dt, combat);
+                if (sees)
+                    attack(i, player, dt, combat);
+                else {
+                    enemy.mode = Mode::Hunt;
+                    enemy.clock = enemy.replan = 0;
+                    enemy.way.clear();
+                }
                 break;
+            case Mode::Evade: {
+                face(enemy.yaw, toPlayer, dt);
+                const bool ready = enemy.clock >= .12f;
+                const bool moving = ready && !enemy.way.empty() &&
+                    advance(scene, i, enemy.way.front(), breed.runSpeed * 1.2f, player, dt, true);
+                enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
+                if ((ready && !moving) || enemy.clock >= .52f) {
+                    enemy.mode = Mode::Hunt;
+                    enemy.clock = enemy.replan = 0;
+                    enemy.way.clear();
+                }
+                break;
+            }
             case Mode::Pain:
                 enemy.picture = picture(breed, Act::Pain, enemy.clock);
                 if (step(enemy.clock) >= breed.clip(Act::Pain).count) {
@@ -385,6 +466,43 @@ bool Garrison::shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float 
         return false;
     wound(hit, damage, combat);
     return true;
+}
+
+void Garrison::reactToShot(const Scene &scene, Vec3 origin, Vec3 direction, float distance) {
+    const Vec3 lateral = normalize(Vec3{-direction.z, 0, direction.x});
+    if (planar(lateral) < .5f)
+        return;
+    const Vec3 shooter = origin - Vec3{0, kPlayerEyes, 0};
+    for (auto i : levelPatrols[sectors[sectorAt(origin)].level]) {
+        Enemy &enemy = enemies_[i];
+        const Breed &breed = breedOf(spawns[i].kind);
+        if (!enemy.placed || (enemy.mode != Mode::Hunt && enemy.mode != Mode::Duty) ||
+            (enemy.aware && enemy.rest > 0) || breed.runSpeed < 3.f || spawns[i].kind == Kind::Rotfish)
+            continue;
+        const Vec3 chest = enemy.position + Vec3{0, breed.height * .55f, 0};
+        const float along = dot(chest - origin, direction);
+        if (along < 1.f || along > std::min(distance, kSight))
+            continue;
+        const Vec3 miss = chest - (origin + direction * along);
+        const float gap = length(miss);
+        if (gap > breed.halfWidth + .9f ||
+            scene.castRay(chest, -normalize(miss), gap) < gap)
+            continue;
+        const float side = dot(miss, lateral) >= 0 ? 1.f : -1.f;
+        for (float sign : {side, -side}) {
+            const Vec3 offset = lateral * sign;
+            const Vec3 goal = enemy.position + offset * 1.65f;
+            if (!clearStep(scene, i, enemy.position + offset * .45f, shooter) ||
+                !clearStep(scene, i, goal, shooter))
+                continue;
+            enemy.way.assign(1, goal);
+            enemy.mode = Mode::Evade;
+            enemy.aware = true;
+            enemy.rest = 2.4f + .16f * float(i % 5);
+            enemy.clock = 0;
+            break;
+        }
+    }
 }
 
 void Garrison::blast(Vec3 centre, float radius, float damage, Combat &combat) {
