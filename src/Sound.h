@@ -11,10 +11,11 @@
 #include <thread>
 #include <vector>
 
-// What can be heard. The first three are synthesized; the rest are recordings from LibreQuake, and a plain
-// tone stands in for any whose file is missing.
+// Footsteps and water sounds are synthesized. Recorded cues fall back to synthesis if a clip is missing.
 enum class Cue {
     Step,
+    MetalStep,
+    WadeStep,
     Splash,
     Trickle,
     Gate,   // a door moving; the variant is the kind of door

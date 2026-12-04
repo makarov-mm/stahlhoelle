@@ -23,7 +23,7 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
         const MeshRange &mesh = meshes.at(instance.mesh);
         instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
                                 .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
-                                             uint32_t(instance.motion == Motion::Lift)},
+                                             uint32_t(instance.motion == Motion::Lift || instance.motion == Motion::PumpGate)},
                                 .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
         // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
@@ -97,7 +97,7 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
         const Vec3 p = part.pivot;
         switch (part.motion) {
         case Motion::Rotor: { // about the turbine shaft, which runs along Z
-            const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
+            const float c = std::cos(state.rotor_angle), s = std::sin(state.rotor_angle);
             e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
             break;
         }
@@ -107,6 +107,24 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
             e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
             break;
         }
+        case Motion::PourSurface:
+            e.transform.matrix[1][3] = .44f * level_.casting.depth;
+            break;
+        case Motion::PourStream:
+            if (level_.casting.depth <= 0)
+                continue;
+            e.transform.matrix[1][1] = level_.casting.depth;
+            e.transform.matrix[1][3] = p.y * (1.f - level_.casting.depth);
+            break;
+        case Motion::PourBarrier:
+            e.transform.matrix[1][3] = 1.88f * level_.casting.depth;
+            break;
+        case Motion::PumpWater:
+            e.transform.matrix[1][3] = -level_.pump.depth;
+            break;
+        case Motion::PumpGate:
+            e.transform.matrix[1][3] = -3.3f * level_.pump.depth;
+            break;
         case Motion::Machine: {
             const auto pose = level_.machines[part.motionIndex].pose(level_.machineTime);
             e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},

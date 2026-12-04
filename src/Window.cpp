@@ -232,9 +232,11 @@ void Window::on_key_down(WPARAM key) {
     case VK_RETURN:
         input_.accept = true;
         break;
+    case VK_LEFT:
     case VK_UP:
         input_.step = -1;
         break;
+    case VK_RIGHT:
     case VK_DOWN:
         input_.step = 1;
         break;
@@ -425,9 +427,9 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
 std::wstring widen(std::string_view utf8) {
     if (utf8.empty())
         return {};
+
     const int size = static_cast<int>(utf8.size());
-    std::wstring result(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, nullptr, 0)),
-                        L'\0');
+    std::wstring result(static_cast<std::size_t>(MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, nullptr, 0)), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, result.data(), static_cast<int>(result.size()));
     return result;
 }
@@ -448,11 +450,10 @@ std::filesystem::path resource_directory() {
 }
 
 bool Window::held(HeldKey key) const {
-    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON};
+    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON, VK_SHIFT};
     return GetForegroundWindow() == hwnd_ && (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
 }
 
 void Window::warn_save() const {
-    MessageBoxW(hwnd_, L"Could not write the game save. Check available disk space and folder access.",
-                L"Verhängnis / save", MB_OK | MB_ICONWARNING);
+    MessageBoxW(hwnd_, L"Could not write the game save. Check available disk space and folder access.", L"Verhängnis / save", MB_OK | MB_ICONWARNING);
 }

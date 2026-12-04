@@ -37,6 +37,8 @@ void buildTempleWing(Builder &);
 void buildGlacierWing(Builder &);
 void buildOrbitalWing(Builder &);
 void buildInfernoWing(Builder &);
+void buildCastingFloor(Builder &, int room);
+void buildPumpHall(Builder &, int room, bool arena);
 void buildReservoirWing(Builder &);
 void build_archive_wing(Builder &);
 void buildCitadelWing(Builder &);

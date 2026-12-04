@@ -411,6 +411,22 @@ void buildWholeCampaign(Builder &b) {
         const auto stage = sectors[id].level;
         if (stage < 6 && id == starts[stage])
             continue;
+        if (id == encounters[1].chamber && currentLayout >= LayoutVersion::CastHouse && b.scene.arenaLevel < 0) {
+            buildCastingFloor(b, id);
+            continue;
+        }
+        if (stage == 6 && id == starts[6] && b.scene.arenaLevel == 6 && currentLayout >= LayoutVersion::Pumpworks) {
+            b.group(id);
+            shell(b, id, BasinTile, false, {Panel, Gunmetal, Copper});
+            dressReservoirRoom(b, id);
+            plaque(b, "SIDE PUMP", wallFrame(id, Side::zHi), 0, sectors[id].roof - 1, .10f);
+            continue;
+        }
+        if (stage == 6 && currentLayout >= LayoutVersion::Pumpworks && id != starts[6] &&
+            neighbours[starts[6]].test(id)) {
+            buildPumpHall(b, id, b.scene.arenaLevel == 6);
+            continue;
+        }
         const auto style = styles[id];
         const auto firstCollider = b.scene.collision.size();
         buildChamber(b, id, style, levelPalette(stage));

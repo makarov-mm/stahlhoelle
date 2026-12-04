@@ -37,7 +37,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 19; // of the field list in Checkpoint::fields
+constexpr int kVersion = 21; // of the field list in Checkpoint::fields
 constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
 
 // FNV-1a.
@@ -132,7 +132,7 @@ bool Checkpoint::writable() const {
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-          p.ladderDirection_);
+          p.ladder_direction_);
     if (format >= LayoutVersion::Compound)
         visit(s.visited);
     else {
@@ -146,6 +146,8 @@ template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station 
     auto weapon = static_cast<unsigned>(s.loadout.weapon);
     visit(s.loadout.health, s.loadout.armour, s.loadout.keys, weapon, s.protection, s.elapsed, s.score.shots,
           s.score.items, s.score.wounds);
+    if (format >= LayoutVersion::Pumpworks) visit(s.pumpSeconds);
+    if (format >= LayoutVersion::CastHouse) visit(s.pourProgress);
     s.loadout.weapon = static_cast<Weapon>(weapon);
     for (auto &value : s.loadout.ammo)
         visit(value);
@@ -437,7 +439,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const bool version16 = header == std::format("VERHAENGNIS 16 {}", sum);
     const bool version17 = header == std::format("VERHAENGNIS 17 {}", sum);
     const bool version18 = header == std::format("VERHAENGNIS 18 {}", sum);
-    if (!legacy && !version18 && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
+    const bool version19 = header == std::format("VERHAENGNIS 19 {}", sum);
+    const bool version20 = header == std::format("VERHAENGNIS 20 {}", sum);
+    if (!legacy && !version20 && !version19 && !version18 && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
         !version11 && !version12 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
         return false;
     std::istringstream values(payload);
@@ -474,7 +478,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
                                   : version15 ? LayoutVersion::Branched
                                   : version16 ? LayoutVersion::VariableHalls
                                               : version17 ? LayoutVersion::HallInteriors
-                                              : LayoutVersion::Strongholds;
+                                              : version18 || version19 ? LayoutVersion::Strongholds
+                                                                      : version20 ? LayoutVersion::Pumpworks : LayoutVersion::CastHouse;
         if (format < LayoutVersion::Wings || format > newestFormat)
             return false;
         if (savedSkill > Difficulty::Hell || !sequence(read, layout, 16000, [&](unsigned &n) { read(n); }) ||
@@ -486,7 +491,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         // Version 7 stored the original 52 sectors and 53 doors. Keep its checkpoint usable.
         std::uint64_t visits{};
         read(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-             p.ladderDirection_, visits);
+             p.ladder_direction_, visits);
         s.visited = SectorSet{visits};
         for (std::size_t i = 0; i < 53; ++i)
             read(s.phase_[i]);
@@ -505,9 +510,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     values >> std::ws;
     if (!values.eof())
         return false;
-    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || s.loadout.weapon >= Weapon::Count ||
+    if (p.ladder_direction_ < -1 || p.ladder_direction_ > 1 || s.loadout.weapon >= Weapon::Count ||
         !s.loadout.owned[static_cast<std::size_t>(s.loadout.weapon)] || s.loadout.armour < 0 ||
-        s.loadout.armour > kArmourSuit || (s.loadout.keys >> kLevels) != 0 || s.elapsed < 0 ||
+        s.loadout.armour > kArmourSuit || (s.loadout.keys >> kLevels) != 0 || s.elapsed < 0 || s.pumpSeconds < 0 || s.pumpSeconds > Station::pumpCycle || s.pourProgress<0 || s.pourProgress>1 ||
         !s.loadout.owned[static_cast<std::size_t>(Weapon::Axe)] || s.loadout.health <= 0 ||
         s.loadout.health > kMaxHealth || s.protection < 0 || s.protection > 30 ||
         std::ranges::any_of(s.phase_, [](float phase) { return phase < 0 || phase > 1; }))
@@ -532,6 +537,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             WorldImage previous;
             previous.capture(scene);
             const auto oldFlashes = scene.flashes;
+            const float oldDepth = scene.pump.depth;
+            const float oldPour = scene.casting.depth;
             const float oldMachineTime = scene.machineTime;
             bool applied = false;
             try {
@@ -546,6 +553,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
                     throw std::logic_error("Could not reconstruct the active campaign");
                 scene.flashes = oldFlashes;
                 scene.machineTime = oldMachineTime;
+                scene.setPumpDepth(oldDepth);
+                scene.setPour(oldPour);
                 return false;
             }
         }
@@ -569,6 +578,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         s.props_.items_ = std::move(saved);
         scene.flashes.clear();
         scene.machineTime = s.elapsed;
+        scene.setPumpDepth(s.pumpDepth());
+        scene.setPour(s.pourProgress);
         station = std::move(s);
         player = p;
         return true;

@@ -759,7 +759,7 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     }
 
     previous_ = state;
-    waveTick_ += state.waveSteps;
+    waveTick_ += state.wave_steps;
     ++frameIndex_;
     ++accumulatedFrames_;
     return true;
@@ -776,7 +776,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     // the game places. A change of sector, a door that opens or shuts on another sector, or a change of the
     // placements changes the list of instances, which takes a full build.
     const bool relisted = state.revision != previous_.revision || RenderScene::sectorsInView(state) != RenderScene::sectorsInView(previous_);
-    if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
+    if (relisted || state.time != previous_.time || state.rotor_angle != previous_.rotor_angle ||
         state.lift != previous_.lift)
         updateScene(commandBuffer, state, relisted);
 
@@ -796,7 +796,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     };
     pipelineBarrier(commandBuffer, beforeTrace);
 
-    const gpu::HudPacket packet = hudPacket(view, state, level_);
+    const gpu::HudPacket packet = hud_packet(view, state, level_);
     constexpr auto readers = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     memoryBarrier(commandBuffer, readers | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
@@ -813,7 +813,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
                             nullptr);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavePipeline_);
     // Water: one dispatch per simulation step; only the first carries the new splash.
-    for (std::uint32_t i = 0; i < state.waveSteps; ++i) {
+    for (std::uint32_t i = 0; i < state.wave_steps; ++i) {
         memoryBarrier(
             commandBuffer, VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
             VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -826,7 +826,7 @@ void Renderer::record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, c
     }
     memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
-    constants.counters.z = waveTick_ + state.waveSteps;
+    constants.counters.z = waveTick_ + state.wave_steps;
     push();
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline_);
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipelineLayout_, 0, 1,

@@ -9,7 +9,7 @@ struct Input {
     bool accept{}, back{}; // Enter; Esc
 };
 
-enum class HeldKey { Forward, Backward, Left, Right, Map, Fire };
+enum class HeldKey { Forward, Backward, Left, Right, Map, Fire, Walk };
 struct PixelSize {
     unsigned width{}, height{};
 };

@@ -508,6 +508,30 @@ void cast(Scene &scene, const std::filesystem::path &assets, const std::function
 
 } // namespace
 
+StepSurface Scene::footSurface(Vec3 feet) const {
+    const int room = sectorAt(feet);
+    const bool wet =
+        (std::abs(feet.x) < gpu::kPoolHalfX && std::abs(feet.z) < gpu::kPoolHalfZ && feet.y < gpu::kWaterY) ||
+        std::ranges::any_of(pools, [&](const PoolSurface &p) {
+            return p.room == room && std::abs(feet.x - p.center.x) < p.w && std::abs(feet.z - p.center.z) < p.d &&
+                   feet.y < p.center.y;
+        });
+    if (wet)
+        return StepSurface::Water;
+    float closest = .19f;
+    auto surface = StepSurface::Air;
+    for (auto i : solids[room]) {
+        const auto &box = collision[i];
+        const float gap = std::abs(feet.y - box.hi.y);
+        if (gap >= closest || feet.x < box.lo.x - .06f || feet.x > box.hi.x + .06f || feet.z < box.lo.z - .06f ||
+            feet.z > box.hi.z + .06f)
+            continue;
+        closest = gap;
+        surface = std::ranges::binary_search(metalDecks, i) ? StepSurface::Metal : StepSurface::Concrete;
+    }
+    return surface;
+}
+
 Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress, int arenaLevel) {
     const auto report = [&](float done) {
         if (progress)
@@ -517,6 +541,22 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     if (currentLayout >= LayoutVersion::Strongholds)
         spawns = plannedPatrols;
     Builder base;
+    base.scene.arenaLevel = arenaLevel;
+    if (arenaLevel == 6) {
+        auto &rooms = base.scene.arenaRooms;
+        rooms.reset();
+        std::vector<int> queue{sector::spillway};
+        rooms.set(queue.front());
+        for (std::size_t i = 0; i < queue.size() && queue.size() < 8; ++i)
+            for (auto link : roomDoors[queue[i]]) {
+                const auto &door = doors[link];
+                const int next = door.a == queue[i] ? door.b : door.a;
+                if (!rooms[next] && queue.size() < 8) {
+                    rooms.set(next);
+                    queue.push_back(next);
+                }
+            }
+    }
     if (currentLayout != LayoutVersion::Wings)
         buildWholeCampaign(base);
     else {
@@ -549,7 +589,15 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
         buildGeneratedRooms(base);
     }
     for (int i = 0; i < static_cast<int>(doors.size()); ++i)
+    {
         portal(base, i);
+        const auto &d = doors[i];
+        if (base.scene.arenaRooms[d.a] != base.scene.arenaRooms[d.b]) {
+            const Vec3 at{d.x, floorY, d.z};
+            const Vec3 half = d.alongX ? Vec3{3,0,.24f} : Vec3{.24f,0,3};
+            base.block(at-half, at+half+Vec3{0,doorHeight,0});
+        }
+    }
     Scene scene = base.finish();
     // Reserve room on both sides of each panel for a player approaching the door sensor.
     for (auto &prop : scene.props) {
@@ -643,7 +691,7 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
     if (arenaLevel >= 0) {
         std::vector<std::size_t> spots;
         for (std::size_t i = 0; i < pickups.size(); ++i)
-            if (sectors[pickupRooms[i]].level == arenaLevel)
+            if (scene.arenaRooms[pickupRooms[i]] && sectors[pickupRooms[i]].level == arenaLevel)
                 spots.push_back(i);
         std::mt19937 rng(campaignSeed);
         std::shuffle(spots.begin(), spots.end(), rng);
@@ -652,6 +700,30 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
             Item::Rockets, Item::Health, Item::Cells, Item::Shotgun, Item::Shells};
         for (std::size_t i = 0; i < spots.size(); ++i)
             pickups[spots[i]].item = stock[i % stock.size()];
+    }
+    if (scene.pump.room >= 0) {
+        // Reuse supply slots so saves and item counters keep their indexing.
+        const auto place = [&](std::size_t i, Vec3 point) {
+            pickups[i].at = point;
+            pickupRooms[i] = sectorAt(point);
+        };
+        bool cache = false, annex = false, bridge = false;
+        for (std::size_t i = 0; i < pickups.size(); ++i) {
+            if (sectors[pickupRooms[i]].level != 6 || !scene.arenaRooms[pickupRooms[i]])
+                continue;
+            const auto item = pickups[i].item;
+            if (!cache && item == (arenaLevel == 6 ? Item::RocketLauncher : Item::Shells)) {
+                place(i, scene.pump.lowerCache);
+                cache = true;
+            } else if (arenaLevel == 6 && !bridge && item == Item::Nails) {
+                place(i, scene.pump.overlook);
+                bridge = true;
+            } else if (!annex && item == Item::Health) {
+                place(i,
+                      arenaLevel == 6 ? kArrivals[6].feet + Vec3{0, 0, -3} : scene.pump.lowerCache + Vec3{0, 0, 1.2f});
+                annex = true;
+            }
+        }
     }
     addWallPanels(scene, assets);
     if (currentLayout >= LayoutVersion::Strongholds)

@@ -5,107 +5,107 @@
 #include <utility>
 
 namespace {
+    constexpr float F = floorY;
+    constexpr float kRackInset = .275f + .42f; // from a wall plane to the middle of a rack against it
+    constexpr Vec3 kCoolWhite{14, 17, 20}, kWarm{16, 6, 1.5f}, kTeal{1.5f, 9, 8};
 
-constexpr float F = floorY;
-constexpr float kRackInset = .275f + .42f; // from a wall plane to the middle of a rack against it
-constexpr Vec3 kCoolWhite{14, 17, 20}, kWarm{16, 6, 1.5f}, kTeal{1.5f, 9, 8};
+    // Two-tier bunk; its head stands against a wall and `foot` points into the room.
+    void bunk(Builder &b, const Vec3& head, const Vec3& foot) {
+        const Frame f = facing(head, foot);
+        constexpr float length = 2.1f, width = .95f;
 
-// Two-tier bunk; its head stands against a wall and `foot` points into the room.
-void bunk(Builder &b, Vec3 head, Vec3 foot) {
-    const Frame f = facing(head, foot);
-    constexpr float length = 2.1f, width = .95f;
-    for (const float side : {-1.f, 1.f})
-        for (const float out : {.04f, length - .04f})
-            b.tube(Iron, f.at(side * (width * .5f - .04f), 0, out), f.at(side * (width * .5f - .04f), 1.95f, out),
-                   .035f, 6);
-    for (const float y : {.45f, 1.45f}) {
-        b.box(Gunmetal, f.at(0, y, length * .5f), f.size(width, .08f, length));
-        b.box(Olive, f.at(0, y + .1f, length * .5f + .1f), f.size(width - .1f, .12f, length - .3f));
-        b.box(Pearl, f.at(0, y + .13f, .3f), f.size(width - .3f, .1f, .4f));
-    }
-    b.block(f.at(-width * .5f, 0, 0), f.at(width * .5f, 1.95f, length));
-    crate(b, f.at(0, 0, length + .35f), f.size(.8f, .45f, .5f), Olive);
-}
-
-// Mess table with a bench on either side, along X.
-void messTable(Builder &b, Vec3 base) {
-    constexpr float length = 5;
-    b.box(Pearl, base + Vec3{0, .78f, 0}, {length, .06f, .9f});
-    for (const float end : {-1.f, 1.f}) {
-        b.box(Iron, base + Vec3{end * (length * .5f - .3f), .375f, 0}, {.08f, .75f, .7f});
         for (const float side : {-1.f, 1.f})
-            b.box(Iron, base + Vec3{end * (length * .5f - .3f), .21f, side * .85f}, {.08f, .42f, .3f});
-    }
-    for (const float side : {-1.f, 1.f})
-        b.box(Gunmetal, base + Vec3{0, .45f, side * .85f}, {length, .06f, .34f});
-    b.block(base - Vec3{length * .5f, 0, 1.02f}, base + Vec3{length * .5f, .81f, 1.02f});
-}
+            for (const float out : {.04f, length - .04f})
+                b.tube(Iron, f.at(side * (width * .5f - .04f), 0, out), f.at(side * (width * .5f - .04f), 1.95f, out),.035f, 6);
 
-// Turbo-generator with its axis along Z, `base` under the middle of its plinth.
-void generator(Builder &b, Vec3 base, std::string_view name) {
-    constexpr float length = 8, r = 1.9f;
-    const Vec3 axis = base + Vec3{0, .6f + r + .15f, 0};
-    b.box(Slate, base + Vec3{0, .3f, 0}, {4.8f, .6f, length + .8f}, true);
-    b.tube(Gunmetal, axis - Vec3{0, 0, length * .5f}, axis + Vec3{0, 0, length * .5f}, r, 32);
-    for (const float end : {-1.f, 1.f}) {
-        const Vec3 cap = axis + Vec3{0, 0, end * length * .5f};
-        b.tube(Copper, cap, cap + Vec3{0, 0, end * .3f}, r * .72f, 28);
-        b.tube(Iron, cap + Vec3{0, 0, end * .3f}, cap + Vec3{0, 0, end * .55f}, r * .28f, 16);
-        b.box(Iron, {cap.x, (cap.y + base.y) * .5f, cap.z - end * .5f}, {3.4f, cap.y - base.y, .4f});
-    }
-    for (int k = -3; k <= 3; ++k) {
-        const Vec3 at = axis + Vec3{0, 0, float(k) * .95f};
-        b.tube(k % 2 ? Copper : Iron, at - Vec3{0, 0, .09f}, at + Vec3{0, 0, .09f}, r + .07f, 32);
-    }
-    b.tube(Iron, axis + Vec3{0, r - .1f, 1.6f}, axis + Vec3{0, r + 1.5f, 1.6f}, .45f, 14);
-    b.block(base - Vec3{r, 0, length * .5f + .55f}, axis + Vec3{r, r, length * .5f + .55f});
-    for (const float side : {-1.f, 1.f}) {
-        const Vec3 panel = base + Vec3{side * 2.41f, .34f, 0};
-        b.box(Jade, panel + Vec3{0, 0, -2.4f}, {.02f, .1f, 1.6f});
-        b.box(Amber, panel + Vec3{0, 0, 2.4f}, {.02f, .1f, 1.6f});
-        label(b, name, axis + Vec3{side * (r + .03f), .1f, 0}, {side, 0, 0}, .1f);
-        b.light(base + Vec3{side * 3.1f, 1.f, -2.4f}, kTeal, .25f);
-    }
-}
-
-// Transformer against the east wall.
-void transformer(Builder &b, Vec3 base) {
-    b.box(Enamel, base + Vec3{0, 1.2f, 0}, {2.f, 2.4f, 2.6f}, true);
-    for (int k = -3; k <= 3; ++k)
-        b.box(Gunmetal, base + Vec3{-1.06f, 1.2f, float(k) * .36f}, {.12f, 2.f, .1f});
-    for (const float z : {-.8f, 0.f, .8f}) {
-        b.tube(Pearl, base + Vec3{0, 2.4f, z}, base + Vec3{0, 3.1f, z}, .11f, 10);
-        for (const float y : {2.55f, 2.75f, 2.95f})
-            b.tube(Pearl, base + Vec3{0, y, z}, base + Vec3{0, y + .05f, z}, .2f, 12);
-        b.tube(Copper, base + Vec3{0, 3.1f, z}, base + Vec3{1.4f, 3.1f, z}, .04f, 6);
-    }
-    b.box(Stripe, base + Vec3{-1.02f, .3f, 0}, {.02f, .3f, 2.6f});
-}
-
-// Pallet shelving against a wall of constant Z; `n` points into the room.
-void shelving(Builder &b, Vec3 base, Vec3 n, float length) {
-    const Frame f = facing(base, n);
-    constexpr float depth = 1.2f, height = 4.2f;
-    const int bays = static_cast<int>(length / 2.6f);
-    for (int i = 0; i <= bays; ++i)
-        for (const float out : {-depth * .5f + .05f, depth * .5f - .05f}) {
-            const float along = (float(i) / float(bays) - .5f) * length;
-            b.tube(Stripe, f.at(along, 0, out), f.at(along, height, out), .05f, 6);
+        for (const float y : {.45f, 1.45f}) {
+            b.box(Gunmetal, f.at(0, y, length * .5f), f.size(width, .08f, length));
+            b.box(Olive, f.at(0, y + .1f, length * .5f + .1f), f.size(width - .1f, .12f, length - .3f));
+            b.box(Pearl, f.at(0, y + .13f, .3f), f.size(width - .3f, .1f, .4f));
         }
-    for (const float y : {.1f, 1.6f, 3.1f}) {
-        b.box(Gunmetal, f.at(0, y, 0), f.size(length, .08f, depth));
-        for (int i = 0; i < bays; ++i) {
-            const float along = (float(i) + .5f) / float(bays) * length - length * .5f;
-            const bool tall = (i + static_cast<int>(y * 2)) % 3 == 0;
-            if ((i + static_cast<int>(y)) % 4 != 3)
-                crate(b, f.at(along + (tall ? .3f : -.2f), y + .04f, 0), {tall ? 1.f : 1.5f, tall ? 1.1f : .8f, .9f},
-                      (i + static_cast<int>(y)) % 2 ? Olive : Copper);
+
+        b.block(f.at(-width * .5f, 0, 0), f.at(width * .5f, 1.95f, length));
+        crate(b, f.at(0, 0, length + .35f), f.size(.8f, .45f, .5f), Olive);
+    }
+
+    // Mess table with a bench on either side, along X.
+    void messTable(Builder &b, Vec3 base) {
+        constexpr float length = 5;
+        b.box(Pearl, base + Vec3{0, .78f, 0}, {length, .06f, .9f});
+        for (const float end : {-1.f, 1.f}) {
+            b.box(Iron, base + Vec3{end * (length * .5f - .3f), .375f, 0}, {.08f, .75f, .7f});
+            for (const float side : {-1.f, 1.f})
+                b.box(Iron, base + Vec3{end * (length * .5f - .3f), .21f, side * .85f}, {.08f, .42f, .3f});
+        }
+        for (const float side : {-1.f, 1.f})
+            b.box(Gunmetal, base + Vec3{0, .45f, side * .85f}, {length, .06f, .34f});
+        b.block(base - Vec3{length * .5f, 0, 1.02f}, base + Vec3{length * .5f, .81f, 1.02f});
+    }
+
+    // Turbo-generator with its axis along Z, `base` under the middle of its plinth.
+    void generator(Builder &b, Vec3 base, std::string_view name) {
+        constexpr float length = 8, r = 1.9f;
+        const Vec3 axis = base + Vec3{0, .6f + r + .15f, 0};
+        b.box(Slate, base + Vec3{0, .3f, 0}, {4.8f, .6f, length + .8f}, true);
+        b.tube(Gunmetal, axis - Vec3{0, 0, length * .5f}, axis + Vec3{0, 0, length * .5f}, r, 32);
+        for (const float end : {-1.f, 1.f}) {
+            const Vec3 cap = axis + Vec3{0, 0, end * length * .5f};
+            b.tube(Copper, cap, cap + Vec3{0, 0, end * .3f}, r * .72f, 28);
+            b.tube(Iron, cap + Vec3{0, 0, end * .3f}, cap + Vec3{0, 0, end * .55f}, r * .28f, 16);
+            b.box(Iron, {cap.x, (cap.y + base.y) * .5f, cap.z - end * .5f}, {3.4f, cap.y - base.y, .4f});
+        }
+        for (int k = -3; k <= 3; ++k) {
+            const Vec3 at = axis + Vec3{0, 0, float(k) * .95f};
+            b.tube(k % 2 ? Copper : Iron, at - Vec3{0, 0, .09f}, at + Vec3{0, 0, .09f}, r + .07f, 32);
+        }
+        b.tube(Iron, axis + Vec3{0, r - .1f, 1.6f}, axis + Vec3{0, r + 1.5f, 1.6f}, .45f, 14);
+        b.block(base - Vec3{r, 0, length * .5f + .55f}, axis + Vec3{r, r, length * .5f + .55f});
+        for (const float side : {-1.f, 1.f}) {
+            const Vec3 panel = base + Vec3{side * 2.41f, .34f, 0};
+            b.box(Jade, panel + Vec3{0, 0, -2.4f}, {.02f, .1f, 1.6f});
+            b.box(Amber, panel + Vec3{0, 0, 2.4f}, {.02f, .1f, 1.6f});
+            label(b, name, axis + Vec3{side * (r + .03f), .1f, 0}, {side, 0, 0}, .1f);
+            b.light(base + Vec3{side * 3.1f, 1.f, -2.4f}, kTeal, .25f);
         }
     }
-    b.block(f.at(-length * .5f, 0, -depth * .5f), f.at(length * .5f, height, depth * .5f));
-}
 
-} // namespace
+    // Transformer against the east wall.
+    void transformer(Builder &b, Vec3 base) {
+        b.box(Enamel, base + Vec3{0, 1.2f, 0}, {2.f, 2.4f, 2.6f}, true);
+        for (int k = -3; k <= 3; ++k)
+            b.box(Gunmetal, base + Vec3{-1.06f, 1.2f, float(k) * .36f}, {.12f, 2.f, .1f});
+        for (const float z : {-.8f, 0.f, .8f}) {
+            b.tube(Pearl, base + Vec3{0, 2.4f, z}, base + Vec3{0, 3.1f, z}, .11f, 10);
+            for (const float y : {2.55f, 2.75f, 2.95f})
+                b.tube(Pearl, base + Vec3{0, y, z}, base + Vec3{0, y + .05f, z}, .2f, 12);
+            b.tube(Copper, base + Vec3{0, 3.1f, z}, base + Vec3{1.4f, 3.1f, z}, .04f, 6);
+        }
+        b.box(Stripe, base + Vec3{-1.02f, .3f, 0}, {.02f, .3f, 2.6f});
+    }
+
+    // Pallet shelving against a wall of constant Z; `n` points into the room.
+    void shelving(Builder &b, Vec3 base, Vec3 n, float length) {
+        const Frame f = facing(base, n);
+        constexpr float depth = 1.2f, height = 4.2f;
+        const int bays = static_cast<int>(length / 2.6f);
+        for (int i = 0; i <= bays; ++i)
+            for (const float out : {-depth * .5f + .05f, depth * .5f - .05f}) {
+                const float along = (float(i) / float(bays) - .5f) * length;
+                b.tube(Stripe, f.at(along, 0, out), f.at(along, height, out), .05f, 6);
+            }
+        for (const float y : {.1f, 1.6f, 3.1f}) {
+            b.box(Gunmetal, f.at(0, y, 0), f.size(length, .08f, depth));
+            for (int i = 0; i < bays; ++i) {
+                const float along = (float(i) + .5f) / float(bays) * length - length * .5f;
+                const bool tall = (i + static_cast<int>(y * 2)) % 3 == 0;
+                if ((i + static_cast<int>(y)) % 4 != 3)
+                    crate(b, f.at(along + (tall ? .3f : -.2f), y + .04f, 0), {tall ? 1.f : 1.5f, tall ? 1.1f : .8f, .9f},
+                          (i + static_cast<int>(y)) % 2 ? Olive : Copper);
+            }
+        }
+        b.block(f.at(-length * .5f, 0, -depth * .5f), f.at(length * .5f, height, depth * .5f));
+    }
+}
 
 void buildBarracks(Builder &b) {
     constexpr int id = sector::barracks;
@@ -285,6 +285,7 @@ void buildDepot(Builder &b) {
 
     pipes(b, west, -12.f, 12.f, 6.2f, 2);
     plaque(b, "CARGO DEPOT", north, -8.f, 7.6f, .2f);
+
     for (const float x : {86.f, 96.15f, 106.5f})
         for (const float z : {14.5f, 29.f})
             hangingLamp(b, {x, 7.6f, z}, s.roof, false, Ivory, {17, 19, 22}, x < 90 && z > 20);

@@ -86,13 +86,13 @@ void buildLaboratory(Builder &b) {
     shell(b, id, Tile, false);
     const Frame south = wallFrame(id, Side::zHi), west = wallFrame(id, Side::xLo), east = wallFrame(id, Side::xHi);
 
-    // ---- Specimen tanks along the far wall ----
+    // Specimen tanks along the far wall
     for (int i = 0; i < 6; ++i) {
-        const float x = (i < 3 ? 48.f : 64.3f) + float(i % 3) * 5;
+        const float x = (i < 3 ? 48.f : 64.3f) + static_cast<float>(i % 3) * 5;
         specimenTank(b, {x, F, 35.3f}, i % 2 ? Jade : Violet, i % 2 ? kTeal : kPurple);
     }
 
-    // ---- Containment cell in the middle: glass on three sides, an operating slab inside ----
+    // Containment cell in the middle: glass on three sides, an operating slab inside
     constexpr float x0 = 57.4f, x1 = 64.9f, z0 = 20.6f, z1 = 24.6f, top = 3.6f;
     for (const float x : {x0, x1})
         for (const float z : {z0, z1})
@@ -108,7 +108,7 @@ void buildLaboratory(Builder &b) {
     b.box(Violet, {61.15f, F + top - .02f, 22.6f}, {2.6f, .04f, .5f});
     b.light({61.15f, F + 2.6f, 22.6f}, kPurple, .4f);
 
-    // ---- Benches along the near wall, cabinets by the door to the depot ----
+    // Benches along the near wall, cabinets by the door to the depot
     for (const float z : {15.f, 18.4f, 28.f, 31.4f})
         desk(b, facing({s.x0 + 2.2f, F, z}, {-1, 0, 0}), z < 20 ? Violet : Jade);
     for (int i = 0; i < 8; ++i)
@@ -132,9 +132,10 @@ void buildLaboratory(Builder &b) {
     b.box(Gunmetal, west.at(0, F + 1.6f, .03f), west.size(3.4f, 2.2f, .06f));
     b.box(Silver, west.at(0, F + 1.6f, .07f), west.size(3.2f, 2.f, .04f));
     b.box(Pearl, west.at(0, F + .85f, .3f), west.size(1.2f, .14f, .5f));
+
     for (const float x : {50.f, 61.15f, 72.3f})
         for (const float z : {16.5f, 29.5f})
-            hangingLamp(b, {x, 6.6f, z}, s.roof, true, Ivory, {13, 14, 19}, x > 70 && z > 20);
+            hangingLamp(b, {.x = x, .y = 6.6f, .z = z}, s.roof, true, Ivory, {.x = 13, .y = 14, .z = 19}, x > 70 && z > 20);
 }
 
 void buildPumps(Builder &b) {
@@ -144,7 +145,7 @@ void buildPumps(Builder &b) {
     shell(b, id, Walkway);
     const Frame north = wallFrame(id, Side::zLo), east = wallFrame(id, Side::xHi), west = wallFrame(id, Side::xLo);
 
-    // ---- Two pumps either side of the way in, their mains under the roof, the tanks behind ----
+    // Two pumps either side of the way in, their mains under the roof, the tanks behind
     pump(b, {87.f, F, -62});
     pump(b, {105.3f, F, -62});
     for (const float x : {88.05f, 106.35f}) {
@@ -158,7 +159,7 @@ void buildPumps(Builder &b) {
         b.box(Iron, {x, F + 8.1f, -70}, {.18f, 1.6f, 1.3f});
     label(b, "COOLANT MAIN", {96.15f, F + 7.4f, -69.45f}, {0, 0, 1}, .09f);
 
-    // ---- Control desk and cover in the middle ----
+    // Control desk and cover in the middle
     barrier(b, {96.15f, F, -63.6f}, true, 4.4f);
     desk(b, facing({96.15f, F, -70.6f}, {0, 0, 1}), Jade);
     for (int i = 0; i < 6; ++i)
@@ -190,9 +191,9 @@ void buildGateway(Builder &b) {
     b.group(id);
     shell(b, id, Gunmetal);
     const Frame south = wallFrame(id, Side::zHi);
-    const float cx = kPortal.x, cz = kPortal.z;
+    constexpr float cx = kPortal.x, cz = kPortal.z;
 
-    // ---- The dais: two low steps ----
+    // The dais: two low steps
     b.box(Slate, {cx, F + .125f, cz}, {10, .25f, 9.6f}, true);
     b.box(Gunmetal, {cx, F + .375f, cz}, {7.2f, .25f, 6.4f}, true);
     for (const float side : {-1.f, 1.f})
@@ -207,17 +208,20 @@ void buildGateway(Builder &b) {
     b.light(hub - Vec3{0, 0, 2.2f}, {9, 3.5f, 20}, .7f);
     b.light(hub + Vec3{0, 0, 2.2f}, {6, 2.5f, 14}, .7f);
 
-    // ---- Pillars, and a line of lights from the door to the dais ----
+    // Pillars, and a line of lights from the door to the dais
     for (const float x : {s.x0 + 4.2f, s.x1 - 4.2f})
         for (const float z : {41.f, 58.f})
             pillar(b, {x, F, z}, 1.4f, s.roof, {x < cx ? 1.f : -1.f, 0, 0}, Violet, kPurple);
+
     for (int k = 0; k < 5; ++k)
         b.box(Violet, {cx, F + .006f, 38.2f + float(k) * 2}, {1.4f, .012f, .12f});
+
     looseCrate(b, {89.f, F, 44.f}, 1.f, 1.f);
     looseCrate(b, {108.4f, F, 45.f}, 1.f, 1.f);
     barrel(b, {88.4f, F, 49.f});
     barrel(b, {109.2f, F, 50.f});
     plaque(b, "GATEWAY", south, 0, 8.2f, .22f);
+
     for (const float x : {91.8f, 105.8f})
         hangingLamp(b, {x, 8.4f, 41.5f}, s.roof, false, Ivory, {9, 8, 14});
 }

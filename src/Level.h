@@ -11,7 +11,15 @@
 
 struct RoomRect {
     float x0{}, x1{}, z0{}, z1{};
-    [[nodiscard]] constexpr Vec3 centre() const { return {(x0 + x1) * .5f, 0, (z0 + z1) * .5f}; }
+
+    [[nodiscard]] constexpr Vec3 centre() const {
+        return {
+            .x = (x0 + x1) * .5f,
+            .y = 0,
+            .z = (z0 + z1) * .5f
+        };
+    }
+
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {
         return x >= x0 - margin && x <= x1 + margin && z >= z0 - margin && z <= z1 + margin;
     }
@@ -20,11 +28,35 @@ struct RoomRect {
 struct RoomJoin {
     bool alongX;
     float plane, lo, hi;
+
     [[nodiscard]] Vec3 centre() const {
         const float mid = (lo + hi) * .5f;
-        return alongX ? Vec3{mid, 0, plane} : Vec3{plane, 0, mid};
+        return alongX 
+            ? Vec3 {
+                .x = mid, 
+                .y = 0, 
+                .z = plane
+            }
+            : Vec3 {
+                .x = plane,
+                .y = 0,
+                .z = mid
+            };
     }
-    [[nodiscard]] Vec3 normal() const { return alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0}; }
+
+    [[nodiscard]] Vec3 normal() const {
+        return alongX 
+            ? Vec3 {
+                .x = 0, 
+                .y = 0, 
+                .z = 1
+            } 
+            : Vec3 {
+                .x = 1,
+                .y = 0,
+                .z = 0
+            };
+    }
 };
 
 // A logical room occupies its main hall and, optionally, a bay sharing an open edge.
@@ -509,6 +541,8 @@ inline std::array<int, 9> shellBox{};
 inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
 void setDifficulty(Difficulty skill);
 inline std::vector<unsigned> campaignRolls;
+enum class StepSurface { Air, Concrete, Metal, Water };
+
 enum class LayoutVersion : unsigned {
     Wings = 9,
     WholeLevel = 10,
@@ -519,16 +553,18 @@ enum class LayoutVersion : unsigned {
     Branched = 15,
     VariableHalls = 16,
     HallInteriors = 17,
-    Strongholds = 18
+    Strongholds = 18,
+    Pumpworks = 19,
+    CastHouse = 20
 };
 constexpr auto layoutDoorCount(LayoutVersion v) {
     return v >= LayoutVersion::Branched   ? doorCapacity
            : v >= LayoutVersion::Compound ? shapedDoorCount
                                           : previousDoorCount;
 }
-inline LayoutVersion currentLayout = LayoutVersion::Strongholds;
+inline LayoutVersion currentLayout = LayoutVersion::CastHouse;
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
-                      LayoutVersion version = LayoutVersion::Strongholds);
+                      LayoutVersion version = LayoutVersion::CastHouse);
 
 using SectorSet = std::bitset<sector::count>;
 inline std::array<SectorSet, sector::count> neighbours{};

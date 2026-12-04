@@ -37,6 +37,7 @@ enum class Motion {
     Fan,   // spins about the Z axis through Instance::pivot
     Lift,
     Machine,
+    PumpWater, PumpGate, PourSurface, PourBarrier, PourStream,
     Door,  // rises by the lift of door Instance::motionIndex
     Placed // follows Scene::placements[Instance::motionIndex] and shows only while that shows Instance::frame
 };
@@ -114,6 +115,26 @@ struct Scene {
     std::vector<Placement> placements;
     Slots slots;
     int arenaLevel = -1;
+    SectorSet arenaRooms = ~SectorSet{};
+    struct PumpHall {
+        int room = -1;
+        Vec3 centre{}, control{}, overlook{}, lowerCache{}, firstLanding{}, secondLanding{};
+        std::size_t pool{}, gate{};
+        Box closed{};
+        float depth{};
+        std::array<Vec3, 2> channelExits{};
+    } pump;
+    struct CastingFloor {
+        int room = -1;
+        Vec3 control{}, nearStair{}, farStair{}, across{}, ascent{};
+        Box channel{}, closed{};
+        std::size_t barrier{};
+        float depth{};
+    } casting;
+    void setPour(float amount);
+    void setPumpDepth(float depth);
+    std::vector<std::size_t> metalDecks;
+    [[nodiscard]] StepSurface footSurface(Vec3 feet) const;
     unsigned revision{};            // counts the changes to `placements`
     std::vector<gpu::Lamp> flashes; // short-lived lights: muzzle flashes, bolts, impacts
 

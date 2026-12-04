@@ -5,6 +5,7 @@
 #include "../src/RoomArchitecture.h"
 #include "../src/Scene.h"
 #include "../src/Station.h"
+#include <bit>
 #include <chrono>
 #include <fstream>
 
@@ -167,9 +168,9 @@ void checkCompoundRooms(const Scene &scene) {
         state.room = id;
         CameraView view{};
         view.eye = middle;
-        const auto packet = hudPacket(view, state, scene);
+        const auto packet = hud_packet(view, state, scene);
         state.flags |= kMapOverview;
-        const auto overview = hudPacket(view, state, scene);
+        const auto overview = hud_packet(view, state, scene);
         require(packet.map.x == middle.x && packet.map.y == middle.z && packet.map.z >= 1.5f &&
                     overview.map.z < packet.map.z && overview.counts.x == packet.counts.x,
                 "Local map lost player scale or overview lost rooms");
@@ -468,8 +469,14 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     std::uint32_t hash = 2166136261u;
     for (unsigned char c : data)
         hash = (hash ^ c) * 16777619u;
+    const unsigned version = layout == LayoutVersion::Pumpworks ? 20u : static_cast<unsigned>(layout);
     std::ofstream(path, std::ios::binary | std::ios::trunc)
-        << std::format("VERHAENGNIS {} {}\n{}", static_cast<unsigned>(layout), hash, data);
+        << std::format("VERHAENGNIS {} {}\n{}", version, hash, data);
+    if (layout == LayoutVersion::Strongholds) {
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("VERHAENGNIS 19 {}\n{}", hash, data);
+        require(slot.load(player, game, scene) == Checkpoint::Resume::loaded, "Version 19 migration failed");
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("VERHAENGNIS 18 {}\n{}", hash, data);
+    }
     for (int pass : {0, 1}) {
         generateCampaign(seed, Difficulty::Hard);
         require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == layout &&
@@ -478,7 +485,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
         if (pass == 0)
             require(slot.save(player, game), "Cannot upgrade old wing checkpoint");
     }
-    std::println("Version {} checkpoint and upgraded re-save: PASS", static_cast<unsigned>(layout));
+    std::println("Version {} checkpoint and upgraded re-save: PASS", version);
 }
 } // namespace
 void check_campaign(const std::filesystem::path &assets, unsigned seed) {
@@ -545,6 +552,92 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     require(steppedOrientations.all(), "Missing stepped outlines across the seed sample");
     generateCampaign(seed, Difficulty::Normal);
     auto scene = buildBase(assets);
+    {
+        const auto &hall = scene.pump;
+        require(hall.room >= 0, "Missing campaign pump");
+        Player walker;
+        const Vec3 bank = hall.control + Vec3{0, -1.25f, -1.15f};
+        walker.arrive(bank, tau / 2);
+        Station pump;
+        pump.tick(scene, bank, 0);
+        const Vec3 eye = walker.view(1).eye;
+        const CameraView panel{.eye = eye, .forward = normalize(hall.control - eye)};
+        require(pump.usePump(scene, panel) && !pump.usePump(scene, panel), "Pump control failed");
+        for (int i = 0; i < 130; ++i)
+            pump.tick(scene, bank, 1.f / 60);
+        require(hall.depth == 1 && scene.collision[hall.gate].hi.y < floorY - 1.2f &&
+                    scene.pools[hall.pool].center.y < floorY - 1.2f,
+                "Channel did not open");
+        TestSlot dir;
+        Checkpoint save(dir.dir);
+        const float left = pump.pumpSeconds;
+        require(save.save(walker, pump), "Cannot save active pump");
+        pump.pumpSeconds = 0;
+        scene.setPumpDepth(0);
+        require(save.load(walker, pump, scene) == Checkpoint::Resume::loaded &&
+                    std::abs(pump.pumpSeconds - left) < .001f && hall.depth == 1,
+                "Pump checkpoint lost");
+        const Vec3 under{hall.overlook.x, floorY - 1.2f, hall.overlook.z};
+        for (int i = 0; i < 1250; ++i)
+            pump.tick(scene, under, 1.f / 60);
+        require(hall.depth == 1, "Gate closed on player");
+        for (int i = 0; i < 220; ++i)
+            pump.tick(scene, bank, 1.f / 60);
+        require(!pump.pumpSeconds && !hall.depth && scene.collision[hall.gate].hi == hall.closed.hi,
+                "Channel did not refill");
+        std::println("Reservoir pump, active checkpoint, occupied gate and refill: PASS");
+    }
+    {
+        const auto &bed = scene.casting;
+        require(bed.room == encounters[1].chamber, "Missing casting floor");
+        Player walker;
+        const Vec3 bank = bed.control + Vec3{0, -1.3f, 1.3f};
+        walker.arrive(bank, 0);
+        Station game;
+        game.tick(scene, bank, 0);
+        const Vec3 eye = walker.view(1).eye;
+        require(game.startPour(scene, {.eye = eye, .forward = normalize(bed.control - eye)}),
+                "Pour control unreachable");
+        for (int i = 0; i < 40; ++i)
+            game.tick(scene, bank, 1.f / 60);
+        TestSlot dir;
+        Checkpoint save(dir.dir);
+        const float amount = game.pourProgress;
+        require(save.save(walker, game), "Pour save failed");
+        game.pourProgress = 0;
+        scene.setPour(0);
+        require(save.load(walker, game, scene) == Checkpoint::Resume::loaded && std::abs(bed.depth - amount) < .001f,
+                "Pour state lost on reload");
+        for (int i = 0; i < 100; ++i)
+            game.tick(scene, bank, 1.f / 60);
+        const float towardsPortal = bed.across.x * tau / 4;
+        const Vec3 crossing{bed.farStair.x, floorY, bed.control.z + 2.f};
+        walker.arrive(crossing, towardsPortal);
+        for (int i = 0; i < 200; ++i)
+            walker.move(scene, {0, 1}, 1.f / 120);
+        require(std::abs(walker.position().x - (bed.closed.lo.x + bed.closed.hi.x) * .5f) < .8f,
+                "Hot floor crossing still open");
+        const float health = game.loadout.health + game.loadout.armour;
+        game.tick(scene, walker.position(), .02f);
+        require(game.combat.scalded && game.loadout.health + game.loadout.armour < health,
+                "Casting bed failed to burn");
+        walker.arrive(bed.farStair, bed.ascent.z>0 ? tau/2 : 0);
+        for (int i = 0; i < 87; ++i)
+            walker.move(scene, {0, 1}, 1.f / 120);
+        require(std::abs(walker.position().y - floorY - 2.2f) < .1f, "Casting gallery stairs blocked");
+        walker.arrive(walker.position(), towardsPortal);
+        for (int i = 0; i < 171; ++i)
+            walker.move(scene, {0, 1}, 1.f / 120);
+        require(std::abs(walker.position().x - bed.nearStair.x) < .45f &&
+                    std::abs(walker.position().y - floorY - 2.2f) < .1f,
+                "Cannot cross gallery over molten metal");
+        walker.arrive(walker.position(),bed.ascent.z>0 ? 0 : tau/2);
+        for (int i = 0; i < 100; ++i)
+            walker.move(scene, {0, 1}, 1.f / 120);
+        require(std::abs(walker.position().y - floorY) < .15f, "Cannot descend to the portal bank");
+        scene.setPour(0);
+        std::println("Foundry pour, checkpoint, hot floor, closed crossing and gallery escape: PASS");
+    }
     std::array<int, kLevels> galleries{}, rotors{};
     for (const auto &machine : scene.machines) {
         const auto initial = machine.pose(0);
@@ -696,18 +789,271 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Pumpworks);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }
 
+// Isolate a duel inside the generated geometry; movement, weapon reports and decisions run normally.
+struct DeathmatchCheck {
+    static void bridgeAmbush(Scene &scene, unsigned seed) {
+        const auto &hall = scene.pump;
+        for (bool quiet : {true, false}) {
+            Station game;
+            game.match.emplace(scene, 6, seed);
+            auto &m = *game.match;
+            game.tick(scene, hall.overlook, 0);
+            m.playerSpawn.reset();
+            for (int id = 1; id < m.participants; ++id)
+                m.fighters_[id].respawn = 20.f;
+            auto &guard = m.fighters_[4];
+            guard.respawn = guard.reload = guard.think = guard.memory = 0;
+            guard.target = -1;
+            guard.feet = hall.overlook + Vec3{0, 0, 1.8f};
+            guard.yaw = tau / 4;
+            guard.route.clear();
+            guard.detour = 4; // A sentry watching the ramp while the player crosses behind him.
+            auto &human = m.fighters_[0];
+            human.shield = 5.f;
+            Player player;
+            const Vec3 entry = hall.overlook - Vec3{0, 0, 3.f};
+            player.arrive(entry, tau / 2);
+            human.feet = entry;
+            bool turned = false, shot = false;
+            for (int i = 0; i < 145; ++i) {
+                if (player.position().z < entry.z + 1.6f)
+                    player.move(scene, {.advance = 1, .walk = quiet}, 1.f / 60);
+                const float before = guard.yaw;
+                game.tick(scene, player.position(), 1.f / 60);
+                require(std::abs(std::remainder(guard.yaw - before, tau)) < .067f, "Instant bot turn");
+                const auto &pose = scene.placements[scene.slots.enemies + 3];
+                const Vec3 toward = normalize(player.position() - guard.feet);
+                const float alignment = dot(pose.x, toward);
+                if (alignment > -.94f && alignment < .75f && game.botReports.empty())
+                    turned = true;
+                if (!game.botReports.empty()) {
+                    require(turned && alignment > .97f && m.sees(scene, guard, human),
+                            "Shot before facing visible target");
+                    shot = true;
+                    break;
+                }
+            }
+            if (quiet) {
+                require(!shot && !turned && guard.target < 0 && guard.memory <= 0 && game.fire(scene, player.view(1)),
+                        "Quiet approach lost the first shot");
+            } else
+                require(shot && turned, "Running on the bridge did not draw aimed return fire");
+        }
+        // Keep the target and sight line identical and change only motion and facing.
+        Station game;
+        game.match.emplace(scene, 6, seed);
+        auto &m = *game.match;
+        auto &watch = m.fighters_[1], &target = m.fighters_[0];
+        watch.feet = hall.overlook;
+        target.feet = watch.feet + Vec3{0, 0, 2};
+        watch.yaw = .20f;
+        require(!m.sees(scene, watch, target), "Stationary peripheral target acquired");
+        target.moving = true;
+        require(m.sees(scene, watch, target), "Missed peripheral movement");
+        watch.yaw = -tau / 4;
+        require(!m.sees(scene, watch, target), "Moving target seen behind model");
+        watch.yaw = tau / 4;
+        target.moving = false;
+        require(m.sees(scene, watch, target), "Stationary target missed head-on");
+        watch.contact = hall.lowerCache;
+        watch.memory = 3;
+        const Vec3 first = m.searchLook(scene, watch, 1);
+        watch.memory = 1;
+        require(m.searchGoal(scene, 1) == hall.overlook && dot(first, m.searchLook(scene, watch, 1)) < 0,
+                "Cobalt failed to watch both channel exits");
+        auto &rust = m.fighters_[2];
+        rust.feet = hall.centre + Vec3{4, 0, 7};
+        rust.contact = hall.centre + Vec3{9, 0, 7};
+        const Vec3 flank = m.searchGoal(scene, 2);
+        require(length(flank - rust.contact) > 2.f && m.searchGoal(scene, 2) == flank,
+                "Rust failed to pick a stable flank");
+        auto &jade = m.fighters_[3];
+        const auto &door = doors[roomDoors[hall.room].front()];
+        const int next = door.a == hall.room ? door.b : door.a;
+        jade.feet = hall.firstLanding;
+        jade.contact = sectors[next].centre() + Vec3{0, floorY, 0};
+        jade.coveringKit = true;
+        const auto look = m.searchLook(scene, jade, 3);
+        require(std::abs(look.x - (door.x - jade.feet.x)) < .01f && std::abs(look.z - (door.z - jade.feet.z)) < .01f,
+                "Jade failed to cover the approach");
+        std::println("Bridge ambush: silent first shot, audible turn before retaliation, motion in peripheral vision "
+                     "and three search styles: PASS");
+    }
+
+    static unsigned coverMask(const Deathmatch &match) {
+        unsigned mask = 0;
+        for (int id = 1; id < match.participants; ++id)
+            if (match.alive(id) && match.fighters_[id].cover)
+                mask |= 1u << id;
+        return mask;
+    }
+
+    static void pumpCover(Scene &scene, unsigned seed) {
+        for (bool flank : {false, true}) {
+            Station game;
+            game.match.emplace(scene, 6, seed);
+            auto &m = *game.match;
+            const Vec3 bank = scene.pump.centre;
+            const Vec3 start = bank + Vec3{10.4f, 0, 5.f};
+            game.tick(scene, start, 0);
+            m.playerSpawn.reset();
+            for (int id = 1; id < m.participants; ++id)
+                m.fighters_[id].respawn = 20;
+            auto &guard = m.fighters_[4];
+            guard.respawn = guard.shield = guard.think = 0;
+            guard.reload = 1.75f;
+            guard.feet = bank + Vec3{4.45f, 0, 6.55f};
+            guard.route.clear();
+            guard.yaw = std::atan2(start.z - guard.feet.z, start.x - guard.feet.x);
+            Player player;
+            player.arrive(start, -tau / 4);
+            m.fighters_[0].feet = start;
+            auto view = player.view(1);
+            view.forward = normalize(guard.feet + Vec3{0, 1, 0} - view.eye);
+            game.select(Weapon::Shotgun);
+            require(game.fire(scene, view) && guard.hitBy == 0, "Opening shot missed the pump bank defender");
+            bool hidden = false, peeked = false, lostPlayer = false, returnedFire = false;
+            Vec3 remembered{};
+            for (int i = 0; i < 190; ++i) {
+                if (flank && hidden && player.position().z > start.z - 2.1f)
+                    player.move(scene, {.strafe = 1, .walk = true}, 1.f / 60);
+                game.tick(scene, player.position(), 1.f / 60);
+                const Vec3 eye = player.position() + Vec3{0, 1.5f, 0}, ray = guard.feet + Vec3{0, .94f, 0} - eye;
+                const bool blocked = scene.castRay(eye, normalize(ray), length(ray)) < length(ray);
+                if (guard.cover && guard.cover->shelteredTime > 0 && !guard.cover->peeking) {
+                    require(blocked && game.botReports.empty(), "Exposed while waiting behind cabinet");
+                    if (!hidden)
+                        remembered = guard.contact;
+                    hidden = true;
+                }
+                if (guard.cover && guard.cover->peeking) {
+                    require(hidden && (guard.reload <= 0 || peeked), "Peeked before weapon ready");
+                    peeked = true;
+                    if (flank && blocked && length(player.position() - start) > 1.f) {
+                        require(length(guard.contact - remembered) < .1f && guard.target < 0,
+                                "Tracked silent flank through cover");
+                        lostPlayer = true;
+                    }
+                }
+                if (!game.botReports.empty()) {
+                    require(peeked && !blocked, "Fired from behind cabinet");
+                    returnedFire = true;
+                    break;
+                }
+                if (flank && peeked && !guard.cover && lostPlayer)
+                    break;
+            }
+            require(hidden && peeked && (flank ? lostPlayer : returnedFire), "Incomplete pump cabinet duel");
+        }
+        std::println("Pump cabinet: took cover after a hit, peeked and returned fire; silent flank concealed: PASS");
+    }
+
+    static void bridgePursuit(Scene &scene, unsigned seed) {
+        const auto &hall = scene.pump;
+        require(scene.footSurface(hall.overlook) == StepSurface::Metal &&
+                    scene.footSurface(hall.lowerCache) == StepSurface::Water &&
+                    scene.footSurface(hall.firstLanding) == StepSurface::Concrete,
+                "Reservoir surface mismatch");
+        const auto link = roomDoors[hall.room].front();
+        const auto &door = doors[link];
+        const Vec3 at{door.x, floorY + 1, door.z}, normal = door.alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+        Station acoustics;
+        const float muffled = acoustics.soundTransmission(scene, at - normal, at + normal);
+        acoustics.lift[link] = doorTravel;
+        require(acoustics.soundTransmission(scene, at - normal, at + normal) > 2 * muffled && muffled > 0,
+                "Door acoustics");
+        for (bool run : {false, true}) {
+            Station game;
+            game.match.emplace(scene, 6, seed);
+            auto &m = *game.match;
+            game.tick(scene, hall.overlook, 0);
+            m.playerSpawn.reset();
+            for (int id = 1; id < m.participants; ++id)
+                m.fighters_[id].respawn = 20;
+            auto &observer = m.fighters_[4];
+            observer.respawn = 0;
+            observer.feet = hall.overlook + Vec3{0, 0, -.8f};
+            observer.target = -1;
+            observer.think = 0;
+            observer.route.clear();
+            observer.detour = observer.blocked = 0;
+            Player player;
+            player.arrive(hall.overlook, 0);
+            m.fighters_[0].feet = hall.overlook;
+            require(game.fire(scene, player.view(1)) && observer.memory > 0, "Shot did not reach observer");
+            const auto heardShot = observer.contact;
+            const Vec3 landing{hall.overlook.x, floorY - 1.2f, hall.overlook.z - 1.6f};
+            // Identical landing below the opaque deck. Only the second player runs through the water.
+            player.arrive(landing, tau / 2);
+            m.fighters_[0].feet = landing;
+            for (int i = 0; i < 78; ++i) {
+                if (run && i < 52)
+                    player.move(scene, {0, 1}, 1.f / 60);
+                game.tick(scene, player.position(), 1.f / 60);
+            }
+            require(observer.target < 0, "Observer saw through the bridge");
+            if (run)
+                require(observer.contact.y < floorY && length(observer.goal - observer.contact) < .2f &&
+                            length(observer.contact - heardShot) > 2.f,
+                        "Bot ignored the new splash");
+            else {
+                require(length(observer.goal - heardShot) < .2f && length(observer.contact - heardShot) < .2f,
+                        "Silent player tracked through cover");
+                const auto hidden = *std::ranges::max_element(m.starts_,{},[&](Vec3 p){return length(p-hall.centre);});
+                for (int i = 0; i < 260; ++i)
+                    game.tick(scene, hidden, 1.f / 60);
+                require(observer.memory <= 0, "Hidden contact never expired");
+            }
+        }
+        std::println(
+            "Bridge pursuit: silent landing retained shot position; splashing redirected search below deck: PASS");
+    }
+};
+
 void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
     generateCampaign(seed, Difficulty::Normal);
     Scene scene = buildBase(assets, {}, level);
+    if (level==6) {
+        DeathmatchCheck::bridgeAmbush(scene,seed);
+        DeathmatchCheck::bridgePursuit(scene,seed);
+        DeathmatchCheck::pumpCover(scene, seed);
+    }
     Station game;
     Player player;
     game.match.emplace(scene, level, seed);
     auto &match = *game.match;
     game.tick(scene, kArrivals[level].feet, 0);
+    if (level == 6) {
+        const auto &hall = scene.pump;
+        require(hall.room >= 0 && scene.arenaRooms.count() == 8 && scene.arenaRooms[hall.room],
+                "Bad reservoir circuit");
+        require(
+            std::ranges::any_of(
+                pickups, [&](const Pickup &p) { return p.item == Item::RocketLauncher && p.at == hall.lowerCache; }),
+            "Missing lower rocket launcher");
+        for (const Vec3 landing : {hall.firstLanding, hall.secondLanding}) {
+            Player walker;
+            walker.arrive(landing, landing.z > hall.centre.z ? 0.f : tau / 2);
+            for (int i = 0; i < 110; ++i)
+                walker.move(scene, {0, 1}, 1.f / 120);
+            require(std::abs(walker.position().y - hall.overlook.y) < .06f, "Unreachable reservoir bridge");
+            require(!scene.navigation->route(landing, hall.overlook, .32f).empty(), "Bots cannot reach bridge");
+        }
+        Player swimmer;
+        swimmer.arrive(hall.centre + Vec3{-10, 0, 0}, tau / 4);
+        bool crossedWater = false;
+        for (int i = 0; i < 750 && swimmer.position().x < hall.centre.x + 9.5f; ++i) {
+            swimmer.move(scene, {0, 1}, 1.f / 120);
+            crossedWater |= swimmer.wading();
+        }
+        require(crossedWater && swimmer.position().x > hall.centre.x + 9.f, "Underpass is obstructed");
+        std::println("Both bridge approaches and flooded underpass: PASS");
+    }
     require(match.playerSpawn.has_value(), "No deathmatch spawn");
     player.arrive(*match.playerSpawn, 0);
     match.playerSpawn.reset();
@@ -717,7 +1063,7 @@ void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int le
     require(!checkpoint.save(player, game) && !std::filesystem::exists(slot.dir / "base.sav"),
             "Arena overwrote campaign");
     const auto item = std::ranges::find_if(
-        pickups, [&](const Pickup &p) { return sectors[sectorAt(p.at)].level == level && p.item == Item::Nailgun; });
+        pickups, [&](const Pickup &p) { return scene.arenaRooms[sectorAt(p.at)] && sectors[sectorAt(p.at)].level == level && p.item == Item::Nailgun; });
     require(item != pickups.end(), "Missing arena weapon");
     const auto itemSlot = scene.slots.items + static_cast<unsigned>(item - pickups.begin());
     player.arrive(item->at, 0);
@@ -734,6 +1080,8 @@ void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int le
     std::mt19937 tour(seed);
     float travelled = 0, gap = 0, dry = 0, live = 0;
     int seenSteps = 0, blockedSamples = 0, samples = 0, shots = 0, arms = 0, ammo = 0;
+    unsigned previousCover = 0;
+    int coverDashes = 0;
     int rethink = 0;
     for (int tick = 0; tick < 12001 && !match.finished(); ++tick) {
         if (tick == 39) {
@@ -821,6 +1169,9 @@ void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int le
                 gaps.push_back(gap);
             gap = 0;
         }
+        const unsigned inCover = DeathmatchCheck::coverMask(match);
+        coverDashes += std::popcount(inCover & ~previousCover);
+        previousCover = inCover;
         if (tick % 20 == 0) {
             for (int id = 1; id < Deathmatch::participants; ++id) {
                 if (!match.alive(id)) {
@@ -857,9 +1208,9 @@ void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int le
     std::ranges::sort(gaps);
     std::println(
         "Tour: {:.0f} m, visibility {:.0f}%, empty interval p90 {:.1f} s / max {:.1f} s, busiest room {:.0f}% of bot "
-        "time, stationary 4s+ {:.1f}%, {} shots, {} weapon / {} ammo pickups, melee only in sight {:.1f} s",
+        "time, stationary 4s+ {:.1f}%, {} cover dashes, {} shots, {} weapon / {} ammo pickups, melee only in sight {:.1f} s",
         travelled, 5.f * seenSteps / live, gaps[(gaps.size() - 1) * 9 / 10], gaps.back(),
-        100.f * std::ranges::max(traffic) / samples, 100.f * blockedSamples / samples, shots, arms, ammo, dry);
+        100.f * std::ranges::max(traffic) / samples, 100.f * blockedSamples / samples, coverDashes, shots, arms, ammo, dry);
     for (int id = 1; id < Deathmatch::participants; ++id)
         botFrags += match.frags(id);
     require(match.finished() && respawned && refilled && botFrags > playerRespawns + 1 && !game.complete &&

@@ -69,6 +69,10 @@ Timbre timbre(Cue cue, double age) {
         return {.hz = 360 + 70 * std::sin(age * 21), .decay = 7, .rough = .94, .volume = .032};
     case Cue::Splash:
         return {.hz = 440 + 160 * std::sin(age * 43), .decay = 5.9, .rough = .87};
+    case Cue::MetalStep:
+        return {.hz = 410 + 105 * std::sin(age * 76), .decay = 17, .rough = .27, .volume = .12};
+    case Cue::WadeStep:
+        return {.hz = 520 - 230 * std::sin(age * 13), .decay = 12, .rough = .93, .volume = .17};
     case Cue::Step:
         return {.hz = 56, .decay = 24, .rough = .74, .volume = .09};
     case Cue::Shot:

@@ -102,8 +102,11 @@ void Builder::quad(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
 
 void Builder::box(Finish f, Vec3 center, Vec3 size, bool solid) {
     const Vec3 l = center - size * .5f, h = center + size * .5f;
-    if (solid)
+    if (solid) {
+        if (f == Walkway || f == Iron || f == Gunmetal || f == Stripe || f == Copper || f == Rust || f == RotorSteel)
+            scene.metalDecks.push_back(scene.collision.size());
         block(l, h);
+    }
     quad(f, {l.x, h.y, l.z}, {l.x, h.y, h.z}, {h.x, h.y, h.z}, {h.x, h.y, l.z});
     quad(f, {l.x, l.y, l.z}, {h.x, l.y, l.z}, {h.x, l.y, h.z}, {l.x, l.y, h.z});
     quad(f, {l.x, l.y, h.z}, {h.x, l.y, h.z}, {h.x, h.y, h.z}, {l.x, h.y, h.z});

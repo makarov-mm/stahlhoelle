@@ -176,7 +176,7 @@ void run(const Options &opt) {
     Scene scene;
     std::optional<Renderer> render;
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                          LayoutVersion format = LayoutVersion::Strongholds, int arenaLevel = -1) {
+                          LayoutVersion format = LayoutVersion::CastHouse, int arenaLevel = -1) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
@@ -291,6 +291,18 @@ void run(const Options &opt) {
                 scene.place(slot, {});
             resetFrameState();
         };
+        const auto startMatch = [&](int level, unsigned seed) {
+            buildWorld(seed, Difficulty::Normal, {}, LayoutVersion::CastHouse, level);
+            freshPreview = false;
+            restart();
+            station.match.emplace(scene, level, seed);
+            station.tick(scene, kArrivals[level].feet, 0);
+            player.arrive(*station.match->playerSpawn, kArrivals[level].yaw);
+            station.match->playerSpawn.reset();
+            mode = Mode::Playing;
+            begun = true;
+            chosen = 0;
+        };
         if (input.reset && !capture && mode == Mode::Playing && window.confirm_restart()) {
             mode = station.match ? Mode::ArenaLevel : Mode::Skill;
             chosen = station.match ? scene.arenaLevel : 1;
@@ -355,25 +367,23 @@ void run(const Options &opt) {
                 chosen = 0;
             } else if (input.accept) {
                 saveGame();
-                const unsigned seed = std::random_device{}();
-                buildWorld(seed, Difficulty::Normal, {}, LayoutVersion::Strongholds, chosen);
-                freshPreview = false;
-                restart();
-                station.match.emplace(scene, chosen, seed);
-                station.tick(scene, kArrivals[chosen].feet, 0);
-                player.arrive(*station.match->playerSpawn, kArrivals[chosen].yaw);
-                station.match->playerSpawn.reset();
-                mode = Mode::Playing;
-                begun = true;
-                chosen = 0;
+                startMatch(chosen, std::random_device{}());
             }
         } else if (mode == Mode::Results) {
-            lines = station.match->results();
-            if (input.accept || input.back) {
+            chosen = (chosen + input.step + 3) % 3;
+            if (input.step) sound.play(Cue::MenuMove);
+            if (input.back || (input.accept && chosen == 2)) {
                 restart();
                 mode = Mode::Menu;
                 begun = false;
                 chosen = 0;
+            } else if (input.accept) {
+                unsigned seed = campaignSeed;
+                if (chosen == 1) {
+                    seed = std::random_device{}();
+                    if (seed == campaignSeed) ++seed;
+                }
+                startMatch(scene.arenaLevel, seed);
             }
         } else if (mode == Mode::Skill) {
             lines = {"EASY", "NORMAL", "HARD", "HELL"};
@@ -459,7 +469,9 @@ void run(const Options &opt) {
             state.flags |= kMapOverview;
         else
             state.flags &= ~kMapOverview;
-        Movement move{.strafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left)), .advance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward))};
+        Movement move{.strafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left)),
+                      .advance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward)),
+                      .walk = held(HeldKey::Walk)};
         if (!playing || station.complete || station.dead)
             move = {};
         jumping = playing && (jumping || input.jump);
@@ -468,6 +480,7 @@ void run(const Options &opt) {
         const Vec3 old = player.position();
         const bool previouslyWet = player.wading();
         const unsigned beforeRipples = scene.rippleHead;
+        const float beforePump = station.pumpSeconds;
         const auto beforeLifts = station.lift;
         // The game stands still behind the menu.
         for (stepClock += playing ? dt : 0; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
@@ -479,7 +492,7 @@ void run(const Options &opt) {
             }
             if (station.match && station.match->finished()) {
                 mode = Mode::Results;
-                lines = station.match->results();
+                chosen = 0;
                 stepClock = 0;
                 break;
             }
@@ -490,6 +503,12 @@ void run(const Options &opt) {
         // The camera is blended between the last two physics steps.
         const CameraView v = player.view(aspect, stepClock / kPhysicsStep);
 
+        const bool atPour = playing && station.atPourControl(scene, v);
+        if (atPour && input.use && station.startPour(scene, v))
+            sound.play(Cue::Gate);
+        const bool atPump = playing && station.atPump(scene, v);
+        if (atPump && input.use)
+            station.usePump(scene, v);
         bool atTerminal = false;
         if (playing) {
             for (const Vec3 screen : scene.terminals) {
@@ -535,24 +554,26 @@ void run(const Options &opt) {
         const auto hear = [&](Cue cue, Vec3 at, int variant = 0) {
             const Vec3 to = at - v.eye;
             const float distance = length(to);
-            const int from = sectorAt(at);
-            if (sectors[static_cast<std::size_t>(from)].level != sectors[static_cast<std::size_t>(room)].level)
-                return;
-            float gain = 1 / (1 + distance * distance / (kEarshot * kEarshot));
-            if (from != room) {
-                float through = .2f;
-                for (std::size_t i = 0; i < doors.size(); i++)
-                    if ((doors[i].a == room && doors[i].b == from) || (doors[i].a == from && doors[i].b == room))
-                        through = std::max(through, station.lift[i] > .5f ? .7f : .4f);
-                gain *= through;
-            }
+            const float gain = station.soundTransmission(scene,at,v.eye) / (1 + distance*distance/(kEarshot*kEarshot));
             if (gain > .015f)
                 sound.play(cue, distance > .5f ? dot(to, normalize(v.right)) / distance : 0, gain, variant);
         };
+        if (station.pumpSeconds > beforePump)
+            hear(Cue::Gate, scene.pump.control, kDoorKinds[6]);
+        if (beforePump > 0 && station.pumpSeconds <= 4 && std::ceil(beforePump) != std::ceil(station.pumpSeconds))
+            hear(station.pumpSeconds > 0 ? Cue::MenuMove : Cue::Gate, scene.pump.control);
         constexpr std::array botCues{Cue::Swing, Cue::Shot, Cue::Boom, Cue::Nail, Cue::Nail, Cue::Lob, Cue::Launch, Cue::Arc};
         for (const auto &[weapon, at] : station.botReports)
             hear(botCues[static_cast<std::size_t>(weapon)], at);
         station.botReports.clear();
+        const auto stepCue = [](StepSurface surface) {
+            return surface == StepSurface::Metal   ? Cue::MetalStep
+                   : surface == StepSurface::Water ? Cue::WadeStep
+                                                   : Cue::Step;
+        };
+        for (const auto &[surface, at] : station.botSteps)
+            hear(stepCue(surface), at + Vec3{0, .4f, 0});
+        station.botSteps.clear();
         Combat combat = std::exchange(station.combat, {});
         // Of several noises of one kind in a frame only the nearest is played, except for attacks.
         std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
@@ -596,39 +617,47 @@ void run(const Options &opt) {
         lastEye = v.eye;
         state.room = room;
         state.lift = station.lift;
-        state.openDoors = station.openDoors();
+        state.open_doors = station.openDoors();
         state.visited = station.visited;
-        state.portalReady = station.portalReady();
+        state.portal_ready = station.portalReady();
         state.revision = scene.revision;
-        state.lockedDoors = station.lockedDoors();
+        state.locked_doors = station.lockedDoors();
         const Loadout &kit = station.loadout;
         state.health = std::max(0, static_cast<int>(std::ceil(kit.health)));
         state.armour = static_cast<int>(std::ceil(kit.armour));
         state.ammunition = kit.ammunition();
-        state.ammoName =
+        state.ammo_name =
             kit.weapon == Weapon::Axe ? "MELEE" : supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
-        state.weaponName = gunOf(kit.weapon).name;
+        state.weapon_name = gunOf(kit.weapon).name;
         for (std::size_t i = 0; i < guns.size(); ++i) {
             const auto weapon = static_cast<Weapon>(i);
             state.arsenal[i] = !kit.owned[i] ? 0 : weapon == kit.weapon ? 3 : kit.ready(weapon) ? 2 : 1;
             state.rounds[i] = kit.ammo[static_cast<std::size_t>(guns[i].ammo)];
         }
         state.dead = station.dead;
-        state.matchStatus = station.match ? station.match->status() : "";
+        state.match_status = station.match ? station.match->status() : "";
         state.message = station.complete || station.dead ? "" : station.message;
         if (state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
             state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
         const auto encounter = encounters[level];
+        if (state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
+            !station.pourProgress)
+            state.message = atPour ? "E - START METAL POUR" : "FIND THE AMBER POUR CONTROL";
         if (!station.match && state.message.empty() && (room == encounter.approach || room == encounter.chamber) && !station.complete)
             state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
                             : station.portalReady() ? "PORTAL ACTIVE"
                                                     : "FIND THE KEY";
+        if (state.message.empty() && room == scene.pump.room && !station.match && !station.dead) {
+            if (station.pumpSeconds > 0)
+                state.message = std::format("CHANNEL REFILLS IN {} S", int(std::ceil(station.pumpSeconds)));
+            else if (atPump) state.message = "E - DRAIN CHANNEL";
+        }
         if (atTerminal && state.message.empty())
             state.message = "E - SWITCH TERMINAL PAGE";
         state.fade = playing ? station.fade : 0;
         state.banner = station.match && station.dead ? "RESPAWNING" : station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
-        state.framesPerSecond = showRate ? framesPerSecond : 0;
+        state.frames_per_second = showRate ? framesPerSecond : 0;
         state.screen = mode == Mode::Results ? Screen::About
                        : mode == Mode::ArenaLevel ? Screen::Menu
                        : mode == Mode::Skill    ? Screen::Menu
@@ -636,10 +665,18 @@ void run(const Options &opt) {
                        : mode == Mode::About  ? Screen::About
                        : mode == Mode::Ending ? Screen::Ending
                                               : Screen::Game;
+        if (mode == Mode::Results) {
+            lines = station.match->results();
+            constexpr std::array actions{"REMATCH", "NEW LAYOUT", "MAIN MENU"};
+            std::string buttons;
+            for (int i = 0; i < 3; ++i)
+                buttons += std::format("{}{}{} ", i == chosen ? ">" : " ", actions[i], i == chosen ? "<" : " ");
+            lines.push_back(buttons);
+        }
         state.lines = std::move(lines);
         state.chosen = chosen;
         state.prompt = mode == Mode::ArenaLevel ? "CHOOSE ARENA - TEN MINUTES"
-                       : mode == Mode::Results ? "ENTER OR ESC - MAIN MENU"
+                       : mode == Mode::Results ? "ARROWS - CHOOSE    ENTER - CONFIRM"
                        : station.match && station.dead && playing ? "BACK IN THE FIGHT SHORTLY"
                        : mode == Mode::Skill                           ? "CHOOSE DIFFICULTY"
                        : mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
@@ -651,15 +688,15 @@ void run(const Options &opt) {
         // ---- Clocks ----------------------------------------------------------------
         // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
         // The wave simulation of the intake channel only runs where the channel can be seen.
-        state.waveSteps = 0;
+        state.wave_steps = 0;
         if (!scene.freezeFx && playing) {
             waveClock += dt;
             const unsigned steps = std::min(6u, static_cast<unsigned>(waveClock * 60.f));
             waveClock -= float(steps) / 60.f;
             state.time = std::fmod(state.time + float(steps) / 60.f, 7200.f);
-            state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / 60.f, tau);
+            state.rotor_angle = std::fmod(state.rotor_angle + kTurbineSpeed * float(steps) / 60.f, tau);
             if (adjoining(room, sector::intake)) {
-                state.waveSteps = steps;
+                state.wave_steps = steps;
                 stepSplash = std::max(0.f, stepSplash - dt);
                 if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
                     pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
@@ -676,13 +713,15 @@ void run(const Options &opt) {
         sound.music(playing ? 1 + station.level() : 0);
         if (input.jump && playing && !station.dead && !station.complete)
             sound.play(Cue::Jump);
-        pace += std::hypot(p.x - old.x, p.z - old.z);
-        const bool footstep = pace > .95f; // one step per 0.95 m walked
+        const float stride = std::hypot(p.x - old.x, p.z - old.z);
+        if (playing && !station.dead && stride < 1.5f) pace += stride;
+        const bool footstep = pace > 1.45f;
         if (footstep) {
             pace = 0;
-            sound.play(Cue::Step);
+            const auto surface = scene.footSurface(p);
+            if (surface != StepSurface::Air) sound.play(stepCue(surface), 0, move.walk ? .24f : 1.f);
         }
-        if (pendingSplash.z > 0 && state.waveSteps)
+        if (pendingSplash.z > 0 && state.wave_steps)
             sound.play(Cue::Splash);
         // A door sounds when it starts to move or reverses.
         for (std::size_t i = 0; i < doors.size(); i++) {
@@ -701,7 +740,7 @@ void run(const Options &opt) {
             if (fired && disturbFromView(scene, water, v))
                 render->resetAccumulation();
         }
-        if (scene.rippleHead != beforeRipples) {
+        if (scene.rippleHead != beforeRipples && !footstep) {
             const auto &wave = scene.ripples[(scene.rippleHead - 1) % scene.ripples.size()];
             sound.play(wave.w < .20f ? Cue::Trickle : Cue::Splash);
         }
@@ -709,7 +748,7 @@ void run(const Options &opt) {
 
         // ---- Render ----------------------------------------------------------------
         if (render->render(v, {size.width, size.height}, state)) {
-            if (state.waveSteps)
+            if (state.wave_steps)
                 pendingSplash = {};
             ++displayFrames;
             ++count;

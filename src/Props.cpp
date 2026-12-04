@@ -8,40 +8,47 @@
 
 namespace {
 
-using physics::Body;
-using physics::Vec2;
+    using physics::Body;
+    using physics::Vec2;
 
-constexpr float kGravity = 9.8f;  // m/s^2
-constexpr double kDrag = 5.5;     // deceleration of a body sliding on the deck, m/s^2
-constexpr double kSpinDrag = 3.5; // 1/s
-constexpr float kFuse = .14f;     // seconds from one barrel to the next
-constexpr float kShotPush = 2.2f; // kg m/s for each point of damage
-constexpr float kBlastPush = 9.f;
-constexpr float kReach = 1.6f; // metres from a walker at which a sleeping prop wakes up
-constexpr std::uint32_t kWallIds = 1u << 20, kWalkerIds = 1u << 24;
+    constexpr float kGravity = 9.8f; // m/s^2
+    constexpr double kDrag = 5.5; // deceleration of a body sliding on the deck, m/s^2
+    constexpr double kSpinDrag = 3.5; // 1/s
+    constexpr float kFuse = .14f; // seconds from one barrel to the next
+    constexpr float kShotPush = 2.2f; // kg m/s for each point of damage
+    constexpr float kBlastPush = 9.f;
+    constexpr float kReach = 1.6f; // metres from a walker at which a sleeping prop wakes up
+    constexpr std::uint32_t kWallIds = 1u << 20, kWalkerIds = 1u << 24;
 
-Body wall(const Box &box, std::uint32_t id) {
-    Body body;
-    body.p = {(box.lo.x + box.hi.x) * .5, (box.lo.z + box.hi.z) * .5};
-    body.halfW = (box.hi.x - box.lo.x) * .5;
-    body.halfH = (box.hi.z - box.lo.z) * .5;
-    body.height = (box.lo.y + box.hi.y) * .5;
-    body.vertical_extent = box.hi.y - box.lo.y;
-    body.friction = .5;
-    body.id = id;
-    return body;
+    Body wall(const Box &box, const std::uint32_t id) {
+        Body body;
+        body.p = {
+            .x = (box.lo.x + box.hi.x) * .5, 
+            .z = (box.lo.z + box.hi.z) * .5
+        };
+        body.halfW = (box.hi.x - box.lo.x) * .5;
+        body.halfH = (box.hi.z - box.lo.z) * .5;
+        body.height = (box.lo.y + box.hi.y) * .5;
+        body.vertical_extent = box.hi.y - box.lo.y;
+        body.friction = .5;
+        body.id = id;
+        return body;
+    }
 }
 
-} // namespace
-
-Vec3 Props::middle(std::size_t i) const {
+Vec3 Props::middle(const std::size_t i) const {
     const Item &item = items_[i];
-    return {float(item.body.p.x), item.y + scene_->props[i].height * .5f, float(item.body.p.z)};
+    return {
+        .x = static_cast<float>(item.body.p.x), 
+        .y = item.y + scene_->props[i].height * .5f, 
+        .z = static_cast<float>(item.body.p.z)
+    };
 }
 
 void Props::prepare(const Scene &scene) {
     scene_ = &scene;
     items_.resize(scene.props.size());
+
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const Prop &prop = scene.props[i];
         Item &item = items_[i];
@@ -52,15 +59,14 @@ void Props::prepare(const Scene &scene) {
         body.p = {prop.base.x, prop.base.z};
         body.circle = prop.kind != Prop::Kind::Crate;
         body.radius = body.halfW = body.halfH = prop.half;
-        body.angle = prop.kind == Prop::Kind::Crate ? std::fmod(double(i) * .7, .5) - .25 : 0;
-        body.set_mass(prop.kind == Prop::Kind::Crate  ? 90. * prop.half * prop.half * 4 * prop.height
-                      : prop.kind == Prop::Kind::Fuel ? 90.
-                                                      : 45.);
+        body.angle = prop.kind == Prop::Kind::Crate ? std::fmod(static_cast<double>(i) * .7, .5) - .25 : 0;
+        body.set_mass(prop.kind == Prop::Kind::Crate ? 90. * prop.half * prop.half * 4 * prop.height : prop.kind == Prop::Kind::Fuel ? 90. : 45.);
         body.friction = .5;
         body.restitution = .05;
         body.sleeping = true;
         body.id = static_cast<std::uint32_t>(i + 1);
     }
+
     // Everything that stands still: the collision boxes of the level, door panels among them.
     for (std::size_t i = 0; i < scene.firstMovingBox; ++i) {
         walls_.push_back(wall(scene.collision[i], kWallIds + static_cast<std::uint32_t>(i)));
@@ -70,41 +76,51 @@ void Props::prepare(const Scene &scene) {
 std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, float dt) {
     if (!scene_)
         prepare(scene);
-    for (const auto i : scene.doorColliders) {
+
+    for (const size_t i : scene.doorColliders) {
         const Box &panel = scene.collision[i];
         walls_[i].height = (panel.lo.y + panel.hi.y) * .5;
     }
-    for (const auto &platform : scene.lifts) {
+
+    for (const Scene::Lift &platform : scene.lifts) {
         const Box &box = scene.collision[platform.collider];
         walls_[platform.collider].p.x = (box.lo.x + box.hi.x) * .5;
         walls_[platform.collider].height = (box.lo.y + box.hi.y) * .5;
     }
+
     walkers_.resize(walkers.size());
+
     for (std::size_t k = 0; k < walkers.size(); ++k) {
         Body &body = walkers_[k];
-        body.p = {walkers[k].feet.x, walkers[k].feet.z};
-        body.v = {walkers[k].velocity.x, walkers[k].velocity.z};
+        body.p = {
+            .x = walkers[k].feet.x, 
+            .z = walkers[k].feet.z
+        };
+        body.v = {
+            .x = walkers[k].velocity.x, 
+            .z = walkers[k].velocity.z
+        };
         body.circle = true;
         body.radius = body.halfW = body.halfH = walkers[k].radius;
         body.height = walkers[k].feet.y + walkers[k].height * .5;
         body.vertical_extent = walkers[k].height;
+
         // Without mass a body is not moved by the solver, but what it meets is pushed at its speed.
         body.invMass = body.invI = 0;
         body.w = 0;
         body.id = kWalkerIds + static_cast<std::uint32_t>(k);
+
         // Whoever comes close wakes what he is about to walk into.
-        for (std::size_t i = 0; i < items_.size(); ++i) {
-            Item &item = items_[i];
-            if (!item.gone && item.body.sleeping && body.v.length2() > .01 &&
-                (item.body.p - body.p).length() < kReach + body.radius &&
-                std::abs(body.height - item.body.height) < body.vertical_extent)
+        for (Item &item : items_) {
+            if (!item.gone && item.body.sleeping && body.v.length2() > .01 && (item.body.p - body.p).length() < kReach + body.radius && std::abs(body.height - item.body.height) < body.vertical_extent)
                 item.body.wake();
         }
     }
 
-    // ---- The contact solver runs only while something is on the move ----
+    // The contact solver runs only while something is on the move
     bodies_.clear();
-    SectorSet movingRooms;
+    SectorSet moving_rooms;
+
     for (std::size_t i = 0; i < items_.size(); ++i) {
         Item &item = items_[i];
         if (item.gone)
@@ -114,7 +130,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         body.vertical_extent = scene.props[i].height * .9;
         if (!body.sleeping) {
             const auto room = sectorAt(middle(i));
-            movingRooms.set(room);
+            moving_rooms.set(room);
             // A loose drum knocked into a door rolls back off the sill before it can come to rest.
             for (auto id : roomDoors[room]) {
                 const auto &door = doors[id];
@@ -136,13 +152,14 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         }
         bodies_.push_back(&body);
     }
-    if (dt > 0 && movingRooms.any()) {
+
+    if (dt > 0 && moving_rooms.any()) {
         for (Body &body : walkers_)
             bodies_.push_back(&body);
         // Only static boxes near an awake body can contribute a contact.
         wallIds_.clear();
         for (std::size_t r = 0; r < sectors.size(); ++r)
-            if (movingRooms[r])
+            if (moving_rooms[r])
                 for (const auto i : scene.solids[r])
                     if (i < scene.firstMovingBox)
                         wallIds_.push_back(i);
@@ -151,7 +168,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         wallIds_.erase(duplicates.begin(), duplicates.end());
         for (const auto i : wallIds_)
             bodies_.push_back(&walls_[i]);
-        world_.step(bodies_, std::min(double(dt), .05));
+        world_.step(bodies_, std::min(static_cast<double>(dt), .05));
     }
 
     std::vector<Vec3> blown;
@@ -161,7 +178,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         if (!item.gone && !item.body.sleeping) {
             // Under its middle is the deck, or the top of whatever it stands on.
             float ground = -40;
-            const float x = float(item.body.p.x), z = float(item.body.p.z);
+            const float x = static_cast<float>(item.body.p.x), z = static_cast<float>(item.body.p.z);
             for (const auto j : scene.solids[sectorAt(middle(i))]) {
                 if (j >= scene.firstMovingBox)
                     continue;

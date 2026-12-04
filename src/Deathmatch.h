@@ -22,6 +22,7 @@ class Deathmatch {
     Deathmatch(const Scene &, int level, unsigned seed);
     void tick(Station &, Scene &, Vec3 player, float dt);
     [[nodiscard]] float trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victim) const;
+    void hear(const Station &, const Scene &, int source, Vec3 at, float range);
     void damage(Station &, int victim, int shooter, float amount);
     [[nodiscard]] std::string status() const;
     [[nodiscard]] std::vector<std::string> results() const;
@@ -33,11 +34,24 @@ class Deathmatch {
     double remaining = duration;
 
   private:
+    friend struct DeathmatchCheck;
+    struct CoverMove {
+        Vec3 shelter, edge;
+        float remaining = 2.8f, shelteredTime{};
+        bool peeking{};
+    };
     struct Fighter {
-        Vec3 feet{}, goal{};
+        Vec3 feet{}, goal{}, contact{}, patrol{};
+        float memory{}, stride{}, patrolTime{}, aimTime{};
+        Vec3 flankOrigin{}, flankPoint{};
+        bool hasSearchFlank{}, coveringKit{};
+        std::optional<CoverMove> cover;
+        float coverCooldown{};
+        int hitBy = -1, contactId = -1;
         Loadout kit;
         float respawn{}, shield{}, think{}, reload{}, yaw{}, gait{}, blocked{}, detour{};
-        bool moving{};
+        bool moving{}, seekingHealth{};
+        unsigned burstShots{};
         int frags{}, deaths{}, target = -1;
         std::vector<Vec3> route;
     };
@@ -48,14 +62,19 @@ class Deathmatch {
     void fall(int id);
     void updateBodies(Scene &, float dt);
     std::array<Corpse, participants * bodiesPerFighter> bodies_{};
+    void footsteps(Station &, const Scene &, int id, float travelled, bool quiet = false);
     void spawn(Station &, int id);
+    bool sees(const Scene &, const Fighter &observer, const Fighter &other) const;
+    void seekCover(const Scene &, Fighter &);
+    Vec3 searchGoal(const Scene &, int id);
+    Vec3 searchLook(const Scene &, const Fighter &, int id) const;
     void bot(Station &, Scene &, int id, float dt);
     void collect(Station &, Scene &, float dt);
     std::array<Fighter, participants> fighters_{};
-    std::vector<Vec3> starts_;
+    std::vector<Vec3> starts_, perches_;
     std::vector<std::size_t> supplies_;
     std::vector<float> refill_;
     std::mt19937 rng_;
     float quiet_{};
-    bool started_{};
+    bool started_{}, reservoir_{};
 };

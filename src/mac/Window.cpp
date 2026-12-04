@@ -40,6 +40,10 @@ bool Window::captured() const { return window_ && SDL_GetWindowRelativeMouseMode
 bool Window::held(HeldKey key) const {
     if (!window_ || SDL_GetKeyboardFocus() != window_)
         return false;
+    if (key == HeldKey::Walk) {
+        const auto *keys = SDL_GetKeyboardState(nullptr);
+        return keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    }
     if (key == HeldKey::Fire)
         return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK;
     constexpr SDL_Scancode codes[]{SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB};
@@ -90,9 +94,11 @@ void Window::event(const SDL_Event &e) {
         case SDL_SCANCODE_F11:
             SDL_SetWindowFullscreen(window_, !(SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN));
             break;
+        case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_UP:
             input_.step = -1;
             break;
+        case SDL_SCANCODE_RIGHT:
         case SDL_SCANCODE_DOWN:
             input_.step = 1;
             break;

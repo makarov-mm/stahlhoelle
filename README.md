@@ -51,7 +51,7 @@ The two CTest checks exercise the campaign and deathmatch without a window or GP
 
 | Control | Action |
 | --- | --- |
-| WASD, Space | Run, jump |
+| WASD, Shift + WASD, Space | Run, walk quietly, jump |
 | Hold Tab | Show the entire level. The corner map follows the player at a fixed scale. |
 | W/S facing a ladder | Climb or descend |
 | Mouse, left button | Aim and attack |
@@ -64,7 +64,11 @@ The two CTest checks exercise the campaign and deathmatch without a window or GP
 
 Each room has up to two placed pickups, including at most one medkit. Shell boxes scale to the level's enemy health and difficulty. Enemies can drop a backpack when ammunition for an owned weapon falls below two thirds of capacity. The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
 
-Choose **Deathmatch** below **New Game**, then select one of the nine levels. A fresh arena hosts a ten-minute free-for-all with five colour-coded LibreQuake player bots. Kills score a frag, self-frags cost one, and everybody respawns after 2.5 seconds with a shotgun. Weapons return after 20 seconds, health, armour and ammunition after 15. Escape pauses the match. The final standings rank frags, then fewer deaths. Campaign saves are separate.
+Choose **Deathmatch** below **New Game**, then select one of the nine levels. A fresh arena hosts a ten-minute free-for-all with five colour-coded LibreQuake player bots. Kills score a frag, self-frags cost one, and everybody respawns after 2.5 seconds with a shotgun. Weapons return after 20 seconds, health, armour and ammunition after 15. Escape pauses the match. The final standings rank frags, then fewer deaths. Choose **Rematch** in the standings to play the same layout with fresh fighters and supplies, or **New Layout** to reroll that level. In the Reservoir, the high bridge overlooks a flooded shortcut with a rocket launcher. A dry pipe route circles the basin and the side pump holds health. Cobalt favours high ground, Rust shifts firing positions and a wounded Jade prioritises medkits. Campaign saves are separate.
+
+In Deathmatch, bots can investigate nearby shots and footsteps for four seconds after losing sight. Bots spot movement at the edge of their vision and turn to aim before firing. After a hit, an armed bot can duck behind a nearby obstacle and reappear at its edge when its weapon is ready. Cobalt watches the channel exits from the bridge, Rust flanks the last contact, and a wounded Jade watches the approach while heading for health. Hold Shift to walk quietly. Running on metal carries farther than steps on concrete; wading is louder still. Shut doors muffle sounds. In new Foundry campaigns, operate the amber casting control with **E**, then take the upper gallery back across the molten bed to the portal.
+
+In a newly generated Reservoir campaign, face the pump panel and press **E** to drain the channel and reach its supply cache. The gate stays open while you stand in its path. Listen for the warning tones before the water returns.
 
 ## Checkpoints
 

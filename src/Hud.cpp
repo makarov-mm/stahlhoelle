@@ -8,7 +8,7 @@
 #include <format>
 #include <string_view>
 
-gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
+gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const Scene &scene) {
     gpu::HudPacket packet{};
 
     // Use the same shallow relief for rooms and the markers standing on them.
@@ -18,7 +18,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     std::uint32_t rooms = 0, links = 0;
     for (std::size_t j = 0; j < sectors.size(); j++) {
         const Sector &s = sectors[j];
-        if (s.level != level || rooms == gpu::kMapRooms)
+        if (!scene.arenaRooms[j] || s.level != level || rooms == gpu::kMapRooms)
             continue;
         x0 = std::min(x0, s.x0);
         x1 = std::max(x1, s.x1);
@@ -33,9 +33,9 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                                   mapHeight(int(j)), float(s.compound()), 0};
     }
     for (std::size_t i = 0; i < doors.size(); i++)
-        if (sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
+        if (scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b] && sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
             packet.links[links++] = {
-                doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
+                doors[i].x, doors[i].z, state.locked_doors[i] ? 2.f : float(state.open_doors[i]),
                 2.f * std::max(mapHeight(doors[i].a), mapHeight(doors[i].b)) +
                     float(doors[i].alongX)};
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
@@ -54,9 +54,9 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     for (std::size_t i = 0; i < doors.size(); ++i) {
         packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);
         const auto bit = 1u << (i % 32);
-        if (state.openDoors[i])
+        if (state.open_doors[i])
             packet.openDoors[i / 32] |= bit;
-        if (state.lockedDoors[i])
+        if (state.locked_doors[i])
             packet.lockedDoors[i / 32] |= bit;
     }
     const Vec3 goal = kGoals[level];
@@ -72,7 +72,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         }
     }
     packet.terminal = scene.activeTerminal;
-    packet.portal = {goal.x, goal.y, goal.z, state.portalReady ? 1.f : 0.f};
+    packet.portal = {goal.x, goal.y, goal.z, state.portal_ready ? 1.f : 0.f};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -100,10 +100,10 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     line(gpu::kTitleRow, "VERHÄNGNIS");
     if (state.screen == Screen::Game) {
         line(gpu::kSectorRow,
-             !state.matchStatus.empty() ? state.matchStatus : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
+             !state.match_status.empty() ? state.match_status : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
         const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
         line(gpu::kModeRow,
-             std::format("{}{}", mode, state.framesPerSecond ? std::format("  {} FPS", state.framesPerSecond) : ""));
+             std::format("{}{}", mode, state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
         line(gpu::kSectorRow, state.screen == Screen::Ending ? "THE END" : "");
@@ -112,8 +112,8 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     line(gpu::kAmmoRow, std::format("{}", state.ammunition));
     line(gpu::kHealthLabel, "HEALTH");
     line(gpu::kArmourLabel, "ARMOUR");
-    line(gpu::kAmmoLabel, state.ammoName);
-    line(gpu::kWeaponRow, state.weaponName);
+    line(gpu::kAmmoLabel, state.ammo_name);
+    line(gpu::kWeaponRow, state.weapon_name);
     line(gpu::kMessageRow, state.message);
     line(gpu::kBannerRow, state.banner);
     line(gpu::kSummaryRow, state.summary);
@@ -131,7 +131,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         line(gpu::kMenuRow + i, state.lines[i]);
     constexpr std::string_view manual[]{"FIELD MANUAL",
                                         "MOUSE - LOOK          ESC - MENU",
-                                        "WASD - RUN            TAB - LEVEL MAP",
+                                        "WASD - RUN   SHIFT - WALK   TAB - MAP",
                                         "SPACE - JUMP          W, S - CLIMB",
                                         "LEFT BUTTON - FIRE    1 TO 8 - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",

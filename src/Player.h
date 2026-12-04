@@ -7,23 +7,29 @@
 // Input of one physics step; strafe and advance are in [-1, 1].
 struct Movement {
     float strafe{}, advance{};
-    bool jump{};
+    bool jump{}, walk{};
 };
 
 class Player {
-  public:
+public:
     static constexpr float kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
 
     // Turns the head by a mouse movement in counts.
     void look(float dx, float dy);
     void move(const Scene &, Movement, float dt);
+
     // Kicks the view up by `radians`; the kick wears off by itself.
-    void punch(float radians) { punch_ += radians; }
+    void punch(const float radians) {
+        punch_ += radians;
+    }
+
     // `alpha` blends from the previous physics step (0) to the current one (1).
     [[nodiscard]] CameraView view(float aspect, float alpha = 1.f) const;
+
     // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;
     [[nodiscard]] Vec3 position() const { return feet_; }
+
     // Sets the player down at `feet`, looking along `yaw`.
     void arrive(Vec3 feet, float yaw) {
         *this = {};
@@ -31,14 +37,20 @@ class Player {
         yaw_ = yaw;
     }
 
-  private:
+private:
     friend class Checkpoint;
-    Vec3 feet_{-4.90f, 1.20f, 13.18f};
+
+    Vec3 feet_{
+        .x = -4.90f,
+        .y = 1.20f,
+        .z = 13.18f
+    };
+
     float yaw_ = .18f, pitch_ = -.038f, vertical_ = 0;
-    int ladderDirection_{}; // sign of W while attached, zero off the ladder
+    int ladder_direction_{}; // sign of W while attached, zero off the ladder
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
     float stairOffset_{}; // eases the camera over steps
     bool poolWading_{};
-    float punch_{};       // recoil, radians
+    float punch_{}; // recoil, radians
 };

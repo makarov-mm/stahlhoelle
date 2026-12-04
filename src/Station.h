@@ -27,6 +27,8 @@ class Station {
     Loadout loadout;
     std::optional<Deathmatch> match;
     std::vector<std::pair<Weapon, Vec3>> botReports;
+    std::vector<std::pair<StepSurface, Vec3>> botSteps;
+    [[nodiscard]] float soundTransmission(const Scene &, Vec3 source, Vec3 listener) const;
     Combat combat;           // what has happened since the caller last cleared it
     std::vector<Take> taken; // what has been picked up since the caller last cleared it
     int refused = -1;        // a door that stayed locked before the player since the caller last cleared it
@@ -54,6 +56,13 @@ class Station {
     void advance();
     [[nodiscard]] bool portalReady() const;
     [[nodiscard]] unsigned guardsLeft() const { return garrison_.guardsLeft(level()); }
+    static constexpr float pumpCycle = 22.f;
+    float pumpSeconds{}, pourProgress{};
+    [[nodiscard]] bool atPourControl(const Scene &, const CameraView &) const;
+    bool startPour(const Scene &, const CameraView &);
+    [[nodiscard]] float pumpDepth() const;
+    [[nodiscard]] bool atPump(const Scene &, const CameraView &) const;
+    bool usePump(const Scene &, const CameraView &);
     float protection{}; // seconds of invulnerability left
     // Advances doors, enemies, items, props and effects by `dt` for a player standing at `feet`.
     void tick(Scene &scene, Vec3 feet, float dt);

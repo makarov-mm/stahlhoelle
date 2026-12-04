@@ -126,6 +126,10 @@ void Station::collect(Scene &scene, Vec3 feet) {
         const Pickup &pickup = pickups[i];
         if (sectors[pickupRooms[i]].level != stage)
             continue;
+        if (pickupRooms[i] == scene.pump.room && pickup.at.y < floorY - 1.f && scene.pump.depth < .8f) {
+            scene.place(scene.slots.items + static_cast<unsigned>(i), {});
+            continue;
+        }
         const auto weaponItem = std::ranges::find(weaponItems, pickup.item);
         if (weaponItem != weaponItems.end() && loadout.owned[1 + (weaponItem - weaponItems.begin())]) {
             scene.place(scene.slots.items + static_cast<unsigned>(i), {});
@@ -305,7 +309,81 @@ void Station::fly(Scene &scene, float dt) {
     }
 }
 
+float Station::soundTransmission(const Scene &scene, Vec3 source, Vec3 listener) const {
+    const int from = sectorAt(source), to = sectorAt(listener);
+    if (sectors[from].level != sectors[to].level)
+        return 0.f;
+    if (from == to) {
+        const Vec3 delta = source - listener;
+        const float distance = length(delta);
+        return distance < .1f || scene.castRay(listener, normalize(delta), distance) >= distance - .15f ? 1.f : .62f;
+    }
+    float best = 0.f;
+    const auto through = [&](std::size_t i) { return .24f + .66f * std::clamp(lift[i] / doorHeight, 0.f, 1.f); };
+    for (auto i : roomDoors[from]) {
+        const auto &door = doors[i];
+        const int next = door.a == from ? door.b : door.a;
+        if (next == to)
+            best = std::max(best, through(i));
+        else if (neighbours[next][to]) {
+            for (auto j : roomDoors[next])
+                if (doors[j].a == to || doors[j].b == to)
+                    best = std::max(best, .55f * through(i) * through(j));
+        }
+    }
+    return best;
+}
+
+float Station::pumpDepth() const {
+    return std::clamp(std::min((pumpCycle - pumpSeconds) / 2.f, pumpSeconds / 3.5f), 0.f, 1.f);
+}
+
+static bool facesControl(const Scene &scene, const CameraView &view, int room, Vec3 point) {
+    if (room < 0 || sectorAt(view.eye) != room)
+        return false;
+    const Vec3 delta = point - view.eye;
+    const float range = length(delta);
+    return range < 2.7f && dot(normalize(delta), view.forward) > .76f &&
+           scene.castRay(view.eye, normalize(delta), range) >= range - .65f;
+}
+
+bool Station::atPump(const Scene &scene, const CameraView &view) const {
+    return !match && !dead && !complete && facesControl(scene, view, scene.pump.room, scene.pump.control);
+}
+
+bool Station::atPourControl(const Scene &scene, const CameraView &view) const {
+    return !match && !dead && !complete && facesControl(scene, view, scene.casting.room, scene.casting.control);
+}
+
+bool Station::startPour(const Scene &scene, const CameraView &view) {
+    if (pourProgress > 0 || !atPourControl(scene, view))
+        return false;
+    pourProgress = .001f;
+    notify("METAL POUR - RETURN BY UPPER GALLERY");
+    return true;
+}
+
+bool Station::usePump(const Scene &scene, const CameraView &view) {
+    if (pumpSeconds > 0 || !atPump(scene, view))
+        return false;
+    pumpSeconds = pumpCycle;
+    notify("PUMP RUNNING - CHANNEL DRAINING");
+    return true;
+}
+
 void Station::tick(Scene &scene, Vec3 feet, float dt) {
+    if (pourProgress > 0 && pourProgress < 1) {
+        pourProgress = std::min(1.f, pourProgress + dt * .65f);
+        scene.setPour(pourProgress);
+    }
+    if (!match && pumpSeconds > 0) {
+        const auto &gate = scene.pump.closed;
+        const bool inGate = feet.x >= gate.lo.x - .45f && feet.x <= gate.hi.x + .45f && feet.z >= gate.lo.z - .45f &&
+                            feet.z <= gate.hi.z + .45f && feet.y < gate.hi.y && feet.y + 1.8f > gate.lo.y;
+        if (!(inGate && pumpSeconds <= 3.5f))
+            pumpSeconds = std::max(inGate && pumpSeconds > 3.5f ? 3.5f : 0.f, pumpSeconds - dt);
+        scene.setPumpDepth(pumpDepth());
+    }
     const Vec3 walked = placed_ && dt > 0 ? (feet - feet_) * (1 / dt) : Vec3{};
     speed_ = std::hypot(walked.x, walked.z);
     placed_ = true;
@@ -417,10 +495,12 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         if (!match) collect(scene, feet);
         // Lava burns whoever stands in it.
         scald_ = std::max(0.f, scald_ - dt);
-        if (scald_ <= 0 && std::ranges::any_of(scene.lava, [&](const Box &pool) {
-                return feet.x > pool.lo.x && feet.x < pool.hi.x && feet.z > pool.lo.z && feet.z < pool.hi.z &&
-                       feet.y < pool.hi.y;
-            })) {
+        const auto inHotMetal = [&](const Box &pool) {
+            return feet.x > pool.lo.x && feet.x < pool.hi.x && feet.z > pool.lo.z && feet.z < pool.hi.z &&
+                   feet.y < pool.hi.y;
+        };
+        if (scald_ <= 0 && (std::ranges::any_of(scene.lava, inHotMetal) ||
+                            (scene.casting.depth > .38f && inHotMetal(scene.casting.channel)))) {
             hurt(kLavaBurn);
             combat.scalded = true;
             scald_ = kLavaEvery;
@@ -442,7 +522,9 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                 message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", tally.fallen, tally.all,
                                       static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
             } else if (!dead && messageLife_ <= 0) {
-                notify((loadout.keys & (1u << level())) ? "PORTAL SEALED - DEFEAT THE GUARDS"
+                notify(level()==1 && scene.casting.room>=0 && !pourProgress && portalOpen(level(),loadout.keys,garrison_)
+                           ? "START THE POUR AT THE AMBER CONTROL" :
+                       (loadout.keys & (1u << level())) ? "PORTAL SEALED - DEFEAT THE GUARDS"
                                                         : "PORTAL SEALED - FIND THE KEY");
             }
         }
@@ -502,7 +584,8 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
             refused = static_cast<int>(i);
         }
-        opening_[i] = match || (!locked && (player || garrison_.hunting(doors[i], within)));
+        opening_[i] = match ? scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b]
+                            : (!locked && (player || garrison_.hunting(doors[i], within)));
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
         Box &panel = scene.collision[scene.doorColliders[i]];
@@ -515,7 +598,10 @@ bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
     return (keys & (1u << stage)) && !garrison.guardsLeft(stage);
 }
 
-bool Station::portalReady() const { return !match && portalOpen(level(), loadout.keys, garrison_); }
+bool Station::portalReady() const {
+    return !match && (level() != 1 || currentLayout < LayoutVersion::CastHouse || pourProgress >= 1.f) &&
+           portalOpen(level(), loadout.keys, garrison_);
+}
 
 void Station::advance() {
     complete = false;
@@ -608,6 +694,8 @@ bool Station::fire(Scene &scene, const CameraView &view) {
 }
 
 void Station::discharge(Scene &scene, const CameraView &view, Weapon weapon, int shooter) {
+    if (match && weapon != Weapon::Axe)
+        match->hear(*this, scene, shooter, view.eye-Vec3{0,1.5f,0}, weapon == Weapon::Nailgun ? 32.f : 47.f);
     const Gun &gun = gunOf(weapon);
     const Vec3 direction = normalize(view.forward), right = normalize(view.right);
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;
