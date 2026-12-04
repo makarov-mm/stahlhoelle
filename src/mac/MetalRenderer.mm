@@ -211,10 +211,10 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             return false;
         auto cmd = checked([c.queue commandBuffer], "create frame command buffer");
         if (!r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
-            state.time != r.previous.time || state.rotorAngle != r.previous.rotorAngle || state.lift != r.previous.lift)
+            state.time != r.previous.time || state.rotor_angle != r.previous.rotor_angle || state.lift != r.previous.lift)
             r.updateWorld(cmd, state);
 
-        const auto packet = hudPacket(view, state, r.scene);
+        const auto packet = hud_packet(view, state, r.scene);
         std::memcpy(r.hud.contents, &packet, sizeof(packet));
         auto constants = r.renderScene.constants(view, state, samples_, frame_, wave_);
         const auto dispatch = [&](id<MTLComputeCommandEncoder> encoder, unsigned width, unsigned height) {
@@ -223,7 +223,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
                     threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
             [encoder endEncoding];
         };
-        for (unsigned i = 0; i < state.waveSteps; ++i) {
+        for (unsigned i = 0; i < state.wave_steps; ++i) {
             auto enc = [cmd computeCommandEncoder];
             [enc setComputePipelineState:c.water];
             [enc setBuffer:r.waves offset:0 atIndex:gpu::kBindingWaves];
