@@ -39,12 +39,25 @@ VkSurfaceFormatKHR chooseFormat(VkPhysicalDevice physicalDevice, VkSurfaceKHR su
     throw std::runtime_error("The window surface has no format that can be a blit target");
 }
 
+VkPresentModeKHR choosePresentMode(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, bool vsync) {
+    if (vsync)
+        return VK_PRESENT_MODE_FIFO_KHR;
+    std::uint32_t count = 0;
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &count, nullptr);
+    std::vector<VkPresentModeKHR> modes(count);
+    vkGetPhysicalDeviceSurfacePresentModesKHR(physicalDevice, surface, &count, modes.data());
+    for (VkPresentModeKHR preferred : {VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_MAILBOX_KHR})
+        if (std::ranges::find(modes, preferred) != modes.end())
+            return preferred;
+    return VK_PRESENT_MODE_FIFO_KHR;
+}
+
 } // namespace
 
 Swapchain::Swapchain(const VulkanContext &context)
     : context_{context}, format_{chooseFormat(context.physicalDevice(), context.surface())} {}
 
-bool Swapchain::recreate(VkExtent2D windowSize) {
+bool Swapchain::recreate(VkExtent2D windowSize, bool vsync) {
     VkSurfaceCapabilitiesKHR capabilities;
     check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(context_.physicalDevice(), context_.surface(), &capabilities));
 
@@ -81,7 +94,7 @@ bool Swapchain::recreate(VkExtent2D windowSize) {
         .compositeAlpha = (alphaModes & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
                               ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
                               : static_cast<VkCompositeAlphaFlagBitsKHR>(std::bit_floor(alphaModes)),
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR, // vsync, always available
+        .presentMode = choosePresentMode(context_.physicalDevice(), context_.surface(), vsync),
         .clipped = VK_TRUE,
         .oldSwapchain = swapchain_,
     };

@@ -579,7 +579,7 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
         buildInferno(base);
         buildBaseWing(base);
         buildFoundryWing(base);
-        buildTempleWing(base);
+        build_temple_wing(base);
         buildGlacierWing(base);
         buildOrbitalWing(base);
         buildInfernoWing(base);

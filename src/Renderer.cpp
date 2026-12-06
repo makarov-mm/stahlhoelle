@@ -21,6 +21,7 @@ namespace {
 
 static_assert(sizeof(gpu::FrameConstants) == 128, "push constants must match shaders/shared.h");
 static_assert(sizeof(gpu::InstanceData) == 48, "instance data must match the std430 layout");
+static_assert(sizeof(gpu::HudPacket) <= 65536, "HudPacket must fit in vkCmdUpdateBuffer");
 
 constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_UNORM;            // rgba8 in raygen.rgen
 constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba32f in raygen.rgen
@@ -651,7 +652,7 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
 
 bool Renderer::rebuildSwapchain(VkExtent2D windowSize) {
     check(vkDeviceWaitIdle(context_.device()));
-    if (!swapchain_.recreate(windowSize))
+    if (!swapchain_.recreate(windowSize, vsync_))
         return false;
     swapchainValid_ = true;
     windowSize_ = windowSize;

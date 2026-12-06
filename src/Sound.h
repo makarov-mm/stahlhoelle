@@ -2,6 +2,7 @@
 // The sound of the game, mixed on its own thread: music, the air of the room, and effects that are recordings
 // or, for a few, synthesized.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <filesystem>
@@ -66,6 +67,12 @@ class Sound {
     // The sector of the listener colours the background.
     void ambience(int room) { sector = room; }
     void toggle() { muted = !muted.load(); }
+    void setMuted(bool off) { muted = off; }
+    [[nodiscard]] bool isMuted() const { return muted.load(); }
+    void setVolumes(float sfx, float music) {
+        sfxVolume_ = std::clamp(sfx, 0.f, 1.f);
+        musicVolume_ = std::clamp(music, 0.f, 1.f);
+    }
 
   private:
     struct Clip {
@@ -90,5 +97,7 @@ class Sound {
     std::vector<Voice> pending;
     std::atomic<int> sector{};
     std::atomic<bool> muted{};
+    std::atomic<float> sfxVolume_{1.f};
+    std::atomic<float> musicVolume_{1.f};
     std::jthread thread; // last member: it stops and joins before the rest is destroyed
 };

@@ -74,7 +74,8 @@ void main(){
     hdrPixel=(frame.state.x&1u)!=0u?denoise(p,size,hdrPixel):antialias(p,size,hdrPixel);
     vec2 uv=(vec2(p)+.5)/vec2(size)-.5;
     float vignette=1.-.32*dot(uv,uv);
-    vec3 c=pow(aces((hdrPixel+bloom*.35)*.81*vignette),vec3(1./2.2));
+    float exposure=.81*(frame.state.y>0u?float(frame.state.y)*.01:1.);
+    vec3 c=pow(aces((hdrPixel+bloom*.35)*exposure*vignette),vec3(1./2.2));
     c=overlay(c,vec2(p),vec2(size));
     imageStore(outputImage,p,vec4(c,1));
 }

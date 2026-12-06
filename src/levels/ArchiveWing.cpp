@@ -18,7 +18,7 @@ void dress_archive_room(Builder &b, int room) {
                 .z = z
             };
 
-            if (!fitsChamberFeature(room, foot, .65f, 2.f))
+            if (!fits_chamber_feature(room, foot, .65f, 2.f))
                 continue;
 
             for (const float y : {.14f, 1.f, 1.86f, 2.72f}) {
@@ -53,18 +53,18 @@ void build_archive_wing(Builder &b) {
         }
     };
 
-    buildChamber(b, sector::receiving, Chamber::Workshop, palette);
-    buildChamber(b, sector::catalogHall, Chamber::Gallery, palette);
-    buildChamber(b, sector::coldStacks, Chamber::Loft, palette);
-    buildChamber(b, sector::scriptorium, Chamber::Workshop, palette);
-    buildChamber(b, sector::readingRoom, Chamber::Stacks, palette);
-    buildChamber(b, sector::indexVault, Chamber::Vault, palette);
-    buildChamber(b, sector::bindery, Chamber::Machinery, palette);
-    buildChamber(b, sector::cipherLab, Chamber::Vault, palette);
-    buildChamber(b, sector::records, Chamber::Stacks, palette);
-    buildChamber(b, sector::stacksBridge, Chamber::Gallery, palette);
-    buildChamber(b, sector::custodians, Chamber::Arena, palette);
-    buildChamber(b, sector::memoryGate, Chamber::Portal, palette);
+    build_chamber(b, sector::receiving, Chamber::Workshop, palette);
+    build_chamber(b, sector::catalogHall, Chamber::Gallery, palette);
+    build_chamber(b, sector::coldStacks, Chamber::Loft, palette);
+    build_chamber(b, sector::scriptorium, Chamber::Workshop, palette);
+    build_chamber(b, sector::readingRoom, Chamber::Stacks, palette);
+    build_chamber(b, sector::indexVault, Chamber::Vault, palette);
+    build_chamber(b, sector::bindery, Chamber::Machinery, palette);
+    build_chamber(b, sector::cipherLab, Chamber::Vault, palette);
+    build_chamber(b, sector::records, Chamber::Stacks, palette);
+    build_chamber(b, sector::stacksBridge, Chamber::Gallery, palette);
+    build_chamber(b, sector::custodians, Chamber::Arena, palette);
+    build_chamber(b, sector::memoryGate, Chamber::Portal, palette);
 
     for (const int room : {sector::readingRoom, sector::indexVault, sector::records, sector::stacksBridge}) {
         dress_archive_room(b, room);

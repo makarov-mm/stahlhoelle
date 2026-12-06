@@ -19,7 +19,7 @@ class Window {
 public:
     // Client size in physical pixels, excluding the caption and borders. A window that is not hidden opens
     // over the whole screen; F11 or Alt+Enter changes between that and a window of this size.
-    Window(std::wstring_view title, int width, int height, bool hidden = false);
+    Window(std::wstring_view title, int width, int height, bool hidden = false, bool startFullscreen = true);
     ~Window();
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
@@ -50,6 +50,7 @@ public:
     void capture_mouse_if_focused();
     // Covers the whole monitor without a frame, or goes back to the window it was.
     void setFullscreen(bool on);
+    [[nodiscard]] bool fullscreen() const { return fullscreen_; }
     // Makes process_messages() return false from now on.
     void close() {
         open_ = false;

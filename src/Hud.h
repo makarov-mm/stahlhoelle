@@ -15,7 +15,7 @@ struct Scene;
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x.
 inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2, kMapOverview = 1u << 3;
 
-enum class Screen { Game, Menu, About, Ending }; // the shader lays the last two out alike
+enum class Screen { Game, Menu, About, Ending, Settings };
 
 // Everything about the game that one frame depends on.
 struct FrameState {
@@ -46,6 +46,8 @@ struct FrameState {
     int chosen{};
     gpu::vec4 splash{}; // x, z and strength of a new ripple in the intake channel
     std::uint32_t flags{};
+    std::uint32_t brightness = 100; // exposure percentage (50 .. 150)
+    std::uint32_t crosshair = 0;    // 0 cross, 1 dot, 2 off
     std::uint32_t wave_steps{}; // water simulation steps to run before this frame
 };
 

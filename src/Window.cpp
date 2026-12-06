@@ -24,7 +24,8 @@ namespace {
     }
 }
 
-Window::Window(std::wstring_view title, int width, int height, bool hidden) : instance_{GetModuleHandleW(nullptr)} {
+Window::Window(std::wstring_view title, int width, int height, bool hidden, bool startFullscreen)
+    : instance_{GetModuleHandleW(nullptr)} {
     const WNDCLASSEXW window_class{
         .cbSize = sizeof(WNDCLASSEXW),
         .lpfnWndProc = windowProc,
@@ -64,7 +65,8 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden) : in
     }
 
     if (!hidden) {
-        setFullscreen(true);
+        if (startFullscreen)
+            setFullscreen(true);
         captureOnFocus_ = true;
         ShowWindow(hwnd_, SW_SHOW);
         capture_mouse_if_focused();
@@ -232,13 +234,17 @@ void Window::on_key_down(WPARAM key) {
     case VK_RETURN:
         input_.accept = true;
         break;
-    case VK_LEFT:
     case VK_UP:
         input_.step = -1;
         break;
-    case VK_RIGHT:
     case VK_DOWN:
         input_.step = 1;
+        break;
+    case VK_LEFT:
+        input_.adjust = -1;
+        break;
+    case VK_RIGHT:
+        input_.adjust = 1;
         break;
     case VK_SPACE:
         input_.jump = true;
@@ -353,7 +359,7 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         open_ = false; // the owner tears everything down, then destroys the window
         return 0;
     case WM_KEYDOWN:
-        if (!(lParam & kKeyRepeat))
+        if (!(lParam & kKeyRepeat) || wParam == VK_UP || wParam == VK_DOWN || wParam == VK_LEFT || wParam == VK_RIGHT)
             on_key_down(wParam);
         return 0;
     case WM_SYSKEYDOWN:

@@ -6,7 +6,7 @@
 
 class Window {
   public:
-    Window(std::wstring_view title, int width, int height, bool hidden);
+    Window(std::wstring_view title, int width, int height, bool hidden = false, bool startFullscreen = true);
     ~Window();
     Window(const Window &) = delete;
     Window &operator=(const Window &) = delete;
@@ -21,6 +21,8 @@ class Window {
     bool confirm_restart();
     void warn_save() const;
     void capture_mouse_if_focused();
+    void setFullscreen(bool on);
+    [[nodiscard]] bool fullscreen() const;
     void close() { open_ = false; }
     void set_title(const std::wstring &title) const;
     void show_progress(float fraction, std::wstring_view what);

@@ -429,7 +429,7 @@ void buildWholeCampaign(Builder &b) {
         }
         const auto style = styles[id];
         const auto firstCollider = b.scene.collision.size();
-        buildChamber(b, id, style, levelPalette(stage));
+        build_chamber(b, id, style, levelPalette(stage));
         using DressRoom = void (*)(Builder &, int);
         constexpr std::array<DressRoom, kLevels> dressing{
             nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,

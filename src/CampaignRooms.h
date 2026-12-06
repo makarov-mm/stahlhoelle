@@ -20,8 +20,8 @@ struct Palette {
     Vec3 light;
 };
 
-bool fitsChamberFeature(int room, Vec3 centre, float halfX, float halfZ);
-void buildChamber(Builder &, int room, Chamber, const Palette &);
+bool fits_chamber_feature(int room, const Vec3& centre, float halfX, float halfZ);
+void build_chamber(Builder &, int room, const Chamber&, const Palette &);
 void furnishChamber(Builder &, int room, Chamber, const Palette &, std::size_t firstCollider);
 void foundryFixture(Builder &, const Frame &, unsigned variant);
 void templeMonument(Builder &, const Frame &, unsigned variant);
@@ -33,7 +33,7 @@ void orbitalFixture(Builder &, const Frame &, unsigned variant);
 void infernoFixture(Builder &, const Frame &, unsigned variant);
 void buildBaseWing(Builder &);
 void buildFoundryWing(Builder &);
-void buildTempleWing(Builder &);
+void build_temple_wing(Builder &);
 void buildGlacierWing(Builder &);
 void buildOrbitalWing(Builder &);
 void buildInfernoWing(Builder &);

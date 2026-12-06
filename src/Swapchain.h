@@ -13,7 +13,7 @@ class Swapchain {
 
     // (Re)creates the swapchain for a window of the given client size. The
     // device must be idle. Returns false while the window has no area.
-    bool recreate(VkExtent2D windowSize);
+    bool recreate(VkExtent2D windowSize, bool vsync = true);
 
     [[nodiscard]] VkSwapchainKHR handle() const { return swapchain_; }
     [[nodiscard]] VkExtent2D extent() const { return extent_; }

@@ -131,6 +131,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\Renderer.cpp" />
     <ClCompile Include="src\Scene.cpp" />
     <ClCompile Include="src\Sectors.cpp" />
+    <ClCompile Include="src\Settings.cpp" />
     <ClCompile Include="src\Skin.cpp" />
     <ClCompile Include="src\Sound.cpp" />
     <ClCompile Include="third_party\stb_vorbis.c">
@@ -182,6 +183,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\Renderer.h" />
     <ClInclude Include="src\RenderScene.h" />
     <ClInclude Include="src\Scene.h" />
+    <ClInclude Include="src\Settings.h" />
     <ClInclude Include="src\Skin.h" />
     <ClInclude Include="src\Sound.h" />
     <ClInclude Include="src\Station.h" />

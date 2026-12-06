@@ -176,6 +176,6 @@ gpu::FrameConstants RenderScene::constants(const CameraView &view, const FrameSt
                          ? lampOffsets_[static_cast<std::size_t>(state.room) + 1]
                          : lampOffsets_[static_cast<std::size_t>(state.room)] +
                                ownLamps_[static_cast<std::size_t>(state.room)]},
-        .state = {state.flags, 0, 0, 0},
+        .state = {state.flags, state.brightness, state.crosshair, 0},
     };
 }

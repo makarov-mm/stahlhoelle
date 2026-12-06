@@ -43,15 +43,15 @@ struct FrameConstants {
     vec4 effects;   // time, first visible lamp, current room, 1 right after the player was hit fading to 0
     vec4 splash;    // x, z and strength of a new ripple in the intake pool
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
-    uvec4 state;    // flags: PT / help / HUD off; the rest is unused
+    uvec4 state;    // x: flags (PT / help / HUD off / map); y: brightness %; z: crosshair style; w: unused
 };
 CONSTANT uint kMapRooms=48u, kMapDoors=64u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
-CONSTANT uint kTextRows=48u, kTextRowWords=12u;
+CONSTANT uint kTextRows=52u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=9u, kRoundsRow=32u, kKeyRow=40u; // of each weapon: its rounds, and its key
+              kMenuRows=13u, kRoundsRow=36u, kKeyRow=44u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)

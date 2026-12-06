@@ -19,9 +19,11 @@ namespace {
     }
 }
 
-void Player::look(float dx, float dy) {
-    yaw_ = std::remainder(yaw_ + dx * kMouseSensitivity, 2.f * std::numbers::pi_v<float>);
-    pitch_ = std::clamp(pitch_ - dy * kMouseSensitivity, -kMaxPitch, kMaxPitch);
+void Player::look(float dx, float dy, float sensitivity, bool invertY) {
+    const float step = kMouseSensitivity * sensitivity;
+    const float pitchDelta = invertY ? dy : -dy;
+    yaw_ = std::remainder(yaw_ + dx * step, 2.f * std::numbers::pi_v<float>);
+    pitch_ = std::clamp(pitch_ + pitchDelta * step, -kMaxPitch, kMaxPitch);
 }
 
 bool Player::wading() const {
@@ -163,7 +165,7 @@ void Player::move(const Scene &scene, Movement input, float dt) {
         vertical_ = 0;
 }
 
-CameraView Player::view(float aspect, float alpha) const {
+CameraView Player::view(float aspect, float alpha, float tanHalfFov) const {
     // Recoil must not tip the view over the vertical, where the right vector would flip.
     const float pitch = std::clamp(pitch_ + punch_, -kMaxPitch, kMaxPitch + .08f);
     const Vec3 f{std::sin(yaw_) * std::cos(pitch), std::sin(pitch), -std::cos(yaw_) * std::cos(pitch)};
@@ -172,6 +174,6 @@ CameraView Player::view(float aspect, float alpha) const {
         previousEyeBase_ + (feet_ + Vec3{0, stairOffset_, 0} - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);
     return {.eye = eyeBase + Vec3{0, k_eye_height, 0},
             .forward = f,
-            .right = r * (k_tan_half_fov * aspect),
-            .up = cross(r, f) * k_tan_half_fov};
+            .right = r * (tanHalfFov * aspect),
+            .up = cross(r, f) * tanHalfFov};
 }

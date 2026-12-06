@@ -224,5 +224,5 @@ void setDifficulty(Difficulty skill) {
 }
 void buildGeneratedRooms(Builder &b) {
     for (int i = sector::authoredCount; i < std::ssize(sectors); ++i)
-        buildChamber(b, i, chambers[i - sector::authoredCount], palettes[sectors[i].level]);
+        build_chamber(b, i, chambers[i - sector::authoredCount], palettes[sectors[i].level]);
 }

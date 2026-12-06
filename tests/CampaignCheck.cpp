@@ -4,6 +4,7 @@
 #include "../src/Player.h"
 #include "../src/RoomArchitecture.h"
 #include "../src/Scene.h"
+#include "../src/Settings.h"
 #include "../src/Station.h"
 #include <bit>
 #include <chrono>
@@ -29,7 +30,8 @@ struct TestSlot {
     TestSlot() { require(std::filesystem::create_directory(dir), "Cannot create isolated test slot"); }
     ~TestSlot() {
         std::error_code ec;
-        for (const auto file : {"base.sav", "base.sav.bak", "base.sav.tmp", "base.lock"})
+        for (const auto file :
+             {"base.sav", "base.sav.bak", "base.sav.tmp", "base.lock", "settings.cfg", "settings.cfg.tmp"})
             std::filesystem::remove(dir / file, ec);
         std::filesystem::remove(dir, ec);
     }
@@ -779,6 +781,57 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkPhysicsAndEffects(scene);
+    {
+        TestSlot slot;
+        Settings cfg;
+        require(cfg.tanHalfVerticalFov() == k_tan_half_fov && cfg.mouseScale() == 1.f, "Default settings mismatch");
+        require(cfg.change(0, 3) && cfg.mouseSensitivity == 115, "Sensitivity step failed");
+        require(cfg.change(1, 0, true) && cfg.invertY, "Invert Y toggle failed");
+        require(cfg.change(2, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < k_tan_half_fov, "FOV step failed");
+        require(cfg.change(3, -1) && cfg.soundVolume == 90, "Sound volume step failed");
+        require(cfg.change(4, -2) && cfg.musicVolume == 80, "Music volume step failed");
+        require(cfg.change(5, 1) && !cfg.fullscreen, "Fullscreen toggle failed");
+        require(cfg.change(6, 1) && !cfg.vsync, "VSync toggle failed");
+        require(cfg.change(7, 1) && cfg.pathTraced, "Render mode toggle failed");
+        require(cfg.change(8, 1) && cfg.brightness == 110, "Brightness step failed");
+        require(cfg.change(9, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
+        require(cfg.change(10, 0, true) && !cfg.showFps, "Show FPS toggle failed");
+        require(cfg.save(slot.dir), "Settings save failed");
+
+        Settings restored;
+        require(restored.load(slot.dir) && restored == cfg, "Settings round-trip failed");
+        {
+            std::ofstream malformed(Settings::filePath(slot.dir), std::ios::trunc);
+            malformed << "mouse_sensitivity 9999\nfov 10\nsound_volume -20\nbrightness 500\ncrosshair 99\n";
+        }
+        require(restored.load(slot.dir) && restored.mouseSensitivity == 300 && restored.fov == 80 &&
+                    restored.soundVolume == 0 && restored.brightness == 150 && restored.crosshair == Crosshair::Off,
+                "Settings clamping failed");
+        require(restored.change(Settings::kResetRow, 0, true) && restored == Settings{}, "Settings reset failed");
+
+        FrameState hudState{};
+        hudState.screen = Screen::Settings;
+        hudState.lines = cfg.menuLines(0);
+        hudState.chosen = 0;
+        require(hudState.lines.size() == Settings::kRowCount && hudState.lines.size() <= gpu::kMenuRows,
+                "Settings row count exceeds HUD packet");
+        for (const auto &row : hudState.lines)
+            require(row.size() <= gpu::kTextRowWords * 4, "Settings row overflows HUD text width");
+        const auto packet = hud_packet(Player{}.view(16.f / 9.f), hudState, scene);
+        require(packet.screen.y == float(Screen::Settings) && packet.screen.w == float(Settings::kRowCount) &&
+                    packet.lengths[0].y == 8u,
+                "Settings HUD packet header mismatch");
+        Player looker;
+        looker.arrive({0, 1.2f, 0}, 0);
+        const float basePitch = looker.view(1.f).forward.y;
+        looker.look(0, 100, 1.f, false);
+        const float normalPitch = looker.view(1.f).forward.y;
+        looker.arrive({0, 1.2f, 0}, 0);
+        looker.look(0, 100, 1.f, true);
+        const float invertedPitch = looker.view(1.f).forward.y;
+        require(normalPitch < basePitch && invertedPitch > basePitch, "Invert Y camera pitch mismatch");
+        std::println("Settings: persistence, clamping, camera controls and HUD packet: PASS");
+    }
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound);

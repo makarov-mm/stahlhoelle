@@ -278,7 +278,7 @@ void Sound::mix(std::stop_token stop) {
     unsigned seed = 27843;
     std::uint64_t frame = 0;
     double lowpass = 0, air = 0, phases[3]{};
-    float gain = 0;
+    float gain = 0, sfxLevel = sfxVolume_.load(), musicLevel = musicVolume_.load();
 
     while (ready && !stop.stop_requested()) {
         // Refill every block the device has finished with.
@@ -300,6 +300,8 @@ void Sound::mix(std::stop_token stop) {
             }
             const int room = sector;
             const bool silent = muted;
+            const float targetSfx = sfxVolume_.load();
+            const float targetMusic = musicVolume_.load();
             if (const int next = wanted; next != piece) {
                 piece = next;
                 tune.reset();
@@ -326,15 +328,17 @@ void Sound::mix(std::stop_token stop) {
             for (int i = 0; i < kBlockFrames; i++, frame++) {
                 const double t = double(frame) / kRate;
                 double l = 0, r = 0;
+                sfxLevel += (targetSfx - sfxLevel) * .0005f;
+                musicLevel += (targetMusic - musicLevel) * .0005f;
                 if (tune) {
                     swellIn += (1 - swellIn) * .0001f;
-                    l += bars[2 * i] * kMusic * loudness * swellIn;
-                    r += bars[2 * i + 1] * kMusic * loudness * swellIn;
+                    l += bars[2 * i] * kMusic * loudness * swellIn * musicLevel;
+                    r += bars[2 * i + 1] * kMusic * loudness * swellIn * musicLevel;
                 } else {
                     // Without music: a chord in the background, swelling and fading once per chord.
                     const int chord = int(t / kChordSeconds) % 4;
                     const double swell = std::sin(std::numbers::pi * std::fmod(t, kChordSeconds) / kChordSeconds);
-                    const double env = .24 + .76 * swell * swell;
+                    const double env = (.24 + .76 * swell * swell) * musicLevel;
                     for (int k = 0; k < 3; k++) {
                         phases[k] = std::fmod(phases[k] + kTau * kChords[chord][k] / kRate, kTau);
                         const double p = phases[k];
@@ -347,9 +351,9 @@ void Sound::mix(std::stop_token stop) {
                 const double noise = int(seed >> 8) / 8388608. - 1;
                 lowpass += .05 * (noise - lowpass);
                 air += .0065 * (noise - air);
-                l += air *
+                l += air * sfxLevel *
                      (room < 2 ? .085 : .035); // the turbine roars on the left in the intake and the bay next to it
-                r += air * .046;
+                r += air * sfxLevel * .046;
                 for (Voice &v : voices) {
                     const double age = v.time;
                     double s = 0;
@@ -365,6 +369,7 @@ void Sound::mix(std::stop_token stop) {
                         s = v.gain * tone.volume * std::min(1., age * 170) * std::exp(-tone.decay * age) *
                             ((1 - tone.rough) * std::sin(kTau * age * tone.hz) + tone.rough * lowpass * 2.6);
                     }
+                    s *= sfxLevel;
                     l += s * (1 - .75 * v.pan);
                     r += s * (1 + .75 * v.pan);
                     v.time += 1.f / kRate;

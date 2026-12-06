@@ -14,13 +14,15 @@ std::filesystem::path resource_directory() {
 }
 std::wstring widen(std::string_view text) { return std::filesystem::path(text).wstring(); }
 
-Window::Window(std::wstring_view title, int width, int height, bool hidden) : width_(width), height_(height) {
+Window::Window(std::wstring_view title, int width, int height, bool hidden, bool startFullscreen)
+    : width_(width), height_(height) {
     if (hidden)
         return; // captures render to an offscreen Metal texture
     if (!SDL_Init(SDL_INIT_VIDEO))
         throw std::runtime_error(SDL_GetError());
-    window_ = SDL_CreateWindow(std::filesystem::path(title).string().c_str(), width, height,
-                               SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_FULLSCREEN);
+    const SDL_WindowFlags flags =
+        SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | (startFullscreen ? SDL_WINDOW_FULLSCREEN : 0);
+    window_ = SDL_CreateWindow(std::filesystem::path(title).string().c_str(), width, height, flags);
     if (!window_) {
         std::string error = SDL_GetError();
         SDL_Quit();
@@ -53,6 +55,11 @@ void Window::capture_mouse_if_focused() {
     if (window_ && SDL_GetKeyboardFocus() == window_)
         SDL_SetWindowRelativeMouseMode(window_, true);
 }
+void Window::setFullscreen(bool on) {
+    if (window_)
+        SDL_SetWindowFullscreen(window_, on);
+}
+bool Window::fullscreen() const { return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0; }
 void Window::event(const SDL_Event &e) {
     switch (e.type) {
     case SDL_EVENT_QUIT:
@@ -78,7 +85,8 @@ void Window::event(const SDL_Event &e) {
         }
         break;
     case SDL_EVENT_KEY_DOWN:
-        if (e.key.repeat)
+        if (e.key.repeat && e.key.scancode != SDL_SCANCODE_UP && e.key.scancode != SDL_SCANCODE_DOWN &&
+            e.key.scancode != SDL_SCANCODE_LEFT && e.key.scancode != SDL_SCANCODE_RIGHT)
             break;
         switch (e.key.scancode) {
         case SDL_SCANCODE_ESCAPE:
@@ -94,13 +102,17 @@ void Window::event(const SDL_Event &e) {
         case SDL_SCANCODE_F11:
             SDL_SetWindowFullscreen(window_, !(SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN));
             break;
-        case SDL_SCANCODE_LEFT:
         case SDL_SCANCODE_UP:
             input_.step = -1;
             break;
-        case SDL_SCANCODE_RIGHT:
         case SDL_SCANCODE_DOWN:
             input_.step = 1;
+            break;
+        case SDL_SCANCODE_LEFT:
+            input_.adjust = -1;
+            break;
+        case SDL_SCANCODE_RIGHT:
+            input_.adjust = 1;
             break;
         case SDL_SCANCODE_SPACE:
             input_.jump = true;

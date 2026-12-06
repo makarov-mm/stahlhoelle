@@ -34,6 +34,12 @@ class Renderer {
     void captureBmp(const std::filesystem::path &path) const;
 
     void resetAccumulation() { accumulatedFrames_ = 0; }
+    void setVsync(bool on) {
+        if (vsync_ != on) {
+            vsync_ = on;
+            swapchainValid_ = false;
+        }
+    }
     [[nodiscard]] std::uint32_t samplesPerPixel() const { return accumulatedFrames_; }
 
   private:
@@ -92,6 +98,7 @@ class Renderer {
     // Presentation.
     Swapchain swapchain_;
     bool swapchainValid_ = false;
+    bool vsync_ = true;
     VkExtent2D windowSize_{};
     Image output_;       // rgba8, gamma-encoded; blitted to the swapchain
     Image guide_;        // rgba32f first-hit data for the display filter

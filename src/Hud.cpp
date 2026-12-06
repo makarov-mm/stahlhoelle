@@ -106,7 +106,8 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
              std::format("{}{}", mode, state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
-        line(gpu::kSectorRow, state.screen == Screen::Ending ? "THE END" : "");
+        line(gpu::kSectorRow,
+             state.screen == Screen::Ending ? "THE END" : state.screen == Screen::Settings ? "SETTINGS" : "");
     line(gpu::kHealthRow, std::format("{}", state.health));
     line(gpu::kArmourRow, std::format("{}", state.armour));
     line(gpu::kAmmoRow, std::format("{}", state.ammunition));

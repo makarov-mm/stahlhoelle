@@ -24,10 +24,12 @@ class MetalRenderer {
     bool render(const CameraView &, PixelSize, const FrameState &);
     void captureBmp(const std::filesystem::path &) const;
     void resetAccumulation() { samples_ = 0; }
+    void setVsync(bool on);
     unsigned samplesPerPixel() const { return samples_; }
 
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     unsigned samples_{}, frame_{}, wave_{};
+    bool vsync_ = true;
 };

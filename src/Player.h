@@ -15,7 +15,7 @@ public:
     static constexpr float kRunSpeed = 7.3f, kWadeSpeed = 2.8f; // m/s
 
     // Turns the head by a mouse movement in counts.
-    void look(float dx, float dy);
+    void look(float dx, float dy, float sensitivity = 1.f, bool invertY = false);
     void move(const Scene &, Movement, float dt);
 
     // Kicks the view up by `radians`; the kick wears off by itself.
@@ -24,7 +24,7 @@ public:
     }
 
     // `alpha` blends from the previous physics step (0) to the current one (1).
-    [[nodiscard]] CameraView view(float aspect, float alpha = 1.f) const;
+    [[nodiscard]] CameraView view(float aspect, float alpha = 1.f, float tanHalfFov = k_tan_half_fov) const;
 
     // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;

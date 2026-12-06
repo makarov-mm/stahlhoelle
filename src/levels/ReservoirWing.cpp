@@ -85,7 +85,7 @@ void dressReservoirRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
     for (float side : {-1.f, 1.f}) {
         const Vec3 foot = c + Vec3{9.f * side, 0, 5};
-        if (!fitsChamberFeature(room, foot, 1.6f, 1.6f))
+        if (!fits_chamber_feature(room, foot, 1.6f, 1.6f))
             continue;
         b.tube(Gunmetal, foot, foot + Vec3{0, .32f, 0}, 1.6f, 20);
         b.tube(Coolant, foot + Vec3{0, .33f, 0}, foot + Vec3{0, 2.4f, 0}, 1.17f, 20);
@@ -99,18 +99,18 @@ void dressReservoirRoom(Builder &b, int room) {
 
 void buildReservoirWing(Builder &b) {
     constexpr Palette palette{BasinTile, Panel, Copper, Jade, {12, 23, 20}};
-    buildChamber(b, sector::spillway, Chamber::Gallery, palette);
-    buildChamber(b, sector::valveGallery, Chamber::Machinery, palette);
-    buildChamber(b, sector::filterBeds, Chamber::Loft, palette);
-    buildChamber(b, sector::siltTrap, Chamber::Tanks, palette);
-    buildChamber(b, sector::turbineShop, Chamber::Workshop, palette);
-    buildChamber(b, sector::pressureWell, Chamber::Tanks, palette);
-    buildChamber(b, sector::gaugeHouse, Chamber::Gallery, palette);
-    buildChamber(b, sector::floodControl, Chamber::Vault, palette);
-    buildChamber(b, sector::surgeTank, Chamber::Tanks, palette);
-    buildChamber(b, sector::overflow, Chamber::Machinery, palette);
-    buildChamber(b, sector::penstock, Chamber::Arena, palette);
-    buildChamber(b, sector::outfall, Chamber::Portal, palette);
+    build_chamber(b, sector::spillway, Chamber::Gallery, palette);
+    build_chamber(b, sector::valveGallery, Chamber::Machinery, palette);
+    build_chamber(b, sector::filterBeds, Chamber::Loft, palette);
+    build_chamber(b, sector::siltTrap, Chamber::Tanks, palette);
+    build_chamber(b, sector::turbineShop, Chamber::Workshop, palette);
+    build_chamber(b, sector::pressureWell, Chamber::Tanks, palette);
+    build_chamber(b, sector::gaugeHouse, Chamber::Gallery, palette);
+    build_chamber(b, sector::floodControl, Chamber::Vault, palette);
+    build_chamber(b, sector::surgeTank, Chamber::Tanks, palette);
+    build_chamber(b, sector::overflow, Chamber::Machinery, palette);
+    build_chamber(b, sector::penstock, Chamber::Arena, palette);
+    build_chamber(b, sector::outfall, Chamber::Portal, palette);
     for (const int room : {sector::valveGallery, sector::filterBeds, sector::pressureWell, sector::penstock})
         dressReservoirRoom(b, room);
 }

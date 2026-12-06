@@ -193,6 +193,12 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
 }
 MetalRenderer::~MetalRenderer() = default;
 
+void MetalRenderer::setVsync(bool on) {
+    vsync_ = on;
+    if (impl_->context.layer)
+        impl_->context.layer.displaySyncEnabled = on;
+}
+
 bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameState &state) {
     if (!size.width || !size.height)
         return false;
@@ -206,6 +212,8 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             c.layer.drawableSize = CGSizeMake(size.width, size.height);
             resetAccumulation();
         }
+        if (c.layer)
+            c.layer.displaySyncEnabled = vsync_;
         id<CAMetalDrawable> drawable = [c.layer nextDrawable];
         if (c.layer && (!drawable || drawable.texture.width != size.width || drawable.texture.height != size.height))
             return false;

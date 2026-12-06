@@ -7,7 +7,7 @@ void dressCitadelRoom(Builder &b, int room) {
     for (float z : {-7.f, 7.f})
         for (float side : {-1.f, 1.f}) {
             const Vec3 foot = c + Vec3{10.f * side, 0, z};
-            if (!fitsChamberFeature(room, foot, .8f, .8f))
+            if (!fits_chamber_feature(room, foot, .8f, .8f))
                 continue;
             b.box(Basalt, foot + Vec3{0, 2.5f, 0}, {1.6f, 5.f, 1.6f}, true);
             b.tube(Rust, foot + Vec3{0, 4.6f, 0}, c + Vec3{0, 6.6f, z}, .44f, 8);
@@ -18,18 +18,18 @@ void dressCitadelRoom(Builder &b, int room) {
 
 void buildCitadelWing(Builder &b) {
     constexpr Palette palette{Cobble, Basalt, Gunmetal, Violet, {21, 14, 23}};
-    buildChamber(b, sector::breach, Chamber::Arena, palette);
-    buildChamber(b, sector::outerWard, Chamber::Gallery, palette);
-    buildChamber(b, sector::shieldWorks, Chamber::Loft, palette);
-    buildChamber(b, sector::bellTower, Chamber::Machinery, palette);
-    buildChamber(b, sector::drumHall, Chamber::Tanks, palette);
-    buildChamber(b, sector::ironChapel, Chamber::Gallery, palette);
-    buildChamber(b, sector::warCouncil, Chamber::Workshop, palette);
-    buildChamber(b, sector::crownVault, Chamber::Vault, palette);
-    buildChamber(b, sector::arsenalWalk, Chamber::Stacks, palette);
-    buildChamber(b, sector::innerWard, Chamber::Arena, palette);
-    buildChamber(b, sector::praetorians, Chamber::Arena, palette);
-    buildChamber(b, sector::lastGate, Chamber::Portal, palette);
+    build_chamber(b, sector::breach, Chamber::Arena, palette);
+    build_chamber(b, sector::outerWard, Chamber::Gallery, palette);
+    build_chamber(b, sector::shieldWorks, Chamber::Loft, palette);
+    build_chamber(b, sector::bellTower, Chamber::Machinery, palette);
+    build_chamber(b, sector::drumHall, Chamber::Tanks, palette);
+    build_chamber(b, sector::ironChapel, Chamber::Gallery, palette);
+    build_chamber(b, sector::warCouncil, Chamber::Workshop, palette);
+    build_chamber(b, sector::crownVault, Chamber::Vault, palette);
+    build_chamber(b, sector::arsenalWalk, Chamber::Stacks, palette);
+    build_chamber(b, sector::innerWard, Chamber::Arena, palette);
+    build_chamber(b, sector::praetorians, Chamber::Arena, palette);
+    build_chamber(b, sector::lastGate, Chamber::Portal, palette);
     for (const int room : {sector::outerWard, sector::ironChapel, sector::innerWard, sector::praetorians})
         dressCitadelRoom(b, room);
 }

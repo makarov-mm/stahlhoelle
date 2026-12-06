@@ -59,8 +59,10 @@ The two CTest checks exercise the campaign and deathmatch without a window or GP
 | E near a terminal | Switch between status and diagnostics |
 | F1, F2, F3, F4 | Controls, Live RT / Path Trace, HUD, frame rate |
 | M, F11 or Alt+Enter | Mute, toggle full screen |
-| Esc, arrows, Enter | Menu, select, confirm |
+| Esc, arrows, Enter | Menu, select, adjust settings, confirm |
 | R | Restart after confirmation |
+
+Choose **Settings** in the menu to adjust mouse sensitivity, vertical look inversion, field of view, sound and music volume, full screen, V-Sync, Live RT or Path Trace, brightness, crosshair style and the frame-rate counter. Preferences are stored in `settings.cfg` alongside the save slot.
 
 Each room has up to two placed pickups, including at most one medkit. Shell boxes scale to the level's enemy health and difficulty. Enemies can drop a backpack when ammunition for an owned weapon falls below two thirds of capacity. The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
 
