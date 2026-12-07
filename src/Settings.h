@@ -12,7 +12,30 @@
 
 enum class Crosshair : std::uint32_t { Cross = 0, Dot = 1, Off = 2 };
 
+// What the running machine can actually do; the menu only offers options that work.
+struct RenderCaps {
+    bool hardwareRt = true;
+};
+
 struct Settings {
+    enum Row : int {
+        MouseSensitivity,
+        InvertY,
+        FieldOfView,
+        SoundVolume,
+        MusicVolume,
+        Fullscreen,
+        Vsync,
+        RayTracer,
+        RenderMode,
+        Brightness,
+        CrosshairStyle,
+        ShowFps,
+        ResetDefaults,
+        Back,
+        RowCount
+    };
+
     int mouseSensitivity = 100; // 10 .. 300 (%)
     bool invertY = false;
     int fov = 100;              // 80 .. 120 (horizontal degrees on 16:9)
@@ -20,20 +43,23 @@ struct Settings {
     int musicVolume = 100;      // 0 .. 100 (%)
     bool fullscreen = true;
     bool vsync = true;
+    bool computeBvh = false;    // prefer the software BVH compute tracer even where hardware RT works
     bool pathTraced = false;
     int brightness = 100;       // 50 .. 150 (%)
     Crosshair crosshair = Crosshair::Cross;
     bool showFps = true;
 
-    static constexpr int kRowCount = 13;
-    static constexpr int kResetRow = 11;
-    static constexpr int kBackRow = 12;
+    static constexpr int kRowCount = RowCount;
+    static constexpr int kResetRow = ResetDefaults;
+    static constexpr int kBackRow = Back;
 
     void clamp();
 
     [[nodiscard]] float mouseScale() const { return static_cast<float>(mouseSensitivity) * .01f; }
     [[nodiscard]] float sfxGain() const { return static_cast<float>(soundVolume) * .01f; }
     [[nodiscard]] float musicGain() const { return static_cast<float>(musicVolume) * .01f; }
+    // The tracer that will actually run: hardware only where it is both chosen and working.
+    [[nodiscard]] bool usesComputeBvh(const RenderCaps &caps) const { return computeBvh || !caps.hardwareRt; }
 
     // Preserves the exact default frustum at 100 degrees while scaling smoothly across 80 .. 120.
     [[nodiscard]] float tanHalfVerticalFov() const {
@@ -44,11 +70,11 @@ struct Settings {
     }
 
     // Adjusts row `row` by `delta` (-1 left, +1 right); `toggle` handles Enter on boolean/enum rows.
-    // Returns true if any setting value changed.
-    bool change(int row, int delta, bool toggle = false);
+    // Rows whose only working value is the current one do not change. Returns true if any value changed.
+    bool change(int row, int delta, bool toggle = false, const RenderCaps &caps = {});
 
-    // Formatted menu rows for the HUD shader, with `< VALUE >` framing on the active row.
-    [[nodiscard]] std::vector<std::string> menuLines(int chosen) const;
+    // Formatted menu rows for the HUD shader, with `< VALUE >` framing on the active row when it can change.
+    [[nodiscard]] std::vector<std::string> menuLines(int chosen, const RenderCaps &caps = {}) const;
 
     [[nodiscard]] static std::filesystem::path filePath(const std::filesystem::path &directory);
     bool load(const std::filesystem::path &directory);

@@ -1,8 +1,8 @@
 #pragma once
-// Hardware ray tracer: acceleration structures, ray-tracing pipeline, shader
-// binding table and the per-frame trace -> accumulate -> blit -> present loop.
+// Hardware ray tracer with automatic fallback to a software BVH compute ray tracer.
 
 #include "../shaders/shared.h"
+#include "Bvh.h"
 #include "Camera.h"
 #include "Hud.h"
 #include "RenderScene.h"
@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class VulkanContext;
@@ -28,8 +29,6 @@ class Renderer {
     Renderer &operator=(const Renderer &) = delete;
 
     // Traces one frame, adds it to the running average and presents it.
-    // Returns false if nothing was presented (no window area, or the swapchain
-    // was out of date and gets rebuilt on the next call).
     bool render(const CameraView &view, VkExtent2D windowSize, const FrameState &state);
     void captureBmp(const std::filesystem::path &path) const;
 
@@ -40,6 +39,8 @@ class Renderer {
             swapchainValid_ = false;
         }
     }
+    [[nodiscard]] bool hardwareRtAvailable() const { return hardwareRtAvailable_; }
+    [[nodiscard]] bool consumeFallbackNotice() { return std::exchange(fellBackToCompute_, false); }
     [[nodiscard]] std::uint32_t samplesPerPixel() const { return accumulatedFrames_; }
 
   private:
@@ -49,32 +50,40 @@ class Renderer {
         VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
         UniqueSemaphore imageAcquired;
         UniqueFence done;
+        Buffer bvhStaging;
     };
 
     void createPipeline(const std::filesystem::path &shaderDirectory);
     void createSceneResources(const Scene &scene);
+    void createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene);
+    void releaseHardwareRt() noexcept;
     void createDescriptorSet();
     void createFrames();
     bool rebuildSwapchain(VkExtent2D windowSize);
     void createImages(VkExtent2D extent);
-    // Rewrites the instance list and rebuilds (`rebuild`) or refits the top-level structure.
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
-    // Instances of the current sector and its neighbours, posed for this frame.
+    [[nodiscard]] std::uint32_t updateSoftwareTlas(VkCommandBuffer cmd, const Frame &frame,
+                                                   const FrameState &state) const;
     [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
-    void record(VkCommandBuffer commandBuffer, std::uint32_t imageIndex, const CameraView &view,
-                const FrameState &state) const;
+    void record(const Frame &frame, std::uint32_t imageIndex, const CameraView &view, const FrameState &state);
 
     const VulkanContext &context_;
     Buffer waves_, lamps_, hudBuffer_; // hudBuffer_: gpu::HudPacket
     const Scene &level_;
     RenderScene renderScene_;
+    BvhScene bvh_;
     std::function<void(float)> progress_; // only while the constructor runs
     std::uint32_t waveTick_{};
 
-    // Scene: shared vertex/index buffers, one BLAS per mesh, one TLAS of instances.
+    // Scene: shared vertex/index buffers, software BVH buffers, and optional hardware BLAS/TLAS.
     Buffer vertices_, skins_; // skins_: the texels of all models
     Buffer indices_;
     Buffer instances_;
+    Buffer bvhNodes_, bvhTris_, bvhInstances_;
+    VkDeviceSize staticBvhNodesBytes_ = 0;
+    std::size_t maxTlasNodes_ = 0;
+    std::size_t maxBvhInstances_ = 0;
+
     std::vector<Buffer> blasStorage_;
     std::vector<UniqueAccelerationStructure> blas_;
     Buffer tlasStorage_;
@@ -82,11 +91,14 @@ class Renderer {
     Buffer tlasInstances_, refitScratch_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
     FrameState previous_{};                                     // state of the last frame presented
+    bool rtTlasValid_ = false;
+    bool hardwareRtAvailable_ = false;
+    bool fellBackToCompute_ = false;
 
-    // Pipeline and shader binding table.
+    // Pipelines and optional shader binding table.
     UniqueDescriptorSetLayout descriptorSetLayout_;
     UniquePipelineLayout pipelineLayout_;
-    UniquePipeline pipeline_, wavePipeline_, displayPipeline_;
+    UniquePipeline pipeline_, bvhPipeline_, wavePipeline_, displayPipeline_;
     Buffer shaderBindingTable_;
     VkStridedDeviceAddressRegionKHR raygenRegion_{};
     VkStridedDeviceAddressRegionKHR missRegion_{};

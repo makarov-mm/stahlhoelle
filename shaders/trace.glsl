@@ -1,4 +1,6 @@
+#ifndef SOFTWARE_BVH
 layout(set=0,binding=kBindingScene) uniform accelerationStructureEXT scene;
+#endif
 layout(set=0,binding=kBindingGuide,rgba32f) uniform writeonly image2D guide;
 layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
 layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
@@ -23,7 +25,7 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
     vec3 t,b; basis(n,t,b);
     return normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.,1.-r*r)));
 }
-#ifdef METAL_BACKEND
+#if defined(METAL_BACKEND) || defined(SOFTWARE_BVH)
 #define TRACE_HEIGHT imageSize(accumulation).y
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y

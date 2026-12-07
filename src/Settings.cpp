@@ -40,57 +40,62 @@ void Settings::clamp() {
         crosshair = Crosshair::Cross;
 }
 
-bool Settings::change(int row, int delta, bool toggle) {
+bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
     if (delta == 0 && !toggle)
         return false;
     const Settings before = *this;
     const int dir = delta != 0 ? (delta > 0 ? 1 : -1) : 1;
     switch (row) {
-    case 0:
+    case MouseSensitivity:
         if (delta != 0)
             mouseSensitivity = std::clamp(mouseSensitivity + delta * 5, 10, 300);
         break;
-    case 1:
+    case InvertY:
         invertY = !invertY;
         break;
-    case 2:
+    case FieldOfView:
         if (delta != 0)
             fov = std::clamp(fov + delta * 5, 80, 120);
         break;
-    case 3:
+    case SoundVolume:
         if (delta != 0)
             soundVolume = std::clamp(soundVolume + delta * 10, 0, 100);
         else if (toggle)
             soundVolume = soundVolume > 0 ? 0 : 100;
         break;
-    case 4:
+    case MusicVolume:
         if (delta != 0)
             musicVolume = std::clamp(musicVolume + delta * 10, 0, 100);
         else if (toggle)
             musicVolume = musicVolume > 0 ? 0 : 100;
         break;
-    case 5:
+    case Fullscreen:
         fullscreen = !fullscreen;
         break;
-    case 6:
+    case Vsync:
         vsync = !vsync;
         break;
-    case 7:
+    case RayTracer:
+        // Without working hardware ray tracing the compute tracer is the only choice.
+        if (caps.hardwareRt)
+            computeBvh = !computeBvh;
+        break;
+    case RenderMode:
         pathTraced = !pathTraced;
         break;
-    case 8:
+    case Brightness:
         if (delta != 0)
             brightness = std::clamp(brightness + delta * 10, 50, 150);
         break;
-    case 9: {
+    case CrosshairStyle: {
         const int next = ((static_cast<int>(crosshair) + dir) % 3 + 3) % 3;
         crosshair = static_cast<Crosshair>(next);
         break;
     }
-    case 10:
+    case ShowFps:
         showFps = !showFps;
         break;
-    case kResetRow:
+    case ResetDefaults:
         if (toggle)
             *this = Settings{};
         break;
@@ -101,10 +106,10 @@ bool Settings::change(int row, int delta, bool toggle) {
     return *this != before;
 }
 
-std::vector<std::string> Settings::menuLines(int chosen) const {
-    const auto entry = [&](int index, std::string_view label, std::string_view value) {
-        const std::string framed =
-            index == chosen ? std::format("< {} >", value) : std::format("  {}  ", value);
+std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps) const {
+    const auto entry = [&](int index, std::string_view label, std::string_view value, bool adjustable = true) {
+        const std::string framed = index == chosen && adjustable ? std::format("< {} >", value)
+                                                                 : std::format("  {}  ", value);
         return std::format("{:<18}{:>16}", label, framed);
     };
     const auto percent = [](int v) { return std::format("{}%", v); };
@@ -112,17 +117,18 @@ std::vector<std::string> Settings::menuLines(int chosen) const {
 
     std::vector<std::string> rows;
     rows.reserve(kRowCount);
-    rows.push_back(entry(0, "MOUSE SENSITIVITY", percent(mouseSensitivity)));
-    rows.push_back(entry(1, "INVERT MOUSE Y", onOff(invertY)));
-    rows.push_back(entry(2, "FIELD OF VIEW", std::format("{} DEG", fov)));
-    rows.push_back(entry(3, "SOUND VOLUME", percent(soundVolume)));
-    rows.push_back(entry(4, "MUSIC VOLUME", percent(musicVolume)));
-    rows.push_back(entry(5, "FULL SCREEN", onOff(fullscreen)));
-    rows.push_back(entry(6, "VSYNC", onOff(vsync)));
-    rows.push_back(entry(7, "RENDER MODE", pathTraced ? "PATH TRACE" : "LIVE RT"));
-    rows.push_back(entry(8, "BRIGHTNESS", percent(brightness)));
-    rows.push_back(entry(9, "CROSSHAIR", crosshairName(crosshair)));
-    rows.push_back(entry(10, "SHOW FPS", onOff(showFps)));
+    rows.push_back(entry(MouseSensitivity, "MOUSE SENSITIVITY", percent(mouseSensitivity)));
+    rows.push_back(entry(InvertY, "INVERT MOUSE Y", onOff(invertY)));
+    rows.push_back(entry(FieldOfView, "FIELD OF VIEW", std::format("{} DEG", fov)));
+    rows.push_back(entry(SoundVolume, "SOUND VOLUME", percent(soundVolume)));
+    rows.push_back(entry(MusicVolume, "MUSIC VOLUME", percent(musicVolume)));
+    rows.push_back(entry(Fullscreen, "FULL SCREEN", onOff(fullscreen)));
+    rows.push_back(entry(Vsync, "VSYNC", onOff(vsync)));
+    rows.push_back(entry(RayTracer, "RAY TRACING", usesComputeBvh(caps) ? "COMPUTE" : "HARDWARE", caps.hardwareRt));
+    rows.push_back(entry(RenderMode, "RENDER MODE", pathTraced ? "PATH TRACE" : "LIVE RT"));
+    rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));
+    rows.push_back(entry(CrosshairStyle, "CROSSHAIR", crosshairName(crosshair)));
+    rows.push_back(entry(ShowFps, "SHOW FPS", onOff(showFps)));
     rows.emplace_back("RESET DEFAULTS");
     rows.emplace_back("BACK");
     return rows;
@@ -164,6 +170,8 @@ bool Settings::load(const fs::path &directory) {
             loaded.fullscreen = value != 0;
         else if (key == "vsync")
             loaded.vsync = value != 0;
+        else if (key == "compute_bvh")
+            loaded.computeBvh = value != 0;
         else if (key == "path_traced")
             loaded.pathTraced = value != 0;
         else if (key == "brightness")
@@ -204,13 +212,14 @@ bool Settings::save(const fs::path &directory) const {
             "music_volume {}\n"
             "fullscreen {}\n"
             "vsync {}\n"
+            "compute_bvh {}\n"
             "path_traced {}\n"
             "brightness {}\n"
             "crosshair {}\n"
             "show_fps {}\n",
             clean.mouseSensitivity, clean.invertY ? 1 : 0, clean.fov, clean.soundVolume, clean.musicVolume,
-            clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.pathTraced ? 1 : 0, clean.brightness,
-            static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
+            clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0, clean.pathTraced ? 1 : 0,
+            clean.brightness, static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
         out.flush();
         if (!out) {
             out.close();

@@ -17,7 +17,8 @@ struct uvec4 { uint x,y,z,w; };
 #endif
 CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBindingVertices=3u,
               kBindingIndices=4u, kBindingInstances=5u, kBindingWaves=6u, kBindingLamps=7u, kBindingGuide=8u,
-              kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u;
+              kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u,
+              kBindingBvhNodes=12u, kBindingBvhTris=13u, kBindingBvhInstances=14u;
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
@@ -43,15 +44,15 @@ struct FrameConstants {
     vec4 effects;   // time, first visible lamp, current room, 1 right after the player was hit fading to 0
     vec4 splash;    // x, z and strength of a new ripple in the intake pool
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
-    uvec4 state;    // x: flags (PT / help / HUD off / map); y: brightness %; z: crosshair style; w: unused
+    uvec4 state;    // x: flags (PT / help / HUD off / map); y: brightness %; z: crosshair style; w: TLAS root node
 };
 CONSTANT uint kMapRooms=48u, kMapDoors=64u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
-CONSTANT uint kTextRows=52u, kTextRowWords=12u;
+CONSTANT uint kTextRows=56u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=13u, kRoundsRow=36u, kKeyRow=44u; // of each weapon: its rounds, and its key
+              kMenuRows=14u, kRoundsRow=37u, kKeyRow=45u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
@@ -81,6 +82,20 @@ struct InstanceData {
     vec4 albedo;
     uvec4 geometry; // material, first index, first vertex, translate material coordinates with deck
     uvec4 skin;     // first texel, width, height; no skin if the width is zero
+};
+struct BvhNode {
+    vec4 lo; // xyz: AABB min; w: float(leftChild) if hi.w == 0, or float(firstPrim) if hi.w > 0
+    vec4 hi; // xyz: AABB max; w: float(primCount) (0 = internal node, >0 = leaf)
+};
+struct BvhTri {
+    vec4 v0; // xyz: p0, w: float(localPrimitiveId)
+    vec4 e1; // xyz: p1 - p0
+    vec4 e2; // xyz: p2 - p0
+};
+struct BvhInstance {
+    vec4 worldToObj0, worldToObj1, worldToObj2;
+    vec4 objToWorld0, objToWorld1, objToWorld2;
+    uvec4 info; // x: blasRoot, y: customIndex, z: mask, w: unused
 };
 #ifdef __cplusplus
 }

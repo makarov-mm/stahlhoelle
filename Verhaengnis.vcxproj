@@ -112,11 +112,13 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\levels\CitadelWing.cpp" />
     <ClCompile Include="src\Annexes.cpp" />
     <ClCompile Include="src\Builder.cpp" />
+    <ClCompile Include="src\Bvh.cpp" />
     <ClCompile Include="src\Checkpoint.cpp" />
     <ClCompile Include="src\ContactWorld.cpp" />
     <ClCompile Include="src\Effects.cpp" />
     <ClCompile Include="src\Foundry.cpp" />
     <ClCompile Include="src\Garrison.cpp" />
+    <ClCompile Include="src\GpuHealth.cpp" />
     <ClCompile Include="src\Hud.cpp" />
     <ClCompile Include="src\Intake.cpp" />
     <ClCompile Include="src\Kit.cpp" />
@@ -167,12 +169,14 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\levels\CitadelPopulation.h" />
     <ClInclude Include="tests\CampaignCheck.h" />
     <ClInclude Include="src\Builder.h" />
+    <ClInclude Include="src\Bvh.h" />
     <ClInclude Include="src\Camera.h" />
     <ClInclude Include="src\Checkpoint.h" />
     <ClInclude Include="src\ContactBody.h" />
     <ClInclude Include="src\ContactWorld.h" />
     <ClInclude Include="src\Effects.h" />
     <ClInclude Include="src\Garrison.h" />
+    <ClInclude Include="src\GpuHealth.h" />
     <ClInclude Include="src\Hud.h" />
     <ClInclude Include="src\Items.h" />
     <ClInclude Include="src\Level.h" />
@@ -209,6 +213,7 @@ if errorlevel 1 exit /b 1
     <None Include="shaders\closesthit.rchit" />
     <None Include="shaders\miss.rmiss" />
     <None Include="shaders\shadow.rmiss" />
+    <None Include="shaders\bvh.comp" />
     <None Include="shaders\water.comp" />
     <None Include="shaders\display.comp" />
     <None Include="compile_shaders.bat" />

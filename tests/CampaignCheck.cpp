@@ -1,5 +1,7 @@
 #include "CampaignCheck.h"
+#include "../src/Bvh.h"
 #include "../src/Checkpoint.h"
+#include "../src/GpuHealth.h"
 #include "../src/Navigation.h"
 #include "../src/Player.h"
 #include "../src/RoomArchitecture.h"
@@ -30,8 +32,8 @@ struct TestSlot {
     TestSlot() { require(std::filesystem::create_directory(dir), "Cannot create isolated test slot"); }
     ~TestSlot() {
         std::error_code ec;
-        for (const auto file :
-             {"base.sav", "base.sav.bak", "base.sav.tmp", "base.lock", "settings.cfg", "settings.cfg.tmp"})
+        for (const auto file : {"base.sav", "base.sav.bak", "base.sav.tmp", "base.lock", "settings.cfg",
+                                "settings.cfg.tmp", "gpu_health.cfg", "gpu_health.cfg.tmp", "rt_probe.lock"})
             std::filesystem::remove(dir / file, ec);
         std::filesystem::remove(dir, ec);
     }
@@ -785,17 +787,20 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         TestSlot slot;
         Settings cfg;
         require(cfg.tanHalfVerticalFov() == k_tan_half_fov && cfg.mouseScale() == 1.f, "Default settings mismatch");
-        require(cfg.change(0, 3) && cfg.mouseSensitivity == 115, "Sensitivity step failed");
-        require(cfg.change(1, 0, true) && cfg.invertY, "Invert Y toggle failed");
-        require(cfg.change(2, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < k_tan_half_fov, "FOV step failed");
-        require(cfg.change(3, -1) && cfg.soundVolume == 90, "Sound volume step failed");
-        require(cfg.change(4, -2) && cfg.musicVolume == 80, "Music volume step failed");
-        require(cfg.change(5, 1) && !cfg.fullscreen, "Fullscreen toggle failed");
-        require(cfg.change(6, 1) && !cfg.vsync, "VSync toggle failed");
-        require(cfg.change(7, 1) && cfg.pathTraced, "Render mode toggle failed");
-        require(cfg.change(8, 1) && cfg.brightness == 110, "Brightness step failed");
-        require(cfg.change(9, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
-        require(cfg.change(10, 0, true) && !cfg.showFps, "Show FPS toggle failed");
+        require(cfg.change(Settings::MouseSensitivity, 3) && cfg.mouseSensitivity == 115, "Sensitivity step failed");
+        require(cfg.change(Settings::InvertY, 0, true) && cfg.invertY, "Invert Y toggle failed");
+        require(cfg.change(Settings::FieldOfView, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < k_tan_half_fov,
+                "FOV step failed");
+        require(cfg.change(Settings::SoundVolume, -1) && cfg.soundVolume == 90, "Sound volume step failed");
+        require(cfg.change(Settings::MusicVolume, -2) && cfg.musicVolume == 80, "Music volume step failed");
+        require(cfg.change(Settings::Fullscreen, 1) && !cfg.fullscreen, "Fullscreen toggle failed");
+        require(cfg.change(Settings::Vsync, 1) && !cfg.vsync, "VSync toggle failed");
+        require(cfg.change(Settings::RayTracer, 1, false, {.hardwareRt = true}) && cfg.computeBvh,
+                "Ray tracer toggle failed");
+        require(cfg.change(Settings::RenderMode, 1) && cfg.pathTraced, "Render mode toggle failed");
+        require(cfg.change(Settings::Brightness, 1) && cfg.brightness == 110, "Brightness step failed");
+        require(cfg.change(Settings::CrosshairStyle, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
+        require(cfg.change(Settings::ShowFps, 0, true) && !cfg.showFps, "Show FPS toggle failed");
         require(cfg.save(slot.dir), "Settings save failed");
 
         Settings restored;
@@ -808,6 +813,37 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
                     restored.soundVolume == 0 && restored.brightness == 150 && restored.crosshair == Crosshair::Off,
                 "Settings clamping failed");
         require(restored.change(Settings::kResetRow, 0, true) && restored == Settings{}, "Settings reset failed");
+
+        // When hardware RT is unavailable or has failed, only the working compute tracer can be selected.
+        const RenderCaps noHwRt{.hardwareRt = false};
+        require(restored.usesComputeBvh(noHwRt) && !restored.change(Settings::RayTracer, 1, true, noHwRt) &&
+                    !restored.change(Settings::RayTracer, -1, false, noHwRt),
+                "Broken hardware RT remained selectable");
+        const auto lockedRows = restored.menuLines(Settings::RayTracer, noHwRt);
+        require(lockedRows[Settings::RayTracer].find("COMPUTE") != std::string::npos &&
+                    lockedRows[Settings::RayTracer].find('<') == std::string::npos,
+                "Locked ray tracer row still showed adjustment arrows");
+
+        // Crash-probe and runtime fault persistence per GPU/driver key.
+        {
+            GpuHealth probeRun(slot.dir);
+            require(!probeRun.recoverFromCrash(), "Unexpected crash recovery on clean slot");
+            probeRun.beginProbe("10de:2684:0001");
+        }
+        {
+            GpuHealth afterCrash(slot.dir);
+            require(afterCrash.recoverFromCrash() && afterCrash.hardwareBlocked("10de:2684:0001") &&
+                        !afterCrash.hardwareBlocked("10de:2684:0002"),
+                    "Crash probe did not block the failing driver");
+            afterCrash.beginProbe("10de:2684:0002");
+            afterCrash.confirm();
+        }
+        {
+            GpuHealth verified(slot.dir);
+            require(!verified.recoverFromCrash() && verified.verdict("10de:2684:0002") == GpuHealth::Verdict::Good &&
+                        verified.hardwareBlocked("10de:2684:0001"),
+                    "Confirmed GPU driver state was not persisted");
+        }
 
         FrameState hudState{};
         hudState.screen = Screen::Settings;
@@ -830,7 +866,43 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         looker.look(0, 100, 1.f, true);
         const float invertedPitch = looker.view(1.f).forward.y;
         require(normalPitch < basePitch && invertedPitch > basePitch, "Invert Y camera pitch mismatch");
-        std::println("Settings: persistence, clamping, camera controls and HUD packet: PASS");
+
+        // Software BVH ray tracer: check tree depth bounds, ray masks, floor hits and shadow occlusion.
+        const RenderGeometry geometry(scene);
+        const BvhScene bvh(geometry);
+        require(!bvh.blasNodes().empty() && !bvh.triangles().empty() && bvh.blasMaxDepth() < kBvhStackSize,
+                "Invalid BLAS BVH");
+        const RenderScene renderScene(scene);
+        Station bvhStation;
+        Player bvhPlayer;
+        bvhPlayer.arrive(kArrivals[0].feet, kArrivals[0].yaw);
+        bvhStation.tick(scene, bvhPlayer.position(), 0);
+        const CameraView cam = bvhPlayer.view(16.f / 9.f);
+        bvhStation.hold(scene, cam);
+        FrameState bvhState{};
+        bvhState.room = sectorAt(cam.eye);
+        bvhState.lift = bvhStation.lift;
+        bvhState.revision = scene.revision;
+        const auto poses = renderScene.visibleInstances(bvhState);
+        const BvhFrameTlas tlas = bvh.buildTlas(scene, poses);
+        require(tlas.root != 0xFFFFFFFFu && tlas.maxDepth < kBvhStackSize, "Invalid TLAS BVH");
+        const BvhTraceHit downHit = bvh.traceClosest(tlas, cam.eye, {0, -1, 0}, 23u);
+        require(downHit.t > 1.f && std::abs(downHit.t - (cam.eye.y - bvhPlayer.position().y)) < .06f,
+                "BVH downward ray missed arrival floor");
+        const Vec3 bodyCenter = bvhPlayer.position() + Vec3{0, .9f, 0};
+        const Vec3 bodyProbe = bodyCenter + Vec3{0, 0, -1.2f};
+        const BvhTraceHit withBody = bvh.traceClosest(tlas, bodyProbe, {0, 0, 1}, 15u, .002f, 2.f);
+        const BvhTraceHit withoutBody = bvh.traceClosest(tlas, bodyProbe, {0, 0, 1}, 23u, .002f, 2.f);
+        require(withBody.t > 0.f && withBody.t < 1.5f && (withoutBody.t < 0.f || withoutBody.t > withBody.t + .2f),
+                "BVH ray mask did not separate player body from primary view");
+        const Vec3 probeAboveFloor = bvhPlayer.position() + Vec3{0, .6f, -1.5f};
+        const BvhTraceHit floorCheck = bvh.traceClosest(tlas, probeAboveFloor, {0, -1, 0}, 23u);
+        require(floorCheck.t > .4f && !bvh.visible(tlas, probeAboveFloor, {0, -1, 0}, floorCheck.t + .4f) &&
+                    bvh.visible(tlas, probeAboveFloor, {0, -1, 0}, floorCheck.t * .5f) &&
+                    !bvh.visible(tlas, bodyProbe, {0, 0, 1}, 2.f),
+                "BVH shadow visibility mismatch");
+        std::println("Settings, GPU fault fallback and software BVH ray tracer (BLAS depth {}, TLAS depth {}): PASS",
+                     bvh.blasMaxDepth(), tlas.maxDepth);
     }
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);

@@ -1,9 +1,11 @@
 #include "MetalRenderer.h"
+#include "../Bvh.h"
 #include "Window.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <SDL3/SDL_metal.h>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <stdexcept>
 #include <unordered_map>
@@ -36,13 +38,13 @@ id<MTLComputePipelineState> loadPipeline(id<MTLDevice> device, const std::filesy
     return pipeline;
 }
 
-template <typename T> id<MTLBuffer> upload(id<MTLDevice> device, const std::vector<T> &values) {
-    if (values.empty())
-        return checked([device newBufferWithLength:sizeof(T) options:MTLResourceStorageModeShared], "empty buffer");
-    return checked([device newBufferWithBytes:values.data()
-                                       length:values.size() * sizeof(T)
-                                      options:MTLResourceStorageModeShared],
-                   "upload buffer");
+template <typename T> id<MTLBuffer> upload(id<MTLDevice> device, const std::vector<T> &values, size_t extraBytes = 0) {
+    const size_t dataBytes = values.size() * sizeof(T);
+    const size_t totalBytes = std::max<size_t>(dataBytes + extraBytes, sizeof(T));
+    id<MTLBuffer> buf = checked([device newBufferWithLength:totalBytes options:MTLResourceStorageModeShared], "buffer");
+    if (dataBytes > 0)
+        std::memcpy(buf.contents, values.data(), dataBytes);
+    return buf;
 }
 
 id<MTLTexture> texture(id<MTLDevice> device, MTLPixelFormat format, PixelSize size) {
@@ -73,43 +75,58 @@ struct MetalContext::Impl {
     id<MTLCommandQueue> queue;
     SDL_MetalView view{};
     CAMetalLayer *layer;
-    id<MTLComputePipelineState> trace, display, water;
+    id<MTLComputePipelineState> trace, bvhTrace, display, water;
+    bool hardwareRayTracing = false;
     ~Impl() {
         if (view)
             SDL_Metal_DestroyView(view);
     }
 };
 
-MetalContext::MetalContext(Window &window) : impl_(std::make_unique<Impl>()) {
+MetalContext::MetalContext(Window &window, bool allowHardwareRt) : impl_(std::make_unique<Impl>()) {
+    if (const char *force = std::getenv("VERHAENGNIS_FORCE_COMPUTE"); force && (force[0] == '1' || force[0] == 'y' || force[0] == 'Y'))
+        allowHardwareRt = false;
     @autoreleasepool {
         auto &c = *impl_;
         c.device = checked(MTLCreateSystemDefaultDevice(), "no Metal device available");
-        if (!c.device.supportsRaytracing)
-            throw std::runtime_error("The GPU must support Metal ray tracing");
+        c.hardwareRayTracing = allowHardwareRt && c.device.supportsRaytracing;
         c.queue = checked([c.device newCommandQueue], "create command queue");
         if (window.native()) {
             c.view = checked(SDL_Metal_CreateView(window.native()), SDL_GetError());
             c.layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(c.view);
             c.layer.device = c.device;
             c.layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
-            c.layer.framebufferOnly = NO; // final image is copied to the drawable
+            c.layer.framebufferOnly = NO;
         }
     }
 }
 MetalContext::~MetalContext() = default;
 std::string MetalContext::deviceName() const { return impl_->device.name.UTF8String; }
+std::string MetalContext::deviceKey() const {
+    NSString *os = NSProcessInfo.processInfo.operatingSystemVersionString;
+    std::string key = std::string(impl_->device.name.UTF8String) + "|" + os.UTF8String;
+    for (char &c : key)
+        if (c == ' ' || c == '\t' || c == '\n')
+            c = '_';
+    return key;
+}
+bool MetalContext::hasHardwareRayTracing() const { return impl_->hardwareRayTracing; }
 
 struct MetalRenderer::Impl {
     MetalContext::Impl &context;
     const Scene &scene;
     RenderScene renderScene;
-    id<MTLBuffer> vertices, indices, materials, skins, lamps, waves, hud;
+    BvhScene bvh;
+    id<MTLBuffer> vertices, indices, materials, skins, lamps, waves, hud, bvhNodes, bvhTris, bvhInstances;
+    size_t staticBvhNodesBytes = 0;
+    size_t maxTlasNodes = 0, maxBvhInstances = 0;
     std::vector<MeshRange> ranges;
     std::vector<id<MTLAccelerationStructure>> meshes;
     id<MTLAccelerationStructure> world;
     NSArray<id<MTLAccelerationStructure>> *visibleMeshes;
     id<MTLTexture> output, accumulation, guide;
     FrameState previous{};
+    bool rtWorldValid = false;
     Impl(MetalContext::Impl &c, const Scene &s) : context(c), scene(s), renderScene(s) {}
 
     void updateWorld(id<MTLCommandBuffer> cmd, const FrameState &state) {
@@ -163,21 +180,46 @@ struct MetalRenderer::Impl {
         [encoder endEncoding];
         visibleMeshes = children;
     }
+
+    uint32_t updateSoftwareTlas(const FrameState &state) {
+        const auto poses = renderScene.visibleInstances(state);
+        const BvhFrameTlas tlas = bvh.buildTlas(scene, poses);
+        if (tlas.root == 0xFFFFFFFFu)
+            return 0xFFFFFFFFu;
+        const size_t nodeCount = std::min(tlas.nodes.size(), maxTlasNodes);
+        const size_t instCount = std::min(tlas.instances.size(), maxBvhInstances);
+        if (nodeCount > 0)
+            std::memcpy(static_cast<std::byte *>(bvhNodes.contents) + staticBvhNodesBytes, tlas.nodes.data(),
+                        nodeCount * sizeof(gpu::BvhNode));
+        if (instCount > 0)
+            std::memcpy(bvhInstances.contents, tlas.instances.data(), instCount * sizeof(gpu::BvhInstance));
+        return tlas.root;
+    }
 };
 
 MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const std::filesystem::path &shaders,
                              std::function<void(float)> progress)
-    : impl_(std::make_unique<Impl>(*context.impl_, scene)) {
+    : impl_(std::make_unique<Impl>(*context.impl_, scene)), hardwareRtAvailable_(context.hasHardwareRayTracing()) {
     @autoreleasepool {
         auto &r = *impl_;
         auto &c = r.context;
         if (!c.display) {
-            c.trace = loadPipeline(c.device, shaders / "trace.comp.metal");
+            c.bvhTrace = loadPipeline(c.device, shaders / "bvh.comp.metal");
             c.water = loadPipeline(c.device, shaders / "water.comp.metal");
             c.display = loadPipeline(c.device, shaders / "display.comp.metal");
+            if (c.hardwareRayTracing) {
+                try {
+                    c.trace = loadPipeline(c.device, shaders / "trace.comp.metal");
+                } catch (...) {
+                    c.hardwareRayTracing = false;
+                    hardwareRtAvailable_ = false;
+                    fellBackToCompute_ = true;
+                }
+            }
         }
         progress(.4f);
         RenderGeometry geometry(scene, 256);
+        r.bvh = BvhScene{geometry};
         r.ranges = std::move(geometry.meshes);
         r.meshes.resize(r.ranges.size());
         r.vertices = upload(c.device, geometry.vertices);
@@ -186,6 +228,14 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
         r.skins = upload(c.device, scene.texels);
         r.lamps = upload(c.device, r.renderScene.lamps);
         r.waves = upload(c.device, std::vector<float>(gpu::kWaveX * gpu::kWaveZ * 4, 0));
+        r.staticBvhNodesBytes = r.bvh.blasNodes().size() * sizeof(gpu::BvhNode);
+        r.maxBvhInstances = std::max<size_t>(scene.instances.size() + 64, 256);
+        r.maxTlasNodes = r.maxBvhInstances * 2;
+        r.bvhNodes = upload(c.device, r.bvh.blasNodes(), r.maxTlasNodes * sizeof(gpu::BvhNode));
+        r.bvhTris = upload(c.device, r.bvh.triangles());
+        r.bvhInstances = checked([c.device newBufferWithLength:r.maxBvhInstances * sizeof(gpu::BvhInstance)
+                                                       options:MTLResourceStorageModeShared],
+                                 "BVH instances");
         r.hud =
             checked([c.device newBufferWithLength:sizeof(gpu::HudPacket) options:MTLResourceStorageModeShared], "HUD");
         progress(1);
@@ -218,13 +268,22 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         if (c.layer && (!drawable || drawable.texture.width != size.width || drawable.texture.height != size.height))
             return false;
         auto cmd = checked([c.queue commandBuffer], "create frame command buffer");
-        if (!r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
-            state.time != r.previous.time || state.rotor_angle != r.previous.rotor_angle || state.lift != r.previous.lift)
-            r.updateWorld(cmd, state);
+        const bool useComputeBvh = !hardwareRtAvailable_ || (state.flags & kComputeBvh) != 0;
+        uint32_t tlasRoot = 0xFFFFFFFFu;
+        if (useComputeBvh) {
+            r.rtWorldValid = false;
+            tlasRoot = r.updateSoftwareTlas(state);
+        } else {
+            if (!r.rtWorldValid || !r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
+                state.time != r.previous.time || state.rotor_angle != r.previous.rotor_angle || state.lift != r.previous.lift)
+                r.updateWorld(cmd, state);
+            r.rtWorldValid = true;
+        }
 
         const auto packet = hud_packet(view, state, r.scene);
         std::memcpy(r.hud.contents, &packet, sizeof(packet));
         auto constants = r.renderScene.constants(view, state, samples_, frame_, wave_);
+        constants.state.w = tlasRoot;
         const auto dispatch = [&](id<MTLComputeCommandEncoder> encoder, unsigned width, unsigned height) {
             [encoder setBytes:&constants length:sizeof(constants) atIndex:gpu::kBindingFrame];
             [encoder dispatchThreadgroups:MTLSizeMake((width + 7) / 8, (height + 7) / 8, 1)
@@ -242,10 +301,17 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         }
         constants.counters.z = wave_;
         auto enc = [cmd computeCommandEncoder];
-        [enc setComputePipelineState:c.trace];
-        [enc setAccelerationStructure:r.world atBufferIndex:gpu::kBindingScene];
-        for (id<MTLAccelerationStructure> child in r.visibleMeshes)
-            [enc useResource:child usage:MTLResourceUsageRead];
+        if (useComputeBvh) {
+            [enc setComputePipelineState:c.bvhTrace];
+            [enc setBuffer:r.bvhNodes offset:0 atIndex:gpu::kBindingBvhNodes];
+            [enc setBuffer:r.bvhTris offset:0 atIndex:gpu::kBindingBvhTris];
+            [enc setBuffer:r.bvhInstances offset:0 atIndex:gpu::kBindingBvhInstances];
+        } else {
+            [enc setComputePipelineState:c.trace];
+            [enc setAccelerationStructure:r.world atBufferIndex:gpu::kBindingScene];
+            for (id<MTLAccelerationStructure> child in r.visibleMeshes)
+                [enc useResource:child usage:MTLResourceUsageRead];
+        }
         [enc setBuffer:r.vertices offset:0 atIndex:gpu::kBindingVertices];
         [enc setBuffer:r.indices offset:0 atIndex:gpu::kBindingIndices];
         [enc setBuffer:r.materials offset:0 atIndex:gpu::kBindingInstances];

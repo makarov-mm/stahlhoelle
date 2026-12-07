@@ -102,8 +102,9 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
         line(gpu::kSectorRow,
              !state.match_status.empty() ? state.match_status : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
         const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
-        line(gpu::kModeRow,
-             std::format("{}{}", mode, state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
+        const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
+        line(gpu::kModeRow, std::format("{}{}{}", mode, tracer,
+                                        state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
         line(gpu::kSectorRow,

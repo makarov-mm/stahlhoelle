@@ -10,7 +10,7 @@
 
 class VulkanContext {
   public:
-    VulkanContext(HINSTANCE instance, HWND window);
+    VulkanContext(HINSTANCE instance, HWND window, bool allowHardwareRt = true);
     VulkanContext(const VulkanContext &) = delete;
     VulkanContext &operator=(const VulkanContext &) = delete;
 
@@ -20,6 +20,10 @@ class VulkanContext {
     [[nodiscard]] VkQueue queue() const { return queue_; }
     [[nodiscard]] std::uint32_t queueFamily() const { return queueFamily_; }
     [[nodiscard]] const std::string &deviceName() const { return deviceName_; }
+    // Identifies the GPU and its driver version; a driver update yields a new key.
+    [[nodiscard]] const std::string &deviceKey() const { return deviceKey_; }
+    [[nodiscard]] bool hasHardwareRayTracing() const { return hardwareRayTracing_; }
+    [[nodiscard]] bool fellBackToCompute() const { return fellBackToCompute_; }
     [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR &rayTracingProperties() const {
         return rayTracingProperties_;
     }
@@ -27,7 +31,7 @@ class VulkanContext {
         return accelerationStructureProperties_;
     }
 
-    // Buffers always get a device address: ray tracing needs one for nearly every buffer.
+    // Device addresses are requested only when hardware ray tracing is active.
     [[nodiscard]] Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                                       VkMemoryPropertyFlags properties) const;
     // A device-local 2D image with a colour view.
@@ -42,7 +46,7 @@ class VulkanContext {
 
   private:
     void createInstance();
-    void pickPhysicalDevice();
+    void pickPhysicalDevice(bool allowHardwareRt);
     void createDevice();
     void beginCommands() const;
     void submitCommandsAndWait() const;
@@ -54,6 +58,9 @@ class VulkanContext {
     UniqueSurface surface_;
     VkPhysicalDevice physicalDevice_ = VK_NULL_HANDLE;
     std::string deviceName_;
+    std::string deviceKey_;
+    bool hardwareRayTracing_ = false;
+    bool fellBackToCompute_ = false;
     VkPhysicalDeviceMemoryProperties memoryProperties_{};
     VkPhysicalDeviceRayTracingPipelinePropertiesKHR rayTracingProperties_{};
     VkPhysicalDeviceAccelerationStructurePropertiesKHR accelerationStructureProperties_{};

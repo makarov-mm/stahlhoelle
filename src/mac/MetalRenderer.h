@@ -2,13 +2,16 @@
 #include "../Input.h"
 #include "../RenderScene.h"
 #include <memory>
+#include <utility>
 
 class Window;
 class MetalContext {
   public:
-    explicit MetalContext(Window &);
+    explicit MetalContext(Window &, bool allowHardwareRt = true);
     ~MetalContext();
     std::string deviceName() const;
+    std::string deviceKey() const;
+    bool hasHardwareRayTracing() const;
 
   private:
     struct Impl;
@@ -25,6 +28,8 @@ class MetalRenderer {
     void captureBmp(const std::filesystem::path &) const;
     void resetAccumulation() { samples_ = 0; }
     void setVsync(bool on);
+    bool hardwareRtAvailable() const { return hardwareRtAvailable_; }
+    bool consumeFallbackNotice() { return std::exchange(fellBackToCompute_, false); }
     unsigned samplesPerPixel() const { return samples_; }
 
   private:
@@ -32,4 +37,6 @@ class MetalRenderer {
     std::unique_ptr<Impl> impl_;
     unsigned samples_{}, frame_{}, wave_{};
     bool vsync_ = true;
+    bool hardwareRtAvailable_ = false;
+    bool fellBackToCompute_ = false;
 };

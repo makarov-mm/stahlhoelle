@@ -6,6 +6,7 @@
 #include <format>
 #include <optional>
 #include <print>
+#include <span>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
@@ -19,10 +20,15 @@ constexpr bool kWantValidation = false;
 constexpr bool kWantValidation = true;
 #endif
 
-constexpr std::array kDeviceExtensions{
-    VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+constexpr std::array kRtDeviceExtensions{
+    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
+    VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
     VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
-    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME, // required by acceleration structures
+    VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
+};
+
+constexpr std::array kComputeDeviceExtensions{
+    VK_KHR_SWAPCHAIN_EXTENSION_NAME,
 };
 
 // Called from inside the Vulkan loader: must not throw, hence fprintf.
@@ -40,33 +46,49 @@ bool hasInstanceLayer(std::string_view name) {
     return std::ranges::any_of(layers, [&](const VkLayerProperties &layer) { return name == layer.layerName; });
 }
 
-bool hasDeviceExtensions(VkPhysicalDevice device) {
+bool hasExtensions(VkPhysicalDevice device, std::span<const char *const> requiredList) {
     std::uint32_t count = 0;
     vkEnumerateDeviceExtensionProperties(device, nullptr, &count, nullptr);
     std::vector<VkExtensionProperties> available(count);
     vkEnumerateDeviceExtensionProperties(device, nullptr, &count, available.data());
-    return std::ranges::all_of(kDeviceExtensions, [&](std::string_view required) {
+    return std::ranges::all_of(requiredList, [&](std::string_view required) {
         return std::ranges::any_of(available,
                                    [&](const VkExtensionProperties &e) { return required == e.extensionName; });
     });
 }
 
-bool hasDeviceFeatures(VkPhysicalDevice device) {
+bool supportsHardwareRt(VkPhysicalDevice device, const VkPhysicalDeviceProperties &properties) {
+    if (properties.apiVersion < VK_API_VERSION_1_2 || !hasExtensions(device, kRtDeviceExtensions))
+        return false;
+
     VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracing{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR};
     VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationStructure{
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .pNext = &rayTracing};
-    VkPhysicalDeviceVulkan13Features vulkan13{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-                                              .pNext = &accelerationStructure};
-    VkPhysicalDeviceVulkan12Features vulkan12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-                                              .pNext = &vulkan13};
-    VkPhysicalDeviceFeatures2 features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &vulkan12};
+    VkPhysicalDeviceBufferDeviceAddressFeatures bufferAddress{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES, .pNext = &accelerationStructure};
+    VkPhysicalDeviceFeatures2 features{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &bufferAddress};
     vkGetPhysicalDeviceFeatures2(device, &features);
-    return vulkan12.bufferDeviceAddress && vulkan13.synchronization2 && accelerationStructure.accelerationStructure &&
-           rayTracing.rayTracingPipeline;
+    if (!bufferAddress.bufferDeviceAddress || !accelerationStructure.accelerationStructure ||
+        !rayTracing.rayTracingPipeline)
+        return false;
+
+    VkPhysicalDeviceRayTracingPipelinePropertiesKHR rtProps{
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR};
+    VkPhysicalDeviceProperties2 props2{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &rtProps};
+    vkGetPhysicalDeviceProperties2(device, &props2);
+    return rtProps.maxRayRecursionDepth >= 1;
 }
 
-// A queue family that can blit (graphics) and present to the surface.
+// The compute tracer binds ten storage buffers and three storage images in one stage.
+bool supportsComputeTracer(const VkPhysicalDeviceProperties &properties) {
+    const VkPhysicalDeviceLimits &limits = properties.limits;
+    return limits.maxPerStageDescriptorStorageBuffers >= 10 && limits.maxPerStageDescriptorStorageImages >= 3 &&
+           limits.maxComputeWorkGroupInvocations >= 64 && limits.maxPushConstantsSize >= 128 &&
+           limits.maxStorageBufferRange >= (1u << 26);
+}
+
+// A queue family that can blit (graphics), run compute and present to the surface.
 std::optional<std::uint32_t> findQueueFamily(VkPhysicalDevice device, VkSurfaceKHR surface) {
     std::uint32_t count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(device, &count, nullptr);
@@ -88,9 +110,18 @@ template <typename Function> void load(VkDevice device, Function &function, cons
         throw std::runtime_error(std::format("{} is not available", name));
 }
 
+bool forceComputeEnv() {
+    wchar_t value[8]{};
+    const DWORD len = GetEnvironmentVariableW(L"VERHAENGNIS_FORCE_COMPUTE", value, 8);
+    return len > 0 && (value[0] == L'1' || value[0] == L'y' || value[0] == L'Y' || value[0] == L't' || value[0] == L'T');
+}
+
 } // namespace
 
-VulkanContext::VulkanContext(HINSTANCE instance, HWND window) {
+VulkanContext::VulkanContext(HINSTANCE instance, HWND window, bool allowHardwareRt) {
+    if (forceComputeEnv())
+        allowHardwareRt = false;
+
     createInstance();
 
     const VkWin32SurfaceCreateInfoKHR surfaceInfo{
@@ -99,7 +130,7 @@ VulkanContext::VulkanContext(HINSTANCE instance, HWND window) {
     check(vkCreateWin32SurfaceKHR(instance_.get(), &surfaceInfo, nullptr, &surface));
     surface_ = {instance_.get(), surface};
 
-    pickPhysicalDevice();
+    pickPhysicalDevice(allowHardwareRt);
     createDevice();
 
     const VkCommandPoolCreateInfo poolInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -140,7 +171,7 @@ void VulkanContext::createInstance() {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Verhängnis", .apiVersion = VK_API_VERSION_1_3};
     const VkInstanceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-        .pNext = validation ? &messengerInfo : nullptr, // also covers vkCreateInstance itself
+        .pNext = validation ? &messengerInfo : nullptr,
         .pApplicationInfo = &appInfo,
         .enabledLayerCount = validation ? 1u : 0u,
         .ppEnabledLayerNames = &kValidationLayer,
@@ -162,51 +193,55 @@ void VulkanContext::createInstance() {
     }
 }
 
-void VulkanContext::pickPhysicalDevice() {
+void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
     std::uint32_t count = 0;
     vkEnumeratePhysicalDevices(instance_.get(), &count, nullptr);
     std::vector<VkPhysicalDevice> devices(count);
     vkEnumeratePhysicalDevices(instance_.get(), &count, devices.data());
 
-    // Prefer a discrete GPU: laptops often list the integrated one first.
+    // Prefer a discrete GPU, and prefer hardware ray tracing when allowed and supported.
     int bestScore = -1;
     for (VkPhysicalDevice device : devices) {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(device, &properties);
         const auto family = findQueueFamily(device, surface_);
-        if (properties.apiVersion < VK_API_VERSION_1_3 || !family || !hasDeviceExtensions(device) ||
-            !hasDeviceFeatures(device)) {
+        if (properties.apiVersion < VK_API_VERSION_1_1 || !family || !hasExtensions(device, kComputeDeviceExtensions) ||
+            !supportsComputeTracer(properties))
             continue;
-        }
-        const int score = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 2
-                          : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 1
-                                                                                            : 0;
+
+        const bool rt = allowHardwareRt && supportsHardwareRt(device, properties);
+        const int typeRank = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU     ? 4
+                             : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? 2
+                                                                                               : 1;
+        const int score = typeRank * 10 + (rt ? 5 : 0);
         if (score > bestScore) {
             bestScore = score;
             physicalDevice_ = device;
             queueFamily_ = *family;
+            hardwareRayTracing_ = rt;
+            deviceName_ = properties.deviceName;
+            deviceKey_ = std::format("{:04x}:{:04x}:{:08x}", properties.vendorID, properties.deviceID,
+                                     properties.driverVersion);
         }
     }
     if (physicalDevice_ == VK_NULL_HANDLE) {
         throw std::runtime_error(
-            "Verhängnis needs a graphics card with hardware ray tracing, and none was found.\n\n"
-            "Supported: NVIDIA GeForce RTX 20 series or newer, AMD Radeon RX 6000 series or newer, Intel Arc.\n"
-            "Older cards and most integrated graphics are not supported.\n\n"
-            "If your card is on this list, install the latest graphics driver (Vulkan 1.3 or newer). "
-            "On a laptop, make sure the game runs on the dedicated GPU and not the integrated one.");
+            "Verhängnis needs a graphics card with Vulkan 1.1 or newer, and none was found.\n\n"
+            "Please install the latest graphics driver for your GPU.");
     }
 
-    accelerationStructureProperties_ = {.sType =
-                                            VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
-    rayTracingProperties_ = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR,
-                             .pNext = &accelerationStructureProperties_};
-    VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
-                                           .pNext = &rayTracingProperties_};
-    vkGetPhysicalDeviceProperties2(physicalDevice_, &properties);
-    rayTracingProperties_.pNext = nullptr; // the chain was only for the query
-    deviceName_ = properties.properties.deviceName;
+    if (hardwareRayTracing_) {
+        accelerationStructureProperties_ = {.sType =
+                                                VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+        rayTracingProperties_ = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR,
+                                 .pNext = &accelerationStructureProperties_};
+        VkPhysicalDeviceProperties2 properties{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2,
+                                               .pNext = &rayTracingProperties_};
+        vkGetPhysicalDeviceProperties2(physicalDevice_, &properties);
+        rayTracingProperties_.pNext = nullptr;
+    }
     vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties_);
-    std::println("GPU: {}", deviceName_);
+    std::println("GPU: {} ({})", deviceName_, hardwareRayTracing_ ? "hardware RT" : "compute BVH");
 }
 
 void VulkanContext::createDevice() {
@@ -216,40 +251,64 @@ void VulkanContext::createDevice() {
                                             .queueCount = 1,
                                             .pQueuePriorities = &priority};
 
-    VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracing{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR, .rayTracingPipeline = VK_TRUE};
-    VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationStructure{
-        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
-        .pNext = &rayTracing,
-        .accelerationStructure = VK_TRUE};
-    VkPhysicalDeviceVulkan13Features vulkan13{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
-                                              .pNext = &accelerationStructure,
-                                              .synchronization2 = VK_TRUE};
-    VkPhysicalDeviceVulkan12Features vulkan12{.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
-                                              .pNext = &vulkan13,
-                                              .bufferDeviceAddress = VK_TRUE};
+    if (hardwareRayTracing_) {
+        try {
+            VkPhysicalDeviceRayTracingPipelineFeaturesKHR rayTracing{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,
+                .rayTracingPipeline = VK_TRUE};
+            VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationStructure{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,
+                .pNext = &rayTracing,
+                .accelerationStructure = VK_TRUE};
+            VkPhysicalDeviceBufferDeviceAddressFeatures bufferAddress{
+                .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES,
+                .pNext = &accelerationStructure,
+                .bufferDeviceAddress = VK_TRUE};
+
+            const VkDeviceCreateInfo info{
+                .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+                .pNext = &bufferAddress,
+                .queueCreateInfoCount = 1,
+                .pQueueCreateInfos = &queueInfo,
+                .enabledExtensionCount = static_cast<std::uint32_t>(kRtDeviceExtensions.size()),
+                .ppEnabledExtensionNames = kRtDeviceExtensions.data(),
+            };
+            VkDevice device = VK_NULL_HANDLE;
+            check(vkCreateDevice(physicalDevice_, &info, nullptr, &device));
+            device_.reset(device);
+            vkGetDeviceQueue(device, queueFamily_, 0, &queue_);
+
+            load(device, vkrt.createAccelerationStructure, "vkCreateAccelerationStructureKHR");
+            load(device, vkrt.destroyAccelerationStructure, "vkDestroyAccelerationStructureKHR");
+            load(device, vkrt.getAccelerationStructureBuildSizes, "vkGetAccelerationStructureBuildSizesKHR");
+            load(device, vkrt.getAccelerationStructureDeviceAddress, "vkGetAccelerationStructureDeviceAddressKHR");
+            load(device, vkrt.cmdBuildAccelerationStructures, "vkCmdBuildAccelerationStructuresKHR");
+            load(device, vkrt.createRayTracingPipelines, "vkCreateRayTracingPipelinesKHR");
+            load(device, vkrt.getRayTracingShaderGroupHandles, "vkGetRayTracingShaderGroupHandlesKHR");
+            load(device, vkrt.cmdTraceRays, "vkCmdTraceRaysKHR");
+            return;
+        } catch (const std::exception &e) {
+            std::println(stderr, "[Vulkan] Hardware RT device setup failed ({}); falling back to compute BVH.",
+                         e.what());
+            device_.reset();
+            queue_ = VK_NULL_HANDLE;
+            vkrt = {};
+            hardwareRayTracing_ = false;
+            fellBackToCompute_ = true;
+        }
+    }
 
     const VkDeviceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .pNext = &vulkan12,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &queueInfo,
-        .enabledExtensionCount = static_cast<std::uint32_t>(kDeviceExtensions.size()),
-        .ppEnabledExtensionNames = kDeviceExtensions.data(),
+        .enabledExtensionCount = static_cast<std::uint32_t>(kComputeDeviceExtensions.size()),
+        .ppEnabledExtensionNames = kComputeDeviceExtensions.data(),
     };
     VkDevice device = VK_NULL_HANDLE;
     check(vkCreateDevice(physicalDevice_, &info, nullptr, &device));
     device_.reset(device);
     vkGetDeviceQueue(device, queueFamily_, 0, &queue_);
-
-    load(device, vkrt.createAccelerationStructure, "vkCreateAccelerationStructureKHR");
-    load(device, vkrt.destroyAccelerationStructure, "vkDestroyAccelerationStructureKHR");
-    load(device, vkrt.getAccelerationStructureBuildSizes, "vkGetAccelerationStructureBuildSizesKHR");
-    load(device, vkrt.getAccelerationStructureDeviceAddress, "vkGetAccelerationStructureDeviceAddressKHR");
-    load(device, vkrt.cmdBuildAccelerationStructures, "vkCmdBuildAccelerationStructuresKHR");
-    load(device, vkrt.createRayTracingPipelines, "vkCreateRayTracingPipelinesKHR");
-    load(device, vkrt.getRayTracingShaderGroupHandles, "vkGetRayTracingShaderGroupHandlesKHR");
-    load(device, vkrt.cmdTraceRays, "vkCmdTraceRaysKHR");
 }
 
 UniqueMemory VulkanContext::allocate(const VkMemoryRequirements &requirements, VkMemoryPropertyFlags properties,
@@ -280,9 +339,11 @@ Buffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
     Buffer result;
     result.size = size;
 
+    const VkBufferUsageFlags fullUsage =
+        usage | (hardwareRayTracing_ ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0u);
     const VkBufferCreateInfo info{.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                   .size = size,
-                                  .usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                  .usage = fullUsage,
                                   .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
     VkBuffer buffer = VK_NULL_HANDLE;
     check(vkCreateBuffer(device(), &info, nullptr, &buffer));
@@ -290,12 +351,14 @@ Buffer VulkanContext::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
 
     VkMemoryRequirements requirements;
     vkGetBufferMemoryRequirements(device(), buffer, &requirements);
-    result.memory = allocate(requirements, properties, true);
+    result.memory = allocate(requirements, properties, hardwareRayTracing_);
     check(vkBindBufferMemory(device(), buffer, result.memory, 0));
 
-    const VkBufferDeviceAddressInfo addressInfo{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-                                                .buffer = buffer};
-    result.address = vkGetBufferDeviceAddress(device(), &addressInfo);
+    if (hardwareRayTracing_) {
+        const VkBufferDeviceAddressInfo addressInfo{.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+                                                    .buffer = buffer};
+        result.address = vkGetBufferDeviceAddress(device(), &addressInfo);
+    }
     if (properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
         check(vkMapMemory(device(), result.memory, 0, VK_WHOLE_SIZE, 0, &result.mapped));
     }
@@ -345,10 +408,11 @@ void VulkanContext::beginCommands() const {
 void VulkanContext::submitCommandsAndWait() const {
     check(vkEndCommandBuffer(commandBuffer_));
 
-    const VkCommandBufferSubmitInfo commandInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-                                                .commandBuffer = commandBuffer_};
-    const VkSubmitInfo2 submit{
-        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = 1, .pCommandBufferInfos = &commandInfo};
-    check(vkQueueSubmit2(queue_, 1, &submit, VK_NULL_HANDLE));
+    const VkSubmitInfo submit{
+        .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1,
+        .pCommandBuffers = &commandBuffer_,
+    };
+    check(vkQueueSubmit(queue_, 1, &submit, VK_NULL_HANDLE));
     check(vkQueueWaitIdle(queue_));
 }

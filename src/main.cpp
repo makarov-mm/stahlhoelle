@@ -1,6 +1,7 @@
 // Entry point: the game loop, the command line and the capture mode used for screenshots.
 #include "../tests/CampaignCheck.h"
 #include "Checkpoint.h"
+#include "GpuHealth.h"
 #include "Player.h"
 #include "Settings.h"
 #ifdef __APPLE__
@@ -51,7 +52,10 @@ constexpr std::array<int, kLevels> kDoorKinds{0, 1, 2, 0, 3, 2, 0, 1, 2}, kLockK
 // Where a door is heard from.
 constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
 constexpr char kUsage[] =
-    "Use --capture FILE.bmp [--level 1..9] [--seed N] [--pt] [--frames N] [--clean] or --check-campaign or --check-deathmatch";
+    "Use --capture FILE.bmp [--level 1..9] [--seed N] [--pt] [--compute] [--frames N] [--clean] or --check-campaign or "
+    "--check-deathmatch";
+// Hardware frames that must be presented before a GPU and driver count as working with hardware ray tracing.
+constexpr unsigned kProbeFrames = 240;
 
 struct Options {
     std::filesystem::path capture; // render `frames` frames, save the last one here and quit
@@ -60,6 +64,7 @@ struct Options {
     int captureLevel = 0;
     int frames = 48;
     bool pt = false, clean = false; // start path traced; hide the HUD
+    bool compute = false;           // use the software BVH compute tracer even where hardware ray tracing works
 };
 
 Options options(std::span<const wchar_t *const> args) {
@@ -99,6 +104,8 @@ Options options(std::span<const wchar_t *const> args) {
             opts.checkDeathmatch = true;
         else if (arg == L"--pt")
             opts.pt = true;
+        else if (arg == L"--compute")
+            opts.compute = true;
         else if (arg == L"--clean")
             opts.clean = true;
         else
@@ -171,17 +178,72 @@ void run(const Options &opt) {
     if (capture && opt.pt)
         settings.pathTraced = true;
     Window window{L"Verhängnis", 1920, 1080, capture, settings.fullscreen};
+    // Remembers per GPU and driver whether hardware ray tracing worked; a crash in a previous launch shows up here.
+    GpuHealth health(saveDir);
+    const bool crashedLastTime = health.recoverFromCrash();
+    std::string notice; // what the menu has to say, for a few seconds
+    float noticeLife = 0;
+    const auto announce = [&](std::string text) {
+        notice = std::move(text);
+        noticeLife = 6;
+    };
+    if (crashedLastTime)
+        announce("HARDWARE RT CRASHED - COMPUTE TRACER ACTIVE");
     // Loading takes a while; the window shows how far it has got.
 #ifdef __APPLE__
-    window.show_progress(0, L"STARTING METAL");
-    MetalContext context{window};
+    using Context = MetalContext;
     using Renderer = MetalRenderer;
 #else
-    window.show_progress(0, L"STARTING VULKAN");
-    VulkanContext context{window.instance(), window.handle()};
+    using Context = VulkanContext;
 #endif
+    std::optional<Context> context;
     Scene scene;
-    std::optional<Renderer> render;
+    std::optional<Renderer> render; // after `context`: it is destroyed first
+    // Opens the GPU, with hardware ray tracing if it is allowed, supported and not known to fail on this driver.
+    const auto openContext = [&](bool allowHardwareRt) {
+        render.reset();
+        context.reset();
+#ifdef __APPLE__
+        window.show_progress(0, L"STARTING METAL");
+        context.emplace(window, allowHardwareRt);
+#else
+        window.show_progress(0, L"STARTING VULKAN");
+        context.emplace(window.instance(), window.handle(), allowHardwareRt);
+#endif
+        if (context->hasHardwareRayTracing() && health.hardwareBlocked(context->deviceKey())) {
+            std::println("Hardware ray tracing failed before with this GPU and driver; using the compute tracer.");
+            context.reset();
+#ifdef __APPLE__
+            context.emplace(window, false);
+#else
+            context.emplace(window.instance(), window.handle(), false);
+#endif
+        }
+        // An unverified hardware path is probed: if the game dies before it is confirmed, the next launch knows.
+        if (context->hasHardwareRayTracing() && health.verdict(context->deviceKey()) != GpuHealth::Verdict::Good)
+            health.beginProbe(context->deviceKey());
+    };
+    unsigned probeFrames = 0;
+    // Drops hardware ray tracing for good on this driver and reopens the GPU with the compute tracer.
+    const auto switchToCompute = [&](std::string_view why) {
+        std::println(stderr, "Hardware ray tracing failed ({}); switching to the compute BVH tracer.", why);
+        if (context)
+            health.markFailed(context->deviceKey());
+        openContext(false);
+        probeFrames = 0;
+        announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
+    };
+    const auto makeRenderer = [&] {
+        render.emplace(*context, scene, resource_directory() / "shaders",
+                       [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
+        render->setVsync(settings.vsync);
+        // The device opened with ray tracing, but its pipeline or structures could not be built.
+        if (render->consumeFallbackNotice()) {
+            health.markFailed(context->deviceKey());
+            announce("HARDWARE RT UNAVAILABLE - COMPUTE TRACER ACTIVE");
+        }
+    };
+    openContext(!opt.compute);
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
                           LayoutVersion format = LayoutVersion::CastHouse, int arenaLevel = -1) {
         render.reset();
@@ -189,9 +251,14 @@ void run(const Options &opt) {
         generateCampaign(seed, skill, rolls, format);
         scene = buildBase(resource_directory() / "assets",
                           [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel);
-        render.emplace(context, scene, resource_directory() / "shaders",
-                       [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
-        render->setVsync(settings.vsync);
+        try {
+            makeRenderer();
+        } catch (const std::exception &e) {
+            if (!context->hasHardwareRayTracing())
+                throw;
+            switchToCompute(e.what());
+            makeRenderer();
+        }
         window.endProgress();
     };
     buildWorld(opt.seed.value_or(capture ? 173u : std::random_device{}()), Difficulty::Normal);
@@ -231,8 +298,6 @@ void run(const Options &opt) {
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
-    std::string notice; // what the menu has to say, for a few seconds
-    float noticeLife = 0;
     const auto saveGame = [&] {
         if (scene.arenaLevel >= 0 || !checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
             return;
@@ -296,7 +361,8 @@ void run(const Options &opt) {
                 sound.isMuted())
                 sound.setMuted(false);
             state.flags = (state.flags & ~kPathTraced) | (settings.pathTraced ? kPathTraced : 0u);
-            if (settings.fov != previous.fov || settings.pathTraced != previous.pathTraced)
+            if (settings.fov != previous.fov || settings.pathTraced != previous.pathTraced ||
+                settings.computeBvh != previous.computeBvh)
                 render->resetAccumulation();
             settingsDirty = true;
         };
@@ -412,13 +478,13 @@ void run(const Options &opt) {
                 returnToMenu();
             } else if (input.adjust != 0 || input.accept) {
                 const Settings previous = settings;
-                if (settings.change(chosen, input.adjust, input.accept)) {
+                if (settings.change(chosen, input.adjust, input.accept, RenderCaps{render->hardwareRtAvailable()})) {
                     applySettings(previous);
                     sound.play(chosen == Settings::kResetRow || input.accept ? Cue::MenuChoose : Cue::MenuMove);
                 }
             }
             if (mode == Mode::Settings)
-                lines = settings.menuLines(chosen);
+                lines = settings.menuLines(chosen, RenderCaps{render->hardwareRtAvailable()});
         } else if (mode == Mode::ArenaLevel) {
             constexpr std::array<std::string_view, kLevels> arenas{"THE BASE", "THE FOUNDRY", "THE TEMPLE",
                 "THE GLACIER", "THE ORBITAL", "THE INFERNO", "THE RESERVOIR", "THE ARCHIVE", "THE CITADEL"};
@@ -724,6 +790,8 @@ void run(const Options &opt) {
         state.message = station.complete || station.dead ? "" : station.message;
         if (state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
             state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
+        if (state.message.empty() && playing && noticeLife > 0)
+            state.message = notice;
         const auto encounter = encounters[level];
         if (state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
             !station.pourProgress)
@@ -836,15 +904,33 @@ void run(const Options &opt) {
         state.splash = pendingSplash;
 
         // ---- Render ----------------------------------------------------------------
-        if (render->render(v, {size.width, size.height}, state)) {
+        const bool computeTracer = settings.usesComputeBvh(RenderCaps{render->hardwareRtAvailable()});
+        state.flags = (state.flags & ~kComputeBvh) | (computeTracer ? kComputeBvh : 0u);
+        bool presented = false;
+        try {
+            presented = render->render(v, {size.width, size.height}, state);
+        } catch (const std::exception &e) {
+            // A lost device or a failing driver on the hardware path: carry on with the compute tracer.
+            if (!context->hasHardwareRayTracing())
+                throw;
+            switchToCompute(e.what());
+            makeRenderer();
+            window.endProgress();
+            resetFrameState();
+            continue;
+        }
+        if (presented && !computeTracer && health.probing() && ++probeFrames >= kProbeFrames)
+            health.confirm();
+        if (presented) {
             if (state.wave_steps)
                 pendingSplash = {};
             ++displayFrames;
             ++count;
             if (capture && count == static_cast<unsigned>(opt.frames)) {
                 render->captureBmp(opt.capture);
-                std::println("{} | {} x {} | {} frames | {}", context.deviceName(), size.width, size.height, count,
-                             pathTraced ? "path tracing" : "ray tracing");
+                std::println("{} | {} x {} | {} frames | {} | {}", context->deviceName(), size.width, size.height,
+                             count, pathTraced ? "path tracing" : "ray tracing",
+                             computeTracer ? "compute BVH" : "hardware RT");
                 return;
             }
         }
@@ -857,15 +943,17 @@ void run(const Options &opt) {
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
             const std::wstring renderMode =
-                pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : L"Live RT";
+                (pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : std::wstring{L"Live RT"}) +
+                (computeTracer ? L" (compute)" : L"");
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
             window.set_title(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
-                                        widen(context.deviceName())));
+                                        widen(context->deviceName())));
             displayFrames = 0;
             report = now;
         }
     }
     saveGame();
+    health.endSession();
 }
 
 // A GUI process starts without usable standard streams. Send them to the console of the parent
