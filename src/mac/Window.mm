@@ -97,14 +97,17 @@ bool Window::captured() const { return window_ && SDL_GetWindowRelativeMouseMode
 bool Window::held(HeldKey key) const {
     if (!window_ || SDL_GetKeyboardFocus() != window_)
         return false;
-    if (key == HeldKey::Walk) {
-        const auto *keys = SDL_GetKeyboardState(nullptr);
+    const auto *keys = SDL_GetKeyboardState(nullptr);
+    if (key == HeldKey::Walk)
         return keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-    }
+    if (key == HeldKey::Ascend)
+        return keys[SDL_SCANCODE_SPACE];
+    if (key == HeldKey::Descend)
+        return keys[SDL_SCANCODE_C] || keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
     if (key == HeldKey::Fire)
         return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK;
     constexpr SDL_Scancode codes[]{SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB};
-    return SDL_GetKeyboardState(nullptr)[codes[static_cast<int>(key)]];
+    return keys[codes[static_cast<int>(key)]];
 }
 void Window::capture_mouse_if_focused() {
     if (window_ && SDL_GetKeyboardFocus() == window_)
@@ -123,8 +126,17 @@ void Window::event(const SDL_Event &e) {
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         SDL_SetWindowRelativeMouseMode(window_, false);
+        wheelRemainder_ = 0.f;
         input_ = {};
         break;
+    case SDL_EVENT_MOUSE_WHEEL: {
+        const float dy = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+        wheelRemainder_ += dy;
+        const int steps = static_cast<int>(wheelRemainder_);
+        wheelRemainder_ -= static_cast<float>(steps);
+        input_.wheel += steps;
+        break;
+    }
     case SDL_EVENT_MOUSE_MOTION:
         if (captured()) {
             input_.dx += e.motion.xrel;
@@ -141,7 +153,10 @@ void Window::event(const SDL_Event &e) {
         break;
     case SDL_EVENT_KEY_DOWN:
         if (e.key.repeat && e.key.scancode != SDL_SCANCODE_UP && e.key.scancode != SDL_SCANCODE_DOWN &&
-            e.key.scancode != SDL_SCANCODE_LEFT && e.key.scancode != SDL_SCANCODE_RIGHT)
+            e.key.scancode != SDL_SCANCODE_LEFT && e.key.scancode != SDL_SCANCODE_RIGHT &&
+            e.key.scancode != SDL_SCANCODE_EQUALS && e.key.scancode != SDL_SCANCODE_MINUS &&
+            e.key.scancode != SDL_SCANCODE_KP_PLUS && e.key.scancode != SDL_SCANCODE_KP_MINUS &&
+            e.key.scancode != SDL_SCANCODE_PAGEUP && e.key.scancode != SDL_SCANCODE_PAGEDOWN)
             break;
         switch (e.key.scancode) {
         case SDL_SCANCODE_ESCAPE:
@@ -175,6 +190,12 @@ void Window::event(const SDL_Event &e) {
         case SDL_SCANCODE_E:
             input_.use = true;
             break;
+        case SDL_SCANCODE_Q:
+            input_.quickSwap = true;
+            break;
+        case SDL_SCANCODE_F:
+            input_.focusPick = true;
+            break;
         case SDL_SCANCODE_M:
             input_.audio = true;
             break;
@@ -192,6 +213,22 @@ void Window::event(const SDL_Event &e) {
             break;
         case SDL_SCANCODE_F4:
             input_.rate = true;
+            break;
+        case SDL_SCANCODE_F5:
+            input_.photo = true;
+            break;
+        case SDL_SCANCODE_F12:
+            input_.snapshot = true;
+            break;
+        case SDL_SCANCODE_EQUALS:
+        case SDL_SCANCODE_KP_PLUS:
+        case SDL_SCANCODE_PAGEUP:
+            input_.zoom = -1;
+            break;
+        case SDL_SCANCODE_MINUS:
+        case SDL_SCANCODE_KP_MINUS:
+        case SDL_SCANCODE_PAGEDOWN:
+            input_.zoom = 1;
             break;
         default:
             if (e.key.scancode >= SDL_SCANCODE_1 && e.key.scancode <= SDL_SCANCODE_8)

@@ -29,6 +29,10 @@ public:
     // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;
     [[nodiscard]] Vec3 position() const { return feet_; }
+    [[nodiscard]] bool grounded() const { return grounded_; }
+    [[nodiscard]] float verticalSpeed() const { return vertical_; }
+    [[nodiscard]] float yaw() const { return yaw_; }
+    [[nodiscard]] float pitch() const { return pitch_; }
 
     // Sets the player down at `feet`, looking along `yaw`.
     void arrive(Vec3 feet, float yaw) {

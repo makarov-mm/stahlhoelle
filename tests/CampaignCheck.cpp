@@ -913,6 +913,101 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
                 "BVH shadow visibility mismatch");
         std::println("Settings, GPU fault fallback and software BVH ray tracer (BLAS depth {}, TLAS depth {}): PASS",
                      bvh.blasMaxDepth(), tlas.maxDepth);
+
+        // Combat feel polish & Photo Mode showcase checks.
+        Station feelStation;
+        Player feelPlayer;
+        feelPlayer.arrive(kArrivals[0].feet, kArrivals[0].yaw);
+        feelStation.loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)] = true;
+        feelStation.loadout.owned[static_cast<std::size_t>(Weapon::SuperShotgun)] = true;
+        feelStation.loadout.owned[static_cast<std::size_t>(Weapon::RocketLauncher)] = true;
+        feelStation.loadout.owned[static_cast<std::size_t>(Weapon::Nailgun)] = true; // owned, 0 nails -> skipped
+        feelStation.loadout.rounds(Ammo::Shells) = 10;
+        feelStation.loadout.rounds(Ammo::Rockets) = 3;
+        require(feelStation.loadout.weapon == Weapon::Axe, "Expected Axe at start");
+        require(feelStation.cycleWeapon(1) && feelStation.loadout.weapon == Weapon::Shotgun,
+                "Wheel forward failed to select Shotgun");
+        require(feelStation.cycleWeapon(1) && feelStation.loadout.weapon == Weapon::SuperShotgun,
+                "Wheel forward failed to select Super Shotgun");
+        require(feelStation.cycleWeapon(1) && feelStation.loadout.weapon == Weapon::RocketLauncher,
+                "Wheel forward failed to skip empty Nailgun");
+        require(feelStation.cycleWeapon(1) && feelStation.loadout.weapon == Weapon::Axe,
+                "Wheel forward failed to wrap back to Axe");
+        require(feelStation.cycleWeapon(-1) && feelStation.loadout.weapon == Weapon::RocketLauncher,
+                "Wheel backward failed to wrap to Rocket Launcher");
+        require(feelStation.select(Weapon::Shotgun) && feelStation.loadout.weapon == Weapon::Shotgun,
+                "Direct select failed");
+        require(feelStation.quickSwitch() && feelStation.loadout.weapon == Weapon::RocketLauncher,
+                "Quick-switch failed to return to previous weapon");
+        require(feelStation.quickSwitch() && feelStation.loadout.weapon == Weapon::Shotgun,
+                "Second quick-switch failed to toggle back");
+
+        // Viewmodel sway, recoil kickback and Photo Mode weapon hiding.
+        for (int s = 0; s < 40; ++s)
+            feelStation.sway(0.f, 0.f, 1.f / 60.f, true, 0.f);
+        const CameraView restView = feelPlayer.view(16.f / 9.f);
+        feelStation.hold(scene, restView, true);
+        const Vec3 restOrigin = scene.placements[scene.slots.weapon].origin;
+        require(scene.placements[scene.slots.weapon].shown, "Held weapon should be visible in gameplay");
+        feelStation.sway(140.f, -80.f, 1.f / 120.f, true, 0.f);
+        feelStation.hold(scene, restView, true);
+        const Vec3 swayedOrigin = scene.placements[scene.slots.weapon].origin;
+        require(length(swayedOrigin - restOrigin) > .005f && feelStation.viewmodelMoving(),
+                "Mouse look did not displace viewmodel");
+        for (int s = 0; s < 120; ++s)
+            feelStation.sway(0.f, 0.f, 1.f / 60.f, true, 0.f);
+        require(!feelStation.viewmodelMoving(), "Viewmodel sway did not settle back to rest");
+        require(feelStation.fire(scene, restView), "Test shot failed");
+        feelStation.hold(scene, restView, true);
+        const Vec3 kickedOrigin = scene.placements[scene.slots.weapon].origin;
+        require(dot(restOrigin - kickedOrigin, normalize(restView.forward)) > .015f,
+                "Firing did not kick viewmodel backward");
+        feelStation.hold(scene, restView, false);
+        require(!scene.placements[scene.slots.weapon].shown && scene.placements[scene.slots.body].shown,
+                "Photo Mode hold must hide floating weapon while keeping 3rd-person body");
+
+        // Directional damage origin on blast hit.
+        feelStation.select(Weapon::RocketLauncher);
+        feelStation.tick(scene, feelPlayer.position(), 1.f);
+        CameraView downView = restView;
+        downView.forward = {0.f, -1.f, 0.f};
+        downView.right = {1.f, 0.f, 0.f};
+        downView.up = {0.f, 0.f, 1.f};
+        feelStation.combat = {};
+        require(feelStation.fire(scene, downView), "Rocket self-splash shot failed");
+        for (int s = 0; s < 20 && feelStation.combat.damage <= 0.f; ++s)
+            feelStation.tick(scene, feelPlayer.position(), 1.f / 60.f);
+        require(feelStation.combat.damage > 0.f && feelStation.combat.damageFrom.has_value(),
+                "Rocket blast did not record directional damageFrom");
+
+        // Photo Mode & directional hit HUD packet packing and glyph safety.
+        FrameState photoState{};
+        photoState.room = sectorAt(restView.eye);
+        photoState.flags = kPathTraced | kPhotoHud | kPhotoBodyShown;
+        photoState.hurt = .8f;
+        photoState.hurt_x = .6f;
+        photoState.hurt_y = -.8f;
+        photoState.dof_aperture = .024f;
+        photoState.dof_focus = 4.7f;
+        photoState.photo_samples = 128;
+        photoState.photo_lens = "FOV 85   DOF F/2.8   FOCUS 4.7 M";
+        photoState.prompt = "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT";
+        const auto photoPacket = hud_packet(restView, photoState, scene);
+        require(std::abs(photoPacket.cameraFx.x - .6f) < 1e-5f && std::abs(photoPacket.cameraFx.y + .8f) < 1e-5f &&
+                    std::abs(photoPacket.cameraFx.z - .024f) < 1e-5f &&
+                    std::abs(photoPacket.cameraFx.w - 4.7f) < 1e-5f,
+                "cameraFx packet mismatch");
+        require(photoPacket.lengths[0].x == 10u && photoPacket.lengths[0].y == photoState.photo_lens.size(),
+                "Photo Mode HUD title or lens line length mismatch");
+        for (std::size_t wordIdx = 0; wordIdx < std::size(photoPacket.text); ++wordIdx) {
+            const gpu::uvec4 w = photoPacket.text[wordIdx];
+            for (const std::uint32_t ch : {w.x, w.y, w.z, w.w})
+                require(ch == 0u || (ch >= 32u && ch <= 91u), "HUD text contains unsupported typeface glyph");
+        }
+        const BvhTraceHit hideSelfHit = bvh.traceClosest(tlas, bodyProbe, {0, 0, 1}, 7u, .002f, 2.f);
+        require(hideSelfHit.t < 0.f || hideSelfHit.t > withBody.t + .2f,
+                "Photo Mode mask 7 failed to hide player body when camera is inside head");
+        std::println("Weapon wheel/quick-switch, viewmodel inertia, directional hit origin and Photo Mode DoF HUD: PASS");
     }
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);

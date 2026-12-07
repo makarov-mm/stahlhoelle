@@ -78,6 +78,7 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
     packet.prevRight = {view.right.x, view.right.y, view.right.z, 0.f};
     packet.prevUp = {view.up.x, view.up.y, view.up.z, 0.f};
     packet.temporal = {0.f, 0.f, static_cast<float>(state.aa_mode), 0.f};
+    packet.cameraFx = {state.hurt_x, state.hurt_y, state.dof_aperture, state.dof_focus};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -102,17 +103,35 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
          : row % 4 == 2 ? lengths.z
                         : lengths.w) = static_cast<std::uint32_t>(count);
     };
-    line(gpu::kTitleRow, "VERHÄNGNIS");
+    const bool photoHud = (state.flags & kPhotoHud) != 0;
+    line(gpu::kTitleRow, photoHud && state.screen == Screen::Game ? "PHOTO MODE" : "VERHÄNGNIS");
     if (state.screen == Screen::Game) {
-        line(gpu::kSectorRow,
-             !state.match_status.empty() ? state.match_status : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
-        const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
-        const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
-        const std::string scaleTag = state.render_scale < 100 ? std::format("  {}%", state.render_scale) : "";
-        line(gpu::kModeRow,
-             std::format("{}{}{}{}", mode, tracer, scaleTag,
-                         state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
-        line(gpu::kHintRow, "F1 CONTROLS");
+        if (photoHud) {
+            line(gpu::kSectorRow, state.photo_lens);
+            const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
+            const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
+            const std::string spp =
+                ((state.flags & kPathTraced) || state.dof_aperture > 0.f) && state.photo_samples > 0
+                    ? std::format("  {} SPP", state.photo_samples)
+                    : "";
+            line(gpu::kModeRow,
+                 std::format("{}{}{}{}", mode, tracer, spp,
+                             state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
+            line(gpu::kHintRow, "F / LMB AUTOFOCUS   WHEEL FOCUS   ARROWS DOF");
+        } else {
+            line(gpu::kSectorRow,
+                 !state.match_status.empty()
+                     ? state.match_status
+                     : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name,
+                                   state.room + 1));
+            const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
+            const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
+            const std::string scaleTag = state.render_scale < 100 ? std::format("  {}%", state.render_scale) : "";
+            line(gpu::kModeRow,
+                 std::format("{}{}{}{}", mode, tracer, scaleTag,
+                             state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
+            line(gpu::kHintRow, "F1 CONTROLS");
+        }
     } else
         line(gpu::kSectorRow,
              state.screen == Screen::Ending ? "THE END" : state.screen == Screen::Settings ? "SETTINGS" : "");
@@ -142,10 +161,10 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
                                         "MOUSE - LOOK          ESC - MENU",
                                         "WASD - RUN   SHIFT - WALK   TAB - MAP",
                                         "SPACE - JUMP          W, S - CLIMB",
-                                        "LEFT BUTTON - FIRE    1 TO 8 - WEAPON",
+                                        "LMB - FIRE   1-8, WHEEL, Q - WEAPON",
                                         "F2 - RT OR PT         F3 - HUD",
-                                        "F4 - FRAME RATE       F11 - FULL SCREEN",
-                                        "M - SOUND             R - RESTART"};
+                                        "F4 - FPS   F5 - PHOTO   F11 - FULL SCREEN",
+                                        "E - USE    M - SOUND    R - RESTART"};
     static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
     for (std::size_t i = 0; i < std::size(manual); i++)
         line(gpu::kHelpRow + i, manual[i]);

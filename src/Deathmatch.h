@@ -23,7 +23,7 @@ class Deathmatch {
     void tick(Station &, Scene &, Vec3 player, float dt);
     [[nodiscard]] float trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victim) const;
     void hear(const Station &, const Scene &, int source, Vec3 at, float range);
-    void damage(Station &, int victim, int shooter, float amount);
+    void damage(Station &, int victim, int shooter, float amount, std::optional<Vec3> from = {});
     [[nodiscard]] std::string status() const;
     [[nodiscard]] std::vector<std::string> results() const;
     [[nodiscard]] Vec3 position(int id) const { return fighters_[id].feet; }

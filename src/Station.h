@@ -68,10 +68,17 @@ class Station {
     void tick(Scene &scene, Vec3 feet, float dt);
     // Pulls the trigger; true if a shot went off.
     bool fire(Scene &scene, const CameraView &view);
-    // Changes to `weapon` if the player has it and rounds for it.
-    void select(Weapon weapon);
+    // Changes to `weapon` if the player has it and rounds for it; true if the held weapon changed.
+    bool select(Weapon weapon);
+    // Cycles forward (>0) or backward (<0) through ready weapons; true if the held weapon changed.
+    bool cycleWeapon(int steps);
+    // Swaps to the previously held ready weapon (or strongest alternative); true if the held weapon changed.
+    bool quickSwitch();
+    // Updates viewmodel sway, stride bob, landing dip, equip raise and recoil recovery.
+    void sway(float dx, float dy, float dt, bool grounded, float verticalSpeed);
+    [[nodiscard]] bool viewmodelMoving() const;
     // Puts the weapon into the picture: at the right hip of the camera.
-    void hold(Scene &scene, const CameraView &view);
+    void hold(Scene &scene, const CameraView &view, bool showWeapon = true);
 
   private:
     friend class Checkpoint;
@@ -97,7 +104,7 @@ class Station {
     // Leaves a backpack where each of `falls` fell, and empties the list.
     void drop(std::vector<Combat::Fall> &falls);
     void flash(Vec3 at, Vec3 rgb, float span);
-    void hurt(float damage);
+    void hurt(float damage, std::optional<Vec3> from = {});
     // One shot along `direction` as far as `reach`: it wounds an enemy, knocks a prop or leaves a mark.
     // Returns how far it went.
     float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter = 0);
@@ -126,4 +133,9 @@ class Station {
     float scald_{};                                 // seconds until lava burns again
     float spare_{};                                 // seconds without a round for any weapon
     bool briefed_{}, placed_{};
+    // Transient viewmodel feel & quick-switch state (not part of save files).
+    Weapon previousWeapon_ = Weapon::Axe;
+    float swayX_{}, swayY_{}, bobPhase_{}, bobWeight_{};
+    float kickBack_{}, landDip_{}, airLift_{}, lastVertical_{}, equip_{};
+    bool wasGrounded_ = true;
 };

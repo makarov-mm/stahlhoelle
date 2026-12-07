@@ -262,6 +262,12 @@ void Window::on_key_down(WPARAM key) {
     case 'E':
         input_.use = true;
         break;
+    case 'Q':
+        input_.quickSwap = true;
+        break;
+    case 'F':
+        input_.focusPick = true;
+        break;
     case 'M':
         input_.audio = true;
         break;
@@ -277,8 +283,24 @@ void Window::on_key_down(WPARAM key) {
     case VK_F4:
         input_.rate = true;
         break;
+    case VK_F5:
+        input_.photo = true;
+        break;
     case VK_F11:
         setFullscreen(!fullscreen_);
+        break;
+    case VK_F12:
+        input_.snapshot = true;
+        break;
+    case VK_OEM_PLUS:
+    case VK_ADD:
+    case VK_PRIOR:
+        input_.zoom = -1;
+        break;
+    case VK_OEM_MINUS:
+    case VK_SUBTRACT:
+    case VK_NEXT:
+        input_.zoom = 1;
         break;
     case 'R':
         input_.reset = true;
@@ -359,7 +381,9 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         open_ = false; // the owner tears everything down, then destroys the window
         return 0;
     case WM_KEYDOWN:
-        if (!(lParam & kKeyRepeat) || wParam == VK_UP || wParam == VK_DOWN || wParam == VK_LEFT || wParam == VK_RIGHT)
+        if (!(lParam & kKeyRepeat) || wParam == VK_UP || wParam == VK_DOWN || wParam == VK_LEFT ||
+            wParam == VK_RIGHT || wParam == VK_OEM_PLUS || wParam == VK_OEM_MINUS || wParam == VK_ADD ||
+            wParam == VK_SUBTRACT || wParam == VK_PRIOR || wParam == VK_NEXT)
             on_key_down(wParam);
         return 0;
     case WM_SYSKEYDOWN:
@@ -374,6 +398,13 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         else
             grab_mouse(true);
         return 0;
+    case WM_MOUSEWHEEL: {
+        wheelRemainder_ += GET_WHEEL_DELTA_WPARAM(wParam);
+        const int steps = wheelRemainder_ / WHEEL_DELTA;
+        wheelRemainder_ %= WHEEL_DELTA;
+        input_.wheel += steps;
+        return 0;
+    }
     case WM_SETFOCUS:
         if (captureOnFocus_)
             capture_mouse_if_focused();
@@ -385,6 +416,7 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
     case WM_KILLFOCUS:
     case WM_ENTERSIZEMOVE:
         grab_mouse(false);
+        wheelRemainder_ = 0;
         input_ = {};
         return 0;
     case WM_SETCURSOR:
@@ -456,8 +488,12 @@ std::filesystem::path resource_directory() {
 }
 
 bool Window::held(HeldKey key) const {
-    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON, VK_SHIFT};
-    return GetForegroundWindow() == hwnd_ && (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
+    if (GetForegroundWindow() != hwnd_)
+        return false;
+    if (key == HeldKey::Descend)
+        return ((GetAsyncKeyState('C') | GetAsyncKeyState(VK_CONTROL)) & 0x8000) != 0;
+    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON, VK_SHIFT, VK_SPACE, 'C'};
+    return (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
 }
 
 void Window::warn_save() const {

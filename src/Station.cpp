@@ -83,7 +83,7 @@ void Station::notify(std::string_view text) {
 
 void Station::flash(Vec3 at, Vec3 rgb, float span) { flashes_[flashHead_++ % flashes_.size()] = {at, rgb, span, span}; }
 
-void Station::hurt(float damage) {
+void Station::hurt(float damage, std::optional<Vec3> from) {
     if (dead || protection > 0 || damage <= 0)
         return;
     // Armour takes its share of every wound for as long as it lasts.
@@ -93,6 +93,8 @@ void Station::hurt(float damage) {
     loadout.armour -= absorbed;
     loadout.health -= damage - absorbed;
     combat.damage += damage;
+    if (from)
+        combat.damageFrom = *from;
     score.wounds += damage;
     dead = dead || loadout.health <= 0;
 }
@@ -118,6 +120,10 @@ void Station::collect(Scene &scene, Vec3 feet) {
             return false;
         stock(gunOf(weapon).ammo);
         loadout.owned[static_cast<std::size_t>(weapon)] = true;
+        if (loadout.weapon != weapon) {
+            previousWeapon_ = loadout.weapon;
+            equip_ = 1.f;
+        }
         loadout.weapon = weapon;
         notify(std::format("{} - KEY {}", gunOf(weapon).name, static_cast<int>(weapon) + 1));
         return true;
@@ -241,7 +247,7 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
         for (int id = 0; id < Deathmatch::participants; ++id) {
             const float part = 1 - length(match->position(id) + kChest - centre) / radius;
             if (part > 0)
-                match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f));
+                match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f), centre);
         }
     } else
         garrison_.blast(centre, radius, damage, combat);
@@ -251,7 +257,7 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
     drop(combat.falls);
     props_.blast(centre, radius, damage);
     if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0 && !match) {
-        hurt(damage * share * part);
+        hurt(damage * share * part, centre);
         recoil += .05f * part; // the blast jolts the view
     }
     effects_.burst(centre, radius);
@@ -414,6 +420,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                 break;
             }
         }
+        equip_ = 1.f;
     }
 
     // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
@@ -458,7 +465,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         drop(round.falls);
         combat.heard.append_range(round.heard);
         if (round.damage > 0)
-            hurt(round.damage);
+            hurt(round.damage, round.damageFrom);
         for (const Vec3 at : round.grenades)
             explode(scene, at, kGrenadeRadius, breedOf(Kind::Ogre).damage);
         fly(scene, dt);
@@ -509,7 +516,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             const int room = sectorAt(feet);
             for (const auto &machine : scene.machines)
                 if (machine.room == room && machine.touches(feet, elapsed)) {
-                    hurt(12.f);
+                    hurt(12.f, machine.pose(elapsed).origin);
                     scald_ = .60f;
                     break;
                 }
@@ -612,9 +619,73 @@ void Station::advance() {
     notify(next.notice);
 }
 
-void Station::select(Weapon weapon) {
-    if (weapon < Weapon::Count && loadout.ready(weapon))
-        loadout.weapon = weapon;
+bool Station::select(Weapon weapon) {
+    if (complete || dead || weapon >= Weapon::Count || weapon == loadout.weapon || !loadout.ready(weapon))
+        return false;
+    previousWeapon_ = loadout.weapon;
+    loadout.weapon = weapon;
+    equip_ = 1.f;
+    return true;
+}
+
+bool Station::cycleWeapon(int steps) {
+    if (complete || dead || steps == 0)
+        return false;
+    constexpr int count = static_cast<int>(Weapon::Count);
+    int current = static_cast<int>(loadout.weapon);
+    const int dir = steps > 0 ? 1 : -1;
+    for (int n = std::abs(steps); n > 0; --n) {
+        for (int probe = 1; probe < count; ++probe) {
+            const int candidate = (current + dir * probe + count * 4) % count;
+            if (loadout.ready(static_cast<Weapon>(candidate))) {
+                current = candidate;
+                break;
+            }
+        }
+    }
+    return select(static_cast<Weapon>(current));
+}
+
+bool Station::quickSwitch() {
+    if (complete || dead)
+        return false;
+    if (previousWeapon_ != loadout.weapon && loadout.ready(previousWeapon_))
+        return select(previousWeapon_);
+    for (int i = static_cast<int>(Weapon::Count) - 1; i >= 0; --i) {
+        const auto candidate = static_cast<Weapon>(i);
+        if (candidate != loadout.weapon && loadout.ready(candidate))
+            return select(candidate);
+    }
+    return false;
+}
+
+void Station::sway(float dx, float dy, float dt, bool grounded, float verticalSpeed) {
+    if (dt <= 0 || complete || dead)
+        return;
+    const auto snap = [](float v) { return std::abs(v) < 1e-4f ? 0.f : v; };
+    swayX_ = snap(std::clamp(swayX_ - dx * .00028f, -.042f, .042f) * std::exp(-14.f * dt));
+    swayY_ = snap(std::clamp(swayY_ + dy * .00022f, -.032f, .032f) * std::exp(-14.f * dt));
+
+    const float targetBob = grounded && speed_ > .15f ? std::clamp(speed_ / 7.3f, 0.f, 1.f) : 0.f;
+    bobWeight_ = snap(bobWeight_ + (targetBob - bobWeight_) * (1.f - std::exp(-10.f * dt)));
+    if (grounded && speed_ > .15f)
+        bobPhase_ = std::fmod(bobPhase_ + (3.2f + speed_ * .95f) * dt, 628.3185f);
+
+    if (grounded && !wasGrounded_ && lastVertical_ < -1.f)
+        landDip_ = std::clamp(landDip_ + std::min(.055f, -lastVertical_ * .0065f), -.04f, .065f);
+    wasGrounded_ = grounded;
+    lastVertical_ = verticalSpeed;
+    landDip_ = snap(landDip_ * std::exp(-11.f * dt));
+
+    const float targetAir = grounded ? 0.f : std::clamp(-verticalSpeed * .0035f, -.024f, .028f);
+    airLift_ = snap(airLift_ + (targetAir - airLift_) * (1.f - std::exp(-12.f * dt)));
+    kickBack_ = snap(kickBack_ * std::exp(-15.f * dt));
+    equip_ = std::max(0.f, equip_ - dt * 5.2f);
+}
+
+bool Station::viewmodelMoving() const {
+    return swayX_ != 0 || swayY_ != 0 || bobWeight_ != 0 || kickBack_ != 0 || landDip_ != 0 || airLift_ != 0 ||
+           equip_ > 0;
 }
 
 float Station::nearestFighter(const Scene &scene, Vec3 eye, Vec3 direction, float reach, int shooter) const {
@@ -689,6 +760,7 @@ bool Station::fire(Scene &scene, const CameraView &view) {
     ++shots_;
     ++score.shots;
     recoil += gun.kick;
+    kickBack_ = std::min(.085f, kickBack_ + .018f + gun.kick * .85f);
     discharge(scene, view, loadout.weapon, 0);
     return true;
 }
@@ -740,7 +812,7 @@ void Station::discharge(Scene &scene, const CameraView &view, Weapon weapon, int
     }
 }
 
-void Station::hold(Scene &scene, const CameraView &view) {
+void Station::hold(Scene &scene, const CameraView &view, bool showWeapon) {
     // The player's body stands under the eye and turns with it. The eye does not see it; mirrors do.
     {
         const std::size_t clip = speed_ > 1 ? 1 : 0;
@@ -767,14 +839,21 @@ void Station::hold(Scene &scene, const CameraView &view) {
         picture = at;
     // The weapon is carried to the right of the status bar. Moving it sideways alone hardly shifts its far
     // end on the screen, so it is also turned about the eye: to the right, and a little upwards.
+    const float bobX = std::sin(bobPhase_) * .014f * bobWeight_;
+    const float bobY = -std::abs(std::cos(bobPhase_)) * .013f * bobWeight_;
+    const float dropY = -.15f * equip_ * equip_ - landDip_ + airLift_;
+    const float yaw = kGunYaw - swayX_ * .85f;
+    const float pitch = kGunPitch + swayY_ * .85f + kickBack_ * .9f - equip_ * .28f;
     const Vec3 ahead = normalize(view.forward), above = normalize(view.up), side = normalize(view.right);
-    const Vec3 turned = ahead * std::cos(kGunYaw) + side * std::sin(kGunYaw);
-    const Vec3 right = side * std::cos(kGunYaw) - ahead * std::sin(kGunYaw);
-    const Vec3 forward = turned * std::cos(kGunPitch) + above * std::sin(kGunPitch);
-    const Vec3 up = above * std::cos(kGunPitch) - turned * std::sin(kGunPitch);
-    scene.place(scene.slots.weapon, {.shown = !complete && !dead,
+    const Vec3 turned = ahead * std::cos(yaw) + side * std::sin(yaw);
+    const Vec3 right = side * std::cos(yaw) - ahead * std::sin(yaw);
+    const Vec3 forward = turned * std::cos(pitch) + above * std::sin(pitch);
+    const Vec3 up = above * std::cos(pitch) - turned * std::sin(pitch);
+    const Vec3 offset = side * (kGunRight + swayX_ + bobX) + above * (kGunLift + swayY_ + bobY + dropY) +
+                        ahead * (kGunAhead - kickBack_);
+    scene.place(scene.slots.weapon, {.shown = showWeapon && !complete && !dead,
                                      .frame = static_cast<unsigned>(loadout.weapon) * kGunPictures + picture,
-                                     .origin = view.eye + side * kGunRight + above * kGunLift + ahead * kGunAhead,
+                                     .origin = view.eye + offset,
                                      .x = forward,
                                      .y = up,
                                      .z = right});

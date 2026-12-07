@@ -77,6 +77,7 @@ private:
     void paint_progress(HDC dc) const;
     float loading_ = -1; // 0 .. 1 while the bar is shown
     std::wstring loading_text_;
+    int wheelRemainder_ = 0;
     Input input_;
 };
 

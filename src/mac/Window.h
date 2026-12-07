@@ -42,6 +42,7 @@ class Window {
     bool open_ = true;
     unsigned width_, height_;
     Input input_;
+    float wheelRemainder_{};
     float loading_ = -1.f;
     std::wstring loading_text_;
 };

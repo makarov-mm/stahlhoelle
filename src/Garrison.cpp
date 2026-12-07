@@ -236,8 +236,10 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
         ++enemy.strikes;
         if (breed.strike == Strike::Bite) {
             combat.heard.push_back({Noise::Attack, enemy.position, spawns[i].kind});
-            if (planar(toPlayer) < kBiteReach + .25f && std::abs(toPlayer.y) < 1.2f)
+            if (planar(toPlayer) < kBiteReach + .25f && std::abs(toPlayer.y) < 1.2f) {
                 combat.damage += breed.damage;
+                combat.damageFrom = enemy.position;
+            }
         } else if (const auto free =
                        std::ranges::find_if(projectiles_, [](const Projectile &p) { return p.life <= 0; });
                    free != projectiles_.end()) {
@@ -429,8 +431,10 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             shot.position = shot.position + direction * std::min(wall, reach);
             if (shot.life <= 0 && shot.grenade)
                 combat.grenades.push_back(shot.position - direction * .05f);
-            else if (hitPlayer)
+            else if (hitPlayer) {
                 combat.damage += shot.damage;
+                combat.damageFrom = shot.position - direction * 2.f;
+            }
         }
         // The placement holds two models: picture 0 is a bolt, picture 1 a grenade.
         Placement placement{.shown = shot.life > 0,

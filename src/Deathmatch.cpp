@@ -186,13 +186,16 @@ float Deathmatch::trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victi
     return reach;
 }
 
-void Deathmatch::damage(Station &s, int victim, int shooter, float amount) {
+void Deathmatch::damage(Station &s, int victim, int shooter, float amount, std::optional<Vec3> from) {
     if (finished() || !alive(victim) || fighters_[victim].shield > 0 || amount <= 0)
         return;
     auto &f = fighters_[victim];
-    if (!victim)
-        s.hurt(amount);
-    else {
+    if (!victim) {
+        const std::optional<Vec3> source =
+            from ? from
+                 : (shooter > 0 && shooter < participants ? std::optional<Vec3>{fighters_[shooter].feet} : std::nullopt);
+        s.hurt(amount, source);
+    } else {
         const float absorbed = std::min(f.kit.armour, amount * kArmourShare);
         f.kit.armour -= absorbed;
         f.kit.health -= amount - absorbed;
@@ -248,9 +251,14 @@ void Deathmatch::collect(Station &s, Scene &scene, float dt) {
         for (int id = 0; !refill_[n] && id < participants; ++id) {
             if (!alive(id) || length(position(id) - p.at) > 1.1f)
                 continue;
+            const Weapon before = s.loadout.weapon;
             if (auto take = give(id ? fighters_[id].kit : s.loadout, p.item)) {
                 refill_[n] = *take == Take::Weapon ? 20.f : 15.f;
                 if (!id) {
+                    if (s.loadout.weapon != before) {
+                        s.previousWeapon_ = before;
+                        s.equip_ = 1.f;
+                    }
                     s.taken.push_back(*take);
                     s.notify(*take == Take::Weapon
                                  ? guns[1 + (std::ranges::find(weaponItems, p.item) - weaponItems.begin())].name

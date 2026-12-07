@@ -55,12 +55,14 @@ The two CTest checks exercise the campaign and deathmatch without a window or GP
 | Hold Tab | Show the entire level. The corner map follows the player at a fixed scale. |
 | W/S facing a ladder | Climb or descend |
 | Mouse, left button | Aim and attack |
-| 1–8 | Axe, shotgun, double shotgun, nailgun, super nailgun, grenade launcher, rocket launcher, thunderbolt |
-| E near a terminal | Switch between status and diagnostics |
-| F1, F2, F3, F4 | Controls, Live RT / Path Trace, HUD, frame rate |
+| 1–8, Mouse wheel, Q | Select weapon, cycle ready weapons, quick-switch to previous weapon |
+| E near a terminal or control | Switch terminal page, start metal pour or drain reservoir channel |
+| F1, F2, F3, F4, F5 | Controls, Live RT / Path Trace, HUD, frame rate, Photo Mode |
 | M, F11 or Alt+Enter | Mute, toggle full screen |
 | Esc, arrows, Enter | Menu, select, adjust settings, confirm |
 | R | Restart after confirmation |
+
+Press **F5** during play (or choose **Photo Mode** in the pause menu) to freeze the world in time and fly a 6-DoF ray-traced camera (`WASD`, `Space` up, `C` or `Ctrl` down, `Shift` slow) through visited sectors, with your 3rd-person character visible once the camera leaves first-person position. Press **F** or click the left mouse button to autofocus on the aimed surface or actor, scroll the mouse wheel or press `Up`/`Down` to pull focus manually, press `Left`/`Right` to adjust thin-lens depth-of-field aperture (`OFF` to `F/1.2` physical bokeh), `-`/`=` to zoom FOV (`30°`–`120°`), `F3` to toggle the viewfinder overlay, and **F12** or **Enter** to save a clean HUD-free BMP (`screenshots/shot-NNNN.bmp`) without losing accumulated Path Trace samples.
 
 Choose **Settings** in the menu to adjust mouse sensitivity, vertical look inversion, field of view, sound and music volume, full screen, V-Sync, hardware vs. compute BVH ray tracing, Live RT or Path Trace, anti-aliasing (`OFF` / `FXAA` / `TAA`), temporal upscaling (`100%` / `67%` / `58%` / `50%` with native-resolution HUD), brightness, crosshair style and the frame-rate counter. Only modes supported by the active GPU and driver can be selected; if hardware ray tracing fails or crashes, the game switches to the compute BVH tracer automatically. Preferences are stored in `settings.cfg` alongside the save slot.
 

@@ -15,7 +15,8 @@ struct Scene;
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x. kComputeBvh is read by the host only:
 // it selects the software BVH compute tracer even where hardware ray tracing is available.
 inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2, kMapOverview = 1u << 3,
-                               kComputeBvh = 1u << 4;
+                               kComputeBvh = 1u << 4, kPhotoBodyShown = 1u << 5, kPhotoHideSelf = 1u << 6,
+                               kPhotoHud = 1u << 7;
 
 enum class Screen { Game, Menu, About, Ending, Settings };
 
@@ -31,6 +32,11 @@ struct FrameState {
     unsigned revision{}; // Scene::revision
     int frames_per_second{}; // shown beside the mode; 0 to leave it out
     float hurt{}; // 1 right after a hit, fading to 0
+    float hurt_x{}, hurt_y{}; // screen-space direction toward damage origin; (0,0) when nondirectional
+    float dof_aperture{}; // thin-lens aperture radius in metres; 0 disables depth of field
+    float dof_focus = 5.f; // focal plane distance in metres
+    std::uint32_t photo_samples{}; // accumulated samples per pixel shown in Photo Mode
+    std::string photo_lens; // FOV, aperture and focus readout in Photo Mode
     int health{}, armour{}, ammunition{};
     // Each weapon: 0 not owned, 1 out of rounds, 2 ready, 3 in hand; and the rounds left for it.
     std::array<int, gpu::kWeapons> arsenal{}, rounds{};

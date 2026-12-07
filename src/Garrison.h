@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -102,6 +103,7 @@ struct Combat {
     };
     float damage{};             // dealt to the player
     bool scalded{};             // some of it by lava
+    std::optional<Vec3> damageFrom; // world-space origin of directional damage, if any
     std::vector<Heard> heard;   // what made a noise, and where
     std::vector<Vec3> blastWounds;
     std::vector<Vec3> grenades; // where grenades have landed

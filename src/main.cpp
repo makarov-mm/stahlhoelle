@@ -160,6 +160,117 @@ bool disturbFromView(Scene &scene, const PoolSurface &pool, const CameraView &vi
     return true;
 }
 
+struct LensStop {
+    std::string_view label;
+    float radius; // thin-lens aperture radius in metres
+};
+constexpr std::array<LensStop, 6> kPhotoApertures{{
+    {"OFF", 0.f},
+    {"F/8", .006f},
+    {"F/4", .014f},
+    {"F/2.8", .024f},
+    {"F/1.8", .040f},
+    {"F/1.2", .065f},
+}};
+
+CameraView makePhotoView(Vec3 eye, float yaw, float pitch, float aspect, int fovDegrees) {
+    const float clampedFov = static_cast<float>(std::clamp(fovDegrees, 30, 120));
+    const float halfHoriz = clampedFov * (std::numbers::pi_v<float> / 360.f);
+    const float tanHalfVert = std::tan(halfHoriz) / (16.f / 9.f);
+    const Vec3 f{std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+    const Vec3 r = normalize(cross(f, {0, 1, 0}));
+    return {.eye = eye, .forward = f, .right = r * (tanHalfVert * aspect), .up = cross(r, f) * tanHalfVert};
+}
+
+bool canOccupyPhotoEye(const Scene &scene, const Station &station, Vec3 cand) {
+    const int room = sectorAt(cand);
+    if (room < 0 || room >= std::ssize(sectors))
+        return false;
+    const bool allowed =
+        station.match ? scene.arenaRooms[static_cast<std::size_t>(room)] : station.visited[static_cast<std::size_t>(room)];
+    if (!allowed)
+        return false;
+    const Sector &sec = sectors[static_cast<std::size_t>(room)];
+    if (!sec.contains(cand.x, cand.z, -.14f) || cand.y > sec.roof - .18f || cand.y < floorY - 3.5f)
+        return false;
+    constexpr float r = .20f;
+    for (const std::size_t id : scene.solids[static_cast<std::size_t>(room)]) {
+        const Box &b = scene.collision[id];
+        if (cand.x + r > b.lo.x && cand.x - r < b.hi.x && cand.y + r > b.lo.y && cand.y - r < b.hi.y &&
+            cand.z + r > b.lo.z && cand.z - r < b.hi.z)
+            return false;
+    }
+    return true;
+}
+
+Vec3 movePhotoEye(const Scene &scene, const Station &station, Vec3 eye, Vec3 delta) {
+    const float dist = length(delta);
+    if (dist < 1e-6f)
+        return eye;
+    const int steps = std::max(1, static_cast<int>(std::ceil(dist / .10f)));
+    const Vec3 step = delta * (1.f / static_cast<float>(steps));
+    for (int s = 0; s < steps; ++s) {
+        if (step.x != 0.f && canOccupyPhotoEye(scene, station, {eye.x + step.x, eye.y, eye.z}))
+            eye.x += step.x;
+        if (step.y != 0.f && canOccupyPhotoEye(scene, station, {eye.x, eye.y + step.y, eye.z}))
+            eye.y += step.y;
+        if (step.z != 0.f && canOccupyPhotoEye(scene, station, {eye.x, eye.y, eye.z + step.z}))
+            eye.z += step.z;
+    }
+    return eye;
+}
+
+float photoFocusRay(const Scene &scene, const Station &station, Vec3 playerFeet, Vec3 eye, Vec3 dir) {
+    float best = scene.castRay(eye, dir, 60.f);
+    Vec3 dummyNormal{};
+    for (std::size_t i = 0; i < scene.props.size(); ++i)
+        (void)scene.strikeProp(i, eye, dir, best, dummyNormal);
+    if (!station.dead) {
+        const Vec3 playerMid = playerFeet + Vec3{0, 1.05f, 0};
+        if (std::hypot(eye.x - playerFeet.x, eye.z - playerFeet.z) >= .55f || std::abs(eye.y - playerMid.y) >= .95f) {
+            const Box body{playerFeet - Vec3{.28f, 0, .28f}, playerFeet + Vec3{.28f, 1.72f, .28f}};
+            best = body.enteredBy(eye, dir, best);
+        }
+    }
+    if (station.match) {
+        for (int id = 1; id < Deathmatch::participants; ++id) {
+            if (!station.match->alive(id))
+                continue;
+            const Vec3 feet = station.match->position(id);
+            const Box bot{feet - Vec3{.32f, 0, .32f}, feet + Vec3{.32f, 1.72f, .32f}};
+            best = bot.enteredBy(eye, dir, best);
+        }
+    }
+    return std::clamp(best, .45f, 60.f);
+}
+
+std::filesystem::path nextPhotoScreenshotPath(const std::filesystem::path &saveDir, int &outNumber) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+#ifdef __APPLE__
+    fs::path dir = saveDir / "screenshots";
+    if (const char *home = std::getenv("HOME"); home && *home)
+        dir = fs::path(home) / "Pictures/Verhaengnis";
+#else
+    fs::path dir = resource_directory() / "screenshots";
+#endif
+    fs::create_directories(dir, ec);
+    if (ec && !saveDir.empty()) {
+        ec.clear();
+        dir = saveDir / "screenshots";
+        fs::create_directories(dir, ec);
+    }
+    for (int n = 1; n <= 9999; ++n) {
+        const fs::path candidate = dir / std::format("shot-{:04}.bmp", n);
+        if (!fs::exists(candidate, ec)) {
+            outNumber = n;
+            return candidate;
+        }
+    }
+    outNumber = 9999;
+    return dir / "shot-9999.bmp";
+}
+
 void run(const Options &opt) {
     if (opt.checkDeathmatch) {
         check_deathmatch(resource_directory() / "assets", opt.seed.value_or(173), opt.captureLevel);
@@ -286,6 +397,7 @@ void run(const Options &opt) {
     int framesPerSecond = 0;
     float sinceArc = 10, sincePain = 10; // seconds
     float hurt = 0;
+    std::optional<Vec3> hurtSource;
     gpu::vec4 pendingSplash{};
 
     // ---- Save slot ---------------------------------------------------------------------
@@ -296,10 +408,16 @@ void run(const Options &opt) {
         checkpoint.emplace(saveDir, buildWorld);
 
     // ---- The menu: the game starts in it, and Esc comes back to it ----
-    enum class Mode { Menu, Skill, ArenaLevel, Settings, About, Playing, Ending, Results };
+    enum class Mode { Menu, Skill, ArenaLevel, Settings, About, Playing, Photo, Ending, Results };
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
+    Vec3 photoEye{};
+    float photoYaw{}, photoPitch{}, photoFocus = 5.f, photoNoticeLife = 0.f;
+    int photoFov = 90, photoApertureIdx = 2;
+    bool photoPt = true, photoHudHidden = false;
+    std::uint32_t lastPhotoMask = 0;
+    std::string photoNotice;
     const auto saveGame = [&] {
         if (scene.arenaLevel >= 0 || !checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
             return;
@@ -336,21 +454,33 @@ void run(const Options &opt) {
         if (input.audio)
             sound.toggle();
         if (input.path) {
-            settings.pathTraced = !settings.pathTraced;
-            state.flags = (state.flags & ~kPathTraced) | (settings.pathTraced ? kPathTraced : 0u);
-            render->resetAccumulation();
-            render->resetHistory();
-            settingsDirty = true;
+            if (mode == Mode::Photo) {
+                photoPt = !photoPt;
+                render->resetAccumulation();
+                render->resetHistory();
+            } else {
+                settings.pathTraced = !settings.pathTraced;
+                state.flags = (state.flags & ~kPathTraced) | (settings.pathTraced ? kPathTraced : 0u);
+                render->resetAccumulation();
+                render->resetHistory();
+                settingsDirty = true;
+            }
         }
+        if (mode == Mode::Photo)
+            state.flags = (state.flags & ~kPathTraced) | (photoPt ? kPathTraced : 0u);
         const bool pathTraced = (state.flags & kPathTraced) != 0;
-        // Let the first capture frame populate actors and items before accumulating a still.
-        scene.freezeFx = capture && pathTraced && count > 0;
-        if (input.help) {
+        // Let the first capture frame populate actors and items before accumulating a still; Photo Mode freezes time.
+        scene.freezeFx = mode == Mode::Photo || (capture && pathTraced && count > 0);
+        if (input.help && mode != Mode::Photo) {
             state.flags ^= kHelpShown;
             state.flags &= ~kHudHidden;
         }
-        if (input.hud)
-            state.flags ^= kHudHidden;
+        if (input.hud) {
+            if (mode == Mode::Photo)
+                photoHudHidden = !photoHudHidden;
+            else
+                state.flags ^= kHudHidden;
+        }
         if (input.rate) {
             settings.showFps = !settings.showFps;
             settingsDirty = true;
@@ -379,6 +509,7 @@ void run(const Options &opt) {
             jumping = false;
             wasDead = wasComplete = false;
             hurt = 0;
+            hurtSource.reset();
             sincePain = 10;
             sinceArc = 10;
             render->resetAccumulation();
@@ -413,17 +544,55 @@ void run(const Options &opt) {
             chosen = station.match ? scene.arenaLevel : 1;
         }
 
-        // ---- Menu ------------------------------------------------------------------
+        // ---- Menu & Photo Mode transitions ------------------------------------------
+        const bool canPhoto = begun && !station.dead && !station.complete && !capture;
         const auto mainMenuLines = [&] {
             auto items = station.match
                              ? std::vector<std::string>{"SETTINGS", "END MATCH", "QUIT"}
                              : std::vector<std::string>{"NEW GAME", "DEATHMATCH", "LOAD GAME", "SETTINGS", "ABOUT", "QUIT"};
+            if (canPhoto)
+                items.insert(items.begin(), "PHOTO MODE");
             if (begun)
                 items.insert(items.begin(), "RESUME");
             return items;
         };
         std::vector<std::string> lines;
+        const auto selectMenuItem = [&](std::string_view label) {
+            lines = mainMenuLines();
+            const auto it = std::ranges::find(lines, label);
+            chosen = it != lines.end() ? static_cast<int>(it - lines.begin()) : 0;
+        };
+        const auto enterPhotoMode = [&] {
+            const CameraView cur = player.view(aspect, stepClock / kPhysicsStep, settings.tanHalfVerticalFov());
+            photoEye = cur.eye;
+            photoYaw = player.yaw();
+            photoPitch = player.pitch();
+            photoFov = settings.fov;
+            photoPt = true;
+            photoHudHidden = false;
+            photoNotice.clear();
+            photoNoticeLife = 0.f;
+            photoFocus = photoFocusRay(scene, station, player.position(), photoEye, normalize(cur.forward));
+            mode = Mode::Photo;
+            state.flags = (state.flags & ~(kHelpShown | kMapOverview | kHudHidden)) | kPathTraced;
+            scene.freezeFx = true;
+            window.capture_mouse_if_focused();
+            render->resetAccumulation();
+            render->resetHistory();
+        };
+        const auto leavePhotoMode = [&](Mode target) {
+            mode = target;
+            photoHudHidden = false;
+            lastPhotoMask = 0;
+            state.flags = (state.flags & ~(kPathTraced | kPhotoHud | kPhotoBodyShown | kPhotoHideSelf | kHudHidden)) |
+                          (settings.pathTraced ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
+            scene.freezeFx = false;
+            render->resetAccumulation();
+            render->resetHistory();
+        };
+        bool takePhotoSnapshot = false;
         noticeLife = std::max(0.f, noticeLife - dt);
+        photoNoticeLife = std::max(0.f, photoNoticeLife - dt);
         if (mode == Mode::Menu) {
             lines = mainMenuLines();
             const int choices = static_cast<int>(lines.size());
@@ -433,11 +602,16 @@ void run(const Options &opt) {
             const std::string_view choice = lines[static_cast<std::size_t>(chosen)];
             if (input.back && begun)
                 mode = Mode::Playing;
-            else if (input.accept) {
+            else if (input.photo && canPhoto) {
+                sound.play(Cue::MenuChoose);
+                enterPhotoMode();
+            } else if (input.accept) {
                 sound.play(Cue::MenuChoose);
                 if (choice == "RESUME")
                     mode = Mode::Playing;
-                else if (choice == "NEW GAME") {
+                else if (choice == "PHOTO MODE") {
+                    enterPhotoMode();
+                } else if (choice == "NEW GAME") {
                     mode = Mode::Skill;
                 } else if (choice == "DEATHMATCH") {
                     mode = Mode::ArenaLevel;
@@ -475,8 +649,7 @@ void run(const Options &opt) {
             }
             const auto returnToMenu = [&] {
                 mode = Mode::Menu;
-                lines = mainMenuLines();
-                chosen = station.match ? (begun ? 1 : 0) : (begun ? 4 : 3);
+                selectMenuItem("SETTINGS");
             };
             if (input.back) {
                 returnToMenu();
@@ -502,8 +675,7 @@ void run(const Options &opt) {
                 sound.play(Cue::MenuMove);
             if (input.back) {
                 mode = Mode::Menu;
-                lines = mainMenuLines();
-                chosen = begun ? 2 : 1;
+                selectMenuItem("DEATHMATCH");
             } else if (input.accept) {
                 sound.play(Cue::MenuChoose);
                 saveGame();
@@ -534,8 +706,7 @@ void run(const Options &opt) {
                 sound.play(Cue::MenuMove);
             if (input.back) {
                 mode = Mode::Menu;
-                lines = mainMenuLines();
-                chosen = begun ? 1 : 0;
+                selectMenuItem("NEW GAME");
             } else if (input.accept) {
                 sound.play(Cue::MenuChoose);
                 const auto selected = static_cast<Difficulty>(chosen);
@@ -562,8 +733,53 @@ void run(const Options &opt) {
                      "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept) {
                 mode = Mode::Menu;
-                lines = mainMenuLines();
-                chosen = begun ? 5 : 4;
+                selectMenuItem("ABOUT");
+            }
+        } else if (mode == Mode::Photo) {
+            if (input.photo) {
+                sound.play(Cue::MenuChoose);
+                leavePhotoMode(Mode::Playing);
+            } else if (input.back) {
+                leavePhotoMode(Mode::Menu);
+                selectMenuItem("PHOTO MODE");
+            } else {
+                const float lookStep = .00205f * settings.mouseScale();
+                photoYaw = std::remainder(photoYaw + input.dx * lookStep, tau);
+                photoPitch = std::clamp(photoPitch + (settings.invertY ? input.dy : -input.dy) * lookStep, -1.48f, 1.48f);
+                if (input.adjust != 0) {
+                    const int nextIdx =
+                        std::clamp(photoApertureIdx + input.adjust, 0, static_cast<int>(kPhotoApertures.size()) - 1);
+                    if (nextIdx != photoApertureIdx) {
+                        photoApertureIdx = nextIdx;
+                        sound.play(Cue::MenuMove);
+                        render->resetAccumulation();
+                    }
+                }
+                if (const int focusSteps = input.wheel - input.step; focusSteps != 0) {
+                    const float nextFocus =
+                        std::clamp(photoFocus * std::pow(1.10f, static_cast<float>(focusSteps)), .45f, 60.f);
+                    if (std::abs(nextFocus - photoFocus) > 1e-4f) {
+                        photoFocus = nextFocus;
+                        render->resetAccumulation();
+                    }
+                }
+                if (input.zoom != 0) {
+                    const int nextFov = std::clamp(photoFov + input.zoom * 5, 30, 120);
+                    if (nextFov != photoFov) {
+                        photoFov = nextFov;
+                        render->resetAccumulation();
+                    }
+                }
+                const CameraView aimView = makePhotoView(photoEye, photoYaw, photoPitch, aspect, photoFov);
+                if (input.focusPick || input.fire) {
+                    photoFocus = photoFocusRay(scene, station, player.position(), photoEye, normalize(aimView.forward));
+                    photoNotice = std::format("FOCUS {:.1f} M", photoFocus);
+                    photoNoticeLife = 1.6f;
+                    sound.play(Cue::MenuMove);
+                    render->resetAccumulation();
+                }
+                if (input.snapshot || input.accept)
+                    takePhotoSnapshot = true;
             }
         } else if (mode == Mode::Ending) {
             // The game is over: what it came to, until Enter goes back to the menu.
@@ -607,6 +823,9 @@ void run(const Options &opt) {
                 } else
                     mode = Mode::Ending;
             }
+        } else if (input.photo && canPhoto) {
+            sound.play(Cue::MenuChoose);
+            enterPhotoMode();
         } else if (input.back && !capture) {
             mode = Mode::Menu;
             lines = mainMenuLines();
@@ -615,7 +834,8 @@ void run(const Options &opt) {
         if (settingsDirty && !capture)
             settings.save(saveDir);
         const bool playing = mode == Mode::Playing;
-        if (playing && previousMode != Mode::Playing && !capture)
+        const bool photoMode = mode == Mode::Photo;
+        if ((playing || photoMode) && previousMode != mode && !capture)
             window.capture_mouse_if_focused();
         // Behind the first menu the camera turns slowly at the start of the level.
         if (playing && !station.dead)
@@ -659,7 +879,23 @@ void run(const Options &opt) {
         const Vec3 p = player.position();
         const float moved = length(p - old);
         // The camera is blended between the last two physics steps.
-        const CameraView v = player.view(aspect, stepClock / kPhysicsStep, settings.tanHalfVerticalFov());
+        const CameraView playerView = player.view(aspect, stepClock / kPhysicsStep, settings.tanHalfVerticalFov());
+        if (photoMode) {
+            const CameraView basis = makePhotoView(photoEye, photoYaw, photoPitch, aspect, photoFov);
+            const float flyAdvance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward));
+            const float flyStrafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left));
+            const float flyVertical = float(held(HeldKey::Ascend)) - float(held(HeldKey::Descend));
+            Vec3 wish = normalize(basis.forward) * flyAdvance + normalize(basis.right) * flyStrafe +
+                        Vec3{0.f, flyVertical, 0.f};
+            if (length(wish) > 1.f)
+                wish = normalize(wish);
+            if (length(wish) > 1e-4f) {
+                const float flySpeed = held(HeldKey::Walk) ? 2.0f : 6.8f;
+                photoEye = movePhotoEye(scene, station, photoEye, wish * (flySpeed * dt));
+            }
+        }
+        const CameraView v =
+            photoMode ? makePhotoView(photoEye, photoYaw, photoPitch, aspect, photoFov) : playerView;
 
         const bool atPour = playing && station.atPourControl(scene, v);
         if (atPour && input.use && station.startPour(scene, v))
@@ -687,13 +923,20 @@ void run(const Options &opt) {
             }
         }
         // ---- Combat ---------------------------------------------------------------
-        if (input.weapon && playing)
-            station.select(static_cast<Weapon>(input.weapon - 1));
+        if (playing) {
+            if (input.weapon && station.select(static_cast<Weapon>(input.weapon - 1)))
+                sound.play(Cue::MenuMove);
+            if (input.wheel != 0 && station.cycleWeapon(input.wheel))
+                sound.play(Cue::MenuMove);
+            if (input.quickSwap && station.quickSwitch())
+                sound.play(Cue::MenuMove);
+            station.sway(input.dx, input.dy, dt, player.grounded(), player.verticalSpeed());
+        }
         // An automatic weapon fires for as long as the button is held.
         const bool trigger =
             playing && mode == Mode::Playing &&
             (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(HeldKey::Fire)));
-        const bool fired = trigger && station.fire(scene, v);
+        const bool fired = trigger && station.fire(scene, playerView);
         sinceArc += dt;
         if (fired) {
             constexpr std::array reports{Cue::Swing, Cue::Shot, Cue::Boom,   Cue::Nail,
@@ -705,7 +948,7 @@ void run(const Options &opt) {
                 sound.play(cue, 0, 1, std::exchange(sinceArc, 0.f) > 3 * kArcHum ? 0 : 1);
             player.punch(std::exchange(station.recoil, 0.f));
         }
-        station.hold(scene, v);
+        station.hold(scene, playerView, !photoMode);
         // What happens somewhere is heard from there: to the side it lies on, fainter with the distance and
         // through a wall, fainter still through a shut door, and not at all from another level.
         const int room = sectorAt(v.eye);
@@ -756,6 +999,7 @@ void run(const Options &opt) {
         sincePain += dt;
         if (combat.damage > 0) {
             hurt = 1;
+            hurtSource = combat.damageFrom;
             if (sincePain > kPainEvery && !station.dead) {
                 sound.play(combat.scalded ? Cue::Burn : Cue::Hurt);
                 sincePain = 0;
@@ -768,10 +1012,24 @@ void run(const Options &opt) {
             sound.play(Cue::Teleport);
 
         // ---- Frame state ---------------------------------------------------------
+        std::uint32_t photoMask = 0;
+        if (photoMode) {
+            const Vec3 bodyMid = player.position() + Vec3{0, 1.05f, 0};
+            const bool outsideBody =
+                !station.dead && (std::hypot(photoEye.x - playerView.eye.x, photoEye.z - playerView.eye.z) >= .55f ||
+                                  std::abs(photoEye.y - bodyMid.y) >= .95f);
+            photoMask = outsideBody ? kPhotoBodyShown : kPhotoHideSelf;
+            state.flags = (state.flags & ~(kPhotoBodyShown | kPhotoHideSelf | kPhotoHud | kHudHidden)) | photoMask |
+                          kPhotoHud | (photoPt ? kPathTraced : 0u) | (photoHudHidden ? kHudHidden : 0u);
+        } else {
+            state.flags &= ~(kPhotoBodyShown | kPhotoHideSelf | kPhotoHud);
+        }
         // Anything that changes the picture restarts the path tracer's accumulation.
         if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
-            room != state.room || state.revision != scene.revision || hurt > 0)
+            room != state.room || state.revision != scene.revision || (!photoMode && hurt > 0) ||
+            photoMask != lastPhotoMask)
             render->resetAccumulation();
+        lastPhotoMask = photoMask;
         lastEye = v.eye;
         state.room = room;
         state.lift = station.lift;
@@ -794,25 +1052,27 @@ void run(const Options &opt) {
         }
         state.dead = station.dead;
         state.match_status = station.match ? station.match->status() : "";
-        state.message = station.complete || station.dead ? "" : station.message;
-        if (state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
+        state.message = photoMode ? (photoNoticeLife > 0 ? photoNotice : "")
+                                  : (station.complete || station.dead ? "" : station.message);
+        if (!photoMode && state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
             state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
-        if (state.message.empty() && playing && noticeLife > 0)
+        if (!photoMode && state.message.empty() && playing && noticeLife > 0)
             state.message = notice;
         const auto encounter = encounters[level];
-        if (state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
+        if (!photoMode && state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
             !station.pourProgress)
             state.message = atPour ? "E - START METAL POUR" : "FIND THE AMBER POUR CONTROL";
-        if (!station.match && state.message.empty() && (room == encounter.approach || room == encounter.chamber) && !station.complete)
+        if (!photoMode && !station.match && state.message.empty() &&
+            (room == encounter.approach || room == encounter.chamber) && !station.complete)
             state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
                             : station.portalReady() ? "PORTAL ACTIVE"
                                                     : "FIND THE KEY";
-        if (state.message.empty() && room == scene.pump.room && !station.match && !station.dead) {
+        if (!photoMode && state.message.empty() && room == scene.pump.room && !station.match && !station.dead) {
             if (station.pumpSeconds > 0)
                 state.message = std::format("CHANNEL REFILLS IN {} S", int(std::ceil(station.pumpSeconds)));
             else if (atPump) state.message = "E - DRAIN CHANNEL";
         }
-        if (atTerminal && state.message.empty())
+        if (!photoMode && atTerminal && state.message.empty())
             state.message = "E - SWITCH TERMINAL PAGE";
         state.fade = playing ? station.fade : 0;
         state.banner = station.match && station.dead ? "RESPAWNING" : station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
@@ -840,7 +1100,8 @@ void run(const Options &opt) {
         }
         state.lines = std::move(lines);
         state.chosen = chosen;
-        state.prompt = mode == Mode::ArenaLevel ? "CHOOSE ARENA - TEN MINUTES"
+        state.prompt = photoMode ? "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT"
+                       : mode == Mode::ArenaLevel ? "CHOOSE ARENA - TEN MINUTES"
                        : mode == Mode::Settings ? "ARROWS - CHANGE    ENTER - TOGGLE    ESC - BACK"
                        : mode == Mode::Results ? "ARROWS - CHOOSE    ENTER - CONFIRM"
                        : station.match && station.dead && playing ? "BACK IN THE FIGHT SHORTLY"
@@ -849,7 +1110,31 @@ void run(const Options &opt) {
                        : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
                        : station.fade >= 1  ? "PRESS ENTER"
                                             : "";
-        state.hurt = hurt;
+        state.hurt = photoMode ? 0.f : hurt;
+        state.hurt_x = state.hurt_y = 0.f;
+        if (state.hurt > 0.f && hurtSource) {
+            const Vec3 rel = *hurtSource - playerView.eye;
+            const Vec3 hFwd = normalize(Vec3{playerView.forward.x, 0.f, playerView.forward.z});
+            const Vec3 hRight = normalize(Vec3{playerView.right.x, 0.f, playerView.right.z});
+            const float sx = dot(rel, hRight);
+            const float sy = -dot(rel, hFwd);
+            const float len = std::hypot(sx, sy);
+            if (len > .05f) {
+                state.hurt_x = sx / len;
+                state.hurt_y = sy / len;
+            }
+        }
+        state.dof_aperture =
+            photoMode ? kPhotoApertures[static_cast<std::size_t>(photoApertureIdx)].radius : 0.f;
+        state.dof_focus = photoMode ? photoFocus : 5.f;
+        state.photo_samples = render->samplesPerPixel() + 1u;
+        state.photo_lens =
+            photoMode
+                ? (photoApertureIdx == 0
+                       ? std::format("FOV {}   DOF OFF   FOCUS {:.1f} M", photoFov, photoFocus)
+                       : std::format("FOV {}   DOF {}   FOCUS {:.1f} M", photoFov,
+                                     kPhotoApertures[static_cast<std::size_t>(photoApertureIdx)].label, photoFocus))
+                : "";
 
         // ---- Clocks ----------------------------------------------------------------
         // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
@@ -915,9 +1200,12 @@ void run(const Options &opt) {
         // ---- Render ----------------------------------------------------------------
         const bool computeTracer = settings.usesComputeBvh(RenderCaps{render->hardwareRtAvailable()});
         state.flags = (state.flags & ~kComputeBvh) | (computeTracer ? kComputeBvh : 0u);
+        FrameState renderState = state;
+        if (takePhotoSnapshot)
+            renderState.flags |= kHudHidden;
         bool presented = false;
         try {
-            presented = render->render(v, {size.width, size.height}, state);
+            presented = render->render(v, {size.width, size.height}, renderState);
         } catch (const std::exception &e) {
             // A lost device or a failing driver on the hardware path: carry on with the compute tracer.
             if (!context->hasHardwareRayTracing())
@@ -931,6 +1219,19 @@ void run(const Options &opt) {
         if (presented && !computeTracer && health.probing() && ++probeFrames >= kProbeFrames)
             health.confirm();
         if (presented) {
+            if (takePhotoSnapshot) {
+                int shotNumber = 0;
+                const auto shotPath = nextPhotoScreenshotPath(saveDir, shotNumber);
+                try {
+                    render->captureBmp(shotPath);
+                    sound.play(Cue::MenuChoose);
+                    photoNotice = std::format("SAVED SHOT-{:04}.BMP", shotNumber);
+                    photoNoticeLife = 3.5f;
+                } catch (const std::exception &) {
+                    photoNotice = "COULD NOT SAVE SCREENSHOT";
+                    photoNoticeLife = 3.5f;
+                }
+            }
             if (state.wave_steps)
                 pendingSplash = {};
             ++displayFrames;

@@ -47,7 +47,8 @@ vec3 antialias(vec2 lowPos,ivec2 traceSize) {
 vec3 denoise(ivec2 p,ivec2 size,vec3 center){
     vec4 g=imageLoad(guide,p);
     if(g.w<=0.)return center;
-    float strength=min(.94,3./sqrt(1.+float(frame.counters.x)));
+    float coc=hud.cameraFx.z*abs(g.w-hud.cameraFx.w)/max(.25,g.w);
+    float strength=min(.94,3./sqrt(1.+float(frame.counters.x)))*exp(-coc*18.);
     if(strength<.12)return center;
     const float kernel[5]=float[](1.,4.,6.,4.,1.);
     const vec3 luma=vec3(.299,.587,.114);
@@ -250,7 +251,7 @@ void main(){
             hdrPixel=mix(mix(d00,d10,f.x),mix(d01,d11,f.x),f.y);
         }
         historyWrite=hdrPixel;
-    } else if(hud.temporal.z>1.5) {
+    } else if(hud.temporal.z>1.5 && hud.cameraFx.z<=0.) {
         hdrPixel=resolveTemporal(p,outSize,traceSize,historyWrite);
     } else if(hud.temporal.z>.5) {
         hdrPixel=antialias(lowPos,traceSize);

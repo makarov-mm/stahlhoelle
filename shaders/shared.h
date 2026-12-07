@@ -76,6 +76,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 portal; // xyz centre, w active
     vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
     vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid
+    vec4 cameraFx; // xy: screen-space incoming hit direction; z: thin-lens aperture radius (m); w: focus distance (m)
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row

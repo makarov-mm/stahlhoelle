@@ -177,12 +177,36 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
 }
 
 vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
-    // A hit reddens the edges of the picture.
     vec2 centre=pixel/size-.5;
-    c=mix(c,vec3(.75,.03,.02),frame.effects.w*min(1.,2.6*dot(centre,centre)+.12));
     float scale=max(1.,floor(size.y/500.));
     vec2 p=pixel/scale,res=size/scale;
     float middle=floor(res.x*.5);
+    float hurt=frame.effects.w;
+    if(hurt>0. && (frame.state.x&128u)==0u) {
+        vec2 hdir=vec2(hud.cameraFx.x,hud.cameraFx.y);
+        float hlen=length(hdir);
+        if(hlen>.1) {
+            hdir/=hlen;
+            vec2 edgeDir=centre/max(.001,length(centre));
+            float align=clamp(dot(edgeDir,hdir)*.5+.5,0.,1.);
+            float rim=min(1.,3.0*dot(centre,centre))*(.12+1.25*pow(align,3.));
+            c=mix(c,vec3(.82,.03,.02),hurt*min(1.,rim));
+            vec2 rel=p-floor(res*.5);
+            float r=length(rel);
+            if(r>54. && r<74.) {
+                float ca=dot(rel/r,hdir);
+                float arc=smoothstep(.80,.97,ca)*(1.-abs(r-62.)/8.);
+                float tip=smoothstep(.965,.998,ca)*smoothstep(74.,62.,r)*step(60.,r);
+                float mark=clamp(max(arc*.85,tip),0.,1.);
+                if(mark>0.) {
+                    c=mix(c,vec3(.02,.005,.005),hurt*mark*.45);
+                    c=mix(c,vec3(1.,.18,.10),hurt*mark*.82);
+                }
+            }
+        } else {
+            c=mix(c,vec3(.75,.03,.02),hurt*min(1.,2.6*dot(centre,centre)+.12));
+        }
+    }
     float fade=hud.screen.x,mode=hud.screen.y;
 
     // ---- The menu, settings and the page about the game, over the darkened base ----
@@ -233,6 +257,18 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         return c;
     }
     if((frame.state.x&4u)!=0u)return c;
+    if((frame.state.x&128u)!=0u) {
+        c=text(c,p,vec2(14.,12.),int(kTitleRow),2.,1);
+        c=text(c,p,vec2(15.,32.),int(kSectorRow),1.,3);
+        c=text(c,p,vec2(res.x-14.-float(rowLength(int(kModeRow)))*8.,12.),int(kModeRow),1.,3);
+        c=centred(c,p,middle,52.,int(kMessageRow),2.,1);
+        c=centred(c,p,middle,res.y-30.,int(kHintRow),1.,2);
+        c=centred(c,p,middle,res.y-16.,int(kPromptRow),1.,4);
+        vec2 fd=abs(p-floor(res*.5));
+        if((fd.x>=8.&&fd.x<=13.&&abs(fd.y-8.)<.6)||(fd.y>=8.&&fd.y<=13.&&abs(fd.x-8.)<.6))
+            c=mix(c,vec3(1.,.80,.42),.65);
+        return c;
+    }
 
     c=isoMap(c,p,res);
     c=text(c,p,vec2(14.,12.),int(kTitleRow),3.,1);

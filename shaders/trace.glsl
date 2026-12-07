@@ -298,16 +298,36 @@ vec3 scattering(vec3 o,vec3 d,float farT) {
     }
     return sum;
 }
+vec2 sampleLensDisk(inout uint rng) {
+    float u1=2.*rnd(rng)-1., u2=2.*rnd(rng)-1.;
+    if(u1==0. && u2==0.) return vec2(0.);
+    float r, phi;
+    if(abs(u1)>abs(u2)) { r=u1; phi=.78539816*(u2/u1); }
+    else { r=u2; phi=1.57079633-.78539816*(u1/u2); }
+    return r*vec2(cos(phi),sin(phi));
+}
 void renderPixel(ivec2 pixel, ivec2 extent) {
     uint rng=pcgHash(uint(pixel.x)+pcgHash(uint(pixel.y)+pcgHash(frame.counters.y)));
     bool pt=(frame.state.x&1u)!=0u;
-    bool taa=!pt && hud.temporal.z>1.5;
-    vec2 jitter=pt?vec2(rnd(rng),rnd(rng)):(vec2(.5)+(taa?hud.temporal.xy:vec2(0.)));
+    bool dof=hud.cameraFx.z>0.;
+    bool taa=!pt && !dof && hud.temporal.z>1.5;
+    vec2 jitter=(pt || dof)?vec2(rnd(rng),rnd(rng)):(vec2(.5)+(taa?hud.temporal.xy:vec2(0.)));
     vec2 ndc=(vec2(pixel)+jitter)/vec2(extent)*2.-1.;
     vec3 o=frame.eye.xyz, d=normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
-    // The eye sees the weapon in the player's hands (bit 16) but not his body (bit 8), which it sits inside;
-    // every later ray, off a mirror or a polished floor, sees the body and not the weapon.
-    HitPayload first=traceSurface(o,d,23u);
+    if(dof) {
+        vec3 fwd=normalize(frame.forward.xyz);
+        vec3 lensRight=normalize(frame.right.xyz);
+        vec3 lensUp=normalize(frame.up.xyz);
+        float focusDist=max(.35,hud.cameraFx.w);
+        vec3 focalPoint=o+d*(focusDist/max(.15,dot(d,fwd)));
+        vec2 lens=sampleLensDisk(rng)*hud.cameraFx.z;
+        o+=lensRight*lens.x+lensUp*lens.y;
+        d=normalize(focalPoint-o);
+    }
+    // In gameplay (mask 23) the eye sees the held weapon (bit 16) and not the player's body (bit 8); in Photo Mode
+    // it sees the 3rd-person body from outside (mask 15, flag 32) or hides both when inside the head (mask 7, flag 64).
+    uint primaryMask=(frame.state.x&32u)!=0u?15u:((frame.state.x&64u)!=0u?7u:23u);
+    HitPayload first=traceSurface(o,d,primaryMask);
     vec4 geometry=vec4(0.);
     if(first.t>0.) {
         if(pt) geometry=vec4(first.normal,first.t);
@@ -323,7 +343,7 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
-    uint history=pt?min(frame.counters.x,8191u):(taa?0u:min(frame.counters.x,4u));
+    uint history=pt?min(frame.counters.x,8191u):(dof?min(frame.counters.x,63u):(taa?0u:min(frame.counters.x,4u)));
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));
     imageStore(accumulation,pixel,vec4(color,1));
 }
