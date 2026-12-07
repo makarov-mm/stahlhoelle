@@ -90,15 +90,10 @@ id<MTLAccelerationStructure> build(id<MTLDevice> device, id<MTLAccelerationStruc
 struct MetalContext::Impl {
     id<MTLDevice> device;
     id<MTLCommandQueue> queue;
-    SDL_MetalView view{};
-    CAMetalLayer *layer;
+    CAMetalLayer *layer{};
     id<MTLComputePipelineState> trace, bvhTrace, display, water;
     id<MTLSamplerState> linearClamp;
     bool hardwareRayTracing = false;
-    ~Impl() {
-        if (view)
-            SDL_Metal_DestroyView(view);
-    }
 };
 
 MetalContext::MetalContext(Window &window, bool allowHardwareRt) : impl_(std::make_unique<Impl>()) {
@@ -116,9 +111,8 @@ MetalContext::MetalContext(Window &window, bool allowHardwareRt) : impl_(std::ma
         samp.sAddressMode = MTLSamplerAddressModeClampToEdge;
         samp.tAddressMode = MTLSamplerAddressModeClampToEdge;
         c.linearClamp = checked([c.device newSamplerStateWithDescriptor:samp], "create history sampler");
-        if (window.native()) {
-            c.view = checked(SDL_Metal_CreateView(window.native()), SDL_GetError());
-            c.layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(c.view);
+        if (void *rawLayer = window.metalLayer()) {
+            c.layer = (__bridge CAMetalLayer *)rawLayer;
             c.layer.device = c.device;
             c.layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             c.layer.framebufferOnly = NO;
@@ -227,13 +221,21 @@ struct MetalRenderer::Impl {
 MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const std::filesystem::path &shaders,
                              std::function<void(float)> progress)
     : impl_(std::make_unique<Impl>(*context.impl_, scene)), hardwareRtAvailable_(context.hasHardwareRayTracing()) {
+    const auto report = [&](float done) {
+        if (progress)
+            progress(done);
+    };
     @autoreleasepool {
+        report(0.f);
         auto &r = *impl_;
         auto &c = r.context;
         if (!c.display) {
             c.bvhTrace = loadPipeline(c.device, shaders / "bvh.comp.metal");
+            report(.1f);
             c.water = loadPipeline(c.device, shaders / "water.comp.metal");
+            report(.2f);
             c.display = loadPipeline(c.device, shaders / "display.comp.metal");
+            report(.3f);
             if (c.hardwareRayTracing) {
                 try {
                     c.trace = loadPipeline(c.device, shaders / "trace.comp.metal");
@@ -244,9 +246,10 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
                 }
             }
         }
-        progress(.4f);
+        report(.4f);
         RenderGeometry geometry(scene, 256);
         r.bvh = BvhScene{geometry};
+        report(.75f);
         r.ranges = std::move(geometry.meshes);
         r.meshes.resize(r.ranges.size());
         r.vertices = upload(c.device, geometry.vertices);
@@ -265,7 +268,7 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
                                  "BVH instances");
         r.hud =
             checked([c.device newBufferWithLength:sizeof(gpu::HudPacket) options:MTLResourceStorageModeShared], "HUD");
-        progress(1);
+        report(1.f);
     }
 }
 MetalRenderer::~MetalRenderer() = default;

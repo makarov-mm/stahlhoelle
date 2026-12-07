@@ -2,7 +2,9 @@
 #include "../Input.h"
 #include <SDL3/SDL.h>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <string_view>
 
 class Window {
   public:
@@ -28,14 +30,20 @@ class Window {
     void show_progress(float fraction, std::wstring_view what);
     void endProgress();
     SDL_Window *native() const { return window_; }
+    void *metalLayer() const;
 
   private:
+    struct ProgressSurface;
     void event(const SDL_Event &event);
+    void paint_progress();
     SDL_Window *window_{};
+    SDL_MetalView view_{};
+    std::unique_ptr<ProgressSurface> progress_;
     bool open_ = true;
     unsigned width_, height_;
     Input input_;
-    int lastProgress_ = -1;
+    float loading_ = -1.f;
+    std::wstring loading_text_;
 };
 std::wstring widen(std::string_view text);
 std::filesystem::path resource_directory();
