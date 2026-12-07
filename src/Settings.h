@@ -11,6 +11,7 @@
 #include <vector>
 
 enum class Crosshair : std::uint32_t { Cross = 0, Dot = 1, Off = 2 };
+enum class AntiAliasing : std::uint32_t { Off = 0, Fxaa = 1, Taa = 2 };
 
 // What the running machine can actually do; the menu only offers options that work.
 struct RenderCaps {
@@ -28,6 +29,8 @@ struct Settings {
         Vsync,
         RayTracer,
         RenderMode,
+        AntiAliasingMode,
+        Upscaling,
         Brightness,
         CrosshairStyle,
         ShowFps,
@@ -45,6 +48,8 @@ struct Settings {
     bool vsync = true;
     bool computeBvh = false;    // prefer the software BVH compute tracer even where hardware RT works
     bool pathTraced = false;
+    AntiAliasing antiAliasing = AntiAliasing::Taa;
+    int renderScale = 100;      // 100 (Native), 67 (Quality), 58 (Balanced), 50 (Performance)
     int brightness = 100;       // 50 .. 150 (%)
     Crosshair crosshair = Crosshair::Cross;
     bool showFps = true;
@@ -60,6 +65,12 @@ struct Settings {
     [[nodiscard]] float musicGain() const { return static_cast<float>(musicVolume) * .01f; }
     // The tracer that will actually run: hardware only where it is both chosen and working.
     [[nodiscard]] bool usesComputeBvh(const RenderCaps &caps) const { return computeBvh || !caps.hardwareRt; }
+    // Temporal upscaling (<100% scale) in Live RT always engages the temporal resolver.
+    [[nodiscard]] AntiAliasing effectiveAa() const {
+        if (pathTraced)
+            return AntiAliasing::Off;
+        return renderScale < 100 ? AntiAliasing::Taa : antiAliasing;
+    }
 
     // Preserves the exact default frustum at 100 degrees while scaling smoothly across 80 .. 120.
     [[nodiscard]] float tanHalfVerticalFov() const {

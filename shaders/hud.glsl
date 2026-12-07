@@ -188,10 +188,10 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     // ---- The menu, settings and the page about the game, over the darkened base ----
     if(mode>.5) {
         c=mix(c*(mode>3.5?.34:.42),vec3(.05,.012,.008),mode>3.5?.54:.42)*(1.-.9*dot(centre,centre));
-        float top=floor(res.y*(mode>3.5?.08:.14));
-        c=centred(c,p,middle,top,int(kTitleRow),mode>3.5?6.:8.,1);
-        c=centred(c,p,middle,top+(mode>3.5?58.:78.),int(kSectorRow),2.,2);
-        if(rect(p,vec2(middle-170.,top+(mode>3.5?82.:104.)),vec2(340.,2.)))c=vec3(.47,.23,.07);
+        float top=floor(res.y*(mode>3.5?.05:.14));
+        c=centred(c,p,middle,top,int(kTitleRow),mode>3.5?5.:8.,1);
+        c=centred(c,p,middle,top+(mode>3.5?46.:78.),int(kSectorRow),2.,2);
+        if(rect(p,vec2(middle-170.,top+(mode>3.5?68.:104.)),vec2(340.,2.)))c=vec3(.47,.23,.07);
         int rows=int(hud.screen.w),chosen=int(hud.screen.z);
         for(int i=0;i<rows;i++) {
             if(mode<1.5) {
@@ -203,9 +203,9 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
                 vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-13.));
                 if(i==chosen&&d.x+d.y<8.)c=d.x+d.y<5.5?vec3(1.,.40,.22):vec3(.016,.012,.01);
             } else if(mode>3.5) {
-                float firstY=top+96.;
-                float gap=rows>=4?6.:0.;
-                float spacing=min(23.,(res.y-36.-gap-firstY)/max(1.,float(rows-1)));
+                float firstY=top+80.;
+                float gap=rows>=4?5.:0.;
+                float spacing=min(22.,(res.y-32.-gap-firstY)/max(1.,float(rows-1)));
                 float rowScale=spacing<15.?1.:2.;
                 float y=floor(firstY+spacing*float(i)+(i>=rows-2?gap:0.));
                 if(i==chosen&&rect(p,vec2(middle-284.,y-3.),vec2(568.,7.*rowScale+6.)))
@@ -217,7 +217,7 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
                 if(i==chosen&&d.x+d.y<6.)c=d.x+d.y<4.?vec3(1.,.40,.22):vec3(.016,.012,.01);
             } else c=centred(c,p,middle,top+134.+24.*float(i),int(kMenuRow)+i,2.,i==0?1:2);
         }
-        return centred(c,p,middle,res.y-(mode>3.5?26.:30.),int(kPromptRow),1.,4);
+        return centred(c,p,middle,res.y-(mode>3.5?22.:30.),int(kPromptRow),1.,4);
     }
     // ---- The end of the level, or of the player: the picture goes dark (red, if he has died) and the
     // result is written across it ----

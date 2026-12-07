@@ -73,6 +73,11 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
     }
     packet.terminal = scene.activeTerminal;
     packet.portal = {goal.x, goal.y, goal.z, state.portal_ready ? 1.f : 0.f};
+    packet.prevEye = {view.eye.x, view.eye.y, view.eye.z, 0.f};
+    packet.prevForward = {view.forward.x, view.forward.y, view.forward.z, 0.f};
+    packet.prevRight = {view.right.x, view.right.y, view.right.z, 0.f};
+    packet.prevUp = {view.up.x, view.up.y, view.up.z, 0.f};
+    packet.temporal = {0.f, 0.f, static_cast<float>(state.aa_mode), 0.f};
 
     // ---- Ripples: the shader wants the age of each ----
     std::ranges::copy(scene.ripples, packet.ripples);
@@ -103,8 +108,10 @@ gpu::HudPacket hud_packet(const CameraView &view, const FrameState &state, const
              !state.match_status.empty() ? state.match_status : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name, state.room + 1));
         const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
         const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
-        line(gpu::kModeRow, std::format("{}{}{}", mode, tracer,
-                                        state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
+        const std::string scaleTag = state.render_scale < 100 ? std::format("  {}%", state.render_scale) : "";
+        line(gpu::kModeRow,
+             std::format("{}{}{}{}", mode, tracer, scaleTag,
+                         state.frames_per_second ? std::format("  {} FPS", state.frames_per_second) : ""));
         line(gpu::kHintRow, "F1 CONTROLS");
     } else
         line(gpu::kSectorRow,

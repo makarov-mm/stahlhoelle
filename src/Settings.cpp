@@ -1,6 +1,8 @@
 #include "Settings.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <format>
 #include <fstream>
 #include <locale>
@@ -12,9 +14,24 @@ namespace fs = std::filesystem;
 
 namespace {
 
+constexpr std::array kScales{50, 58, 67, 100};
+
 int snapStep(int value, int lo, int hi, int step) {
     const int clamped = std::clamp(value, lo, hi);
     return std::clamp(((clamped + step / 2) / step) * step, lo, hi);
+}
+
+int snapScale(int value) {
+    int best = 100;
+    int bestDiff = 1000;
+    for (int s : kScales) {
+        const int diff = std::abs(value - s);
+        if (diff < bestDiff) {
+            bestDiff = diff;
+            best = s;
+        }
+    }
+    return best;
 }
 
 std::string_view crosshairName(Crosshair style) {
@@ -28,6 +45,30 @@ std::string_view crosshairName(Crosshair style) {
     }
 }
 
+std::string_view aaName(AntiAliasing mode) {
+    switch (mode) {
+    case AntiAliasing::Off:
+        return "OFF";
+    case AntiAliasing::Fxaa:
+        return "FXAA";
+    default:
+        return "TAA";
+    }
+}
+
+std::string_view scaleName(int scale) {
+    switch (scale) {
+    case 50:
+        return "PERF 50%";
+    case 58:
+        return "BALANCED 58%";
+    case 67:
+        return "QUALITY 67%";
+    default:
+        return "NATIVE 100%";
+    }
+}
+
 } // namespace
 
 void Settings::clamp() {
@@ -35,7 +76,10 @@ void Settings::clamp() {
     fov = snapStep(fov, 80, 120, 5);
     soundVolume = snapStep(soundVolume, 0, 100, 10);
     musicVolume = snapStep(musicVolume, 0, 100, 10);
+    renderScale = snapScale(renderScale);
     brightness = snapStep(brightness, 50, 150, 10);
+    if (antiAliasing > AntiAliasing::Taa)
+        antiAliasing = AntiAliasing::Taa;
     if (crosshair > Crosshair::Off)
         crosshair = Crosshair::Cross;
 }
@@ -83,6 +127,21 @@ bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
     case RenderMode:
         pathTraced = !pathTraced;
         break;
+    case AntiAliasingMode:
+        // Path tracing accumulates stochastic subpixel rays directly; temporal upscaling requires TAA.
+        if (!pathTraced && renderScale == 100) {
+            const int next = ((static_cast<int>(antiAliasing) + dir) % 3 + 3) % 3;
+            antiAliasing = static_cast<AntiAliasing>(next);
+        }
+        break;
+    case Upscaling: {
+        const auto it = std::ranges::find(kScales, snapScale(renderScale));
+        const int idx = it != kScales.end() ? static_cast<int>(it - kScales.begin()) : 3;
+        const int count = static_cast<int>(kScales.size());
+        const int next = toggle && delta == 0 ? ((idx + count - 1) % count) : ((idx + dir + count) % count);
+        renderScale = kScales[static_cast<std::size_t>(next)];
+        break;
+    }
     case Brightness:
         if (delta != 0)
             brightness = std::clamp(brightness + delta * 10, 50, 150);
@@ -108,12 +167,15 @@ bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
 
 std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps) const {
     const auto entry = [&](int index, std::string_view label, std::string_view value, bool adjustable = true) {
-        const std::string framed = index == chosen && adjustable ? std::format("< {} >", value)
-                                                                 : std::format("  {}  ", value);
+        const std::string framed =
+            index == chosen && adjustable ? std::format("< {} >", value) : std::format("  {}  ", value);
         return std::format("{:<18}{:>16}", label, framed);
     };
     const auto percent = [](int v) { return std::format("{}%", v); };
     const auto onOff = [](bool on) -> std::string_view { return on ? "ON" : "OFF"; };
+
+    const bool aaAdjustable = !pathTraced && renderScale == 100;
+    const std::string_view aaLabel = pathTraced ? "PT ACCUM" : (renderScale < 100 ? "TAA" : aaName(antiAliasing));
 
     std::vector<std::string> rows;
     rows.reserve(kRowCount);
@@ -126,6 +188,8 @@ std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps)
     rows.push_back(entry(Vsync, "VSYNC", onOff(vsync)));
     rows.push_back(entry(RayTracer, "RAY TRACING", usesComputeBvh(caps) ? "COMPUTE" : "HARDWARE", caps.hardwareRt));
     rows.push_back(entry(RenderMode, "RENDER MODE", pathTraced ? "PATH TRACE" : "LIVE RT"));
+    rows.push_back(entry(AntiAliasingMode, "ANTI-ALIASING", aaLabel, aaAdjustable));
+    rows.push_back(entry(Upscaling, "UPSCALING", scaleName(renderScale)));
     rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));
     rows.push_back(entry(CrosshairStyle, "CROSSHAIR", crosshairName(crosshair)));
     rows.push_back(entry(ShowFps, "SHOW FPS", onOff(showFps)));
@@ -174,6 +238,10 @@ bool Settings::load(const fs::path &directory) {
             loaded.computeBvh = value != 0;
         else if (key == "path_traced")
             loaded.pathTraced = value != 0;
+        else if (key == "anti_aliasing")
+            loaded.antiAliasing = static_cast<AntiAliasing>(std::clamp(value, 0, 2));
+        else if (key == "render_scale")
+            loaded.renderScale = value;
         else if (key == "brightness")
             loaded.brightness = value;
         else if (key == "crosshair")
@@ -214,12 +282,15 @@ bool Settings::save(const fs::path &directory) const {
             "vsync {}\n"
             "compute_bvh {}\n"
             "path_traced {}\n"
+            "anti_aliasing {}\n"
+            "render_scale {}\n"
             "brightness {}\n"
             "crosshair {}\n"
             "show_fps {}\n",
             clean.mouseSensitivity, clean.invertY ? 1 : 0, clean.fov, clean.soundVolume, clean.musicVolume,
             clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0, clean.pathTraced ? 1 : 0,
-            clean.brightness, static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
+            static_cast<unsigned>(clean.antiAliasing), clean.renderScale, clean.brightness,
+            static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
         out.flush();
         if (!out) {
             out.close();

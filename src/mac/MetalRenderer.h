@@ -27,6 +27,7 @@ class MetalRenderer {
     bool render(const CameraView &, PixelSize, const FrameState &);
     void captureBmp(const std::filesystem::path &) const;
     void resetAccumulation() { samples_ = 0; }
+    void resetHistory();
     void setVsync(bool on);
     bool hardwareRtAvailable() const { return hardwareRtAvailable_; }
     bool consumeFallbackNotice() { return std::exchange(fellBackToCompute_, false); }

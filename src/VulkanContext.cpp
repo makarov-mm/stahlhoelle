@@ -80,12 +80,12 @@ bool supportsHardwareRt(VkPhysicalDevice device, const VkPhysicalDevicePropertie
     return rtProps.maxRayRecursionDepth >= 1;
 }
 
-// The compute tracer binds ten storage buffers and three storage images in one stage.
+// The compute tracer and temporal resolver bind ten storage buffers, four storage images and one sampler.
 bool supportsComputeTracer(const VkPhysicalDeviceProperties &properties) {
     const VkPhysicalDeviceLimits &limits = properties.limits;
-    return limits.maxPerStageDescriptorStorageBuffers >= 10 && limits.maxPerStageDescriptorStorageImages >= 3 &&
-           limits.maxComputeWorkGroupInvocations >= 64 && limits.maxPushConstantsSize >= 128 &&
-           limits.maxStorageBufferRange >= (1u << 26);
+    return limits.maxPerStageDescriptorStorageBuffers >= 10 && limits.maxPerStageDescriptorStorageImages >= 4 &&
+           limits.maxPerStageDescriptorSamplers >= 1 && limits.maxComputeWorkGroupInvocations >= 64 &&
+           limits.maxPushConstantsSize >= 128 && limits.maxStorageBufferRange >= (1u << 26);
 }
 
 // A queue family that can blit (graphics), run compute and present to the surface.

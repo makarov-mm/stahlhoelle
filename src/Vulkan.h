@@ -104,6 +104,7 @@ using UniqueSwapchain = Unique<VkDevice, VkSwapchainKHR, vkDestroySwapchainKHR>;
 using UniqueBuffer = Unique<VkDevice, VkBuffer, vkDestroyBuffer>;
 using UniqueImage = Unique<VkDevice, VkImage, vkDestroyImage>;
 using UniqueImageView = Unique<VkDevice, VkImageView, vkDestroyImageView>;
+using UniqueSampler = Unique<VkDevice, VkSampler, vkDestroySampler>;
 using UniqueMemory = Unique<VkDevice, VkDeviceMemory, vkFreeMemory>;
 using UniqueSemaphore = Unique<VkDevice, VkSemaphore, vkDestroySemaphore>;
 using UniqueFence = Unique<VkDevice, VkFence, vkDestroyFence>;

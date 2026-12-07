@@ -18,7 +18,8 @@ struct uvec4 { uint x,y,z,w; };
 CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBindingVertices=3u,
               kBindingIndices=4u, kBindingInstances=5u, kBindingWaves=6u, kBindingLamps=7u, kBindingGuide=8u,
               kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u,
-              kBindingBvhNodes=12u, kBindingBvhTris=13u, kBindingBvhInstances=14u;
+              kBindingBvhNodes=12u, kBindingBvhTris=13u, kBindingBvhInstances=14u,
+              kBindingHistoryIn=15u, kBindingHistoryOut=16u;
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
@@ -52,7 +53,7 @@ CONSTANT uint kTextRows=56u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=14u, kRoundsRow=37u, kKeyRow=45u; // of each weapon: its rounds, and its key
+              kMenuRows=16u, kRoundsRow=39u, kKeyRow=47u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
@@ -73,6 +74,8 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 guards[4]; // x,z on the map, marker height, visible
     vec4 terminal; // xyz selected display, w diagnostics page
     vec4 portal; // xyz centre, w active
+    vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
+    vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row
@@ -81,7 +84,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
 struct InstanceData {
     vec4 albedo;
     uvec4 geometry; // material, first index, first vertex, translate material coordinates with deck
-    uvec4 skin;     // first texel, width, height; no skin if the width is zero
+    uvec4 skin;     // first texel, width, height, motion tag (0 static, 1 held weapon, 2 dynamic)
 };
 struct BvhNode {
     vec4 lo; // xyz: AABB min; w: float(leftChild) if hi.w == 0, or float(firstPrim) if hi.w > 0

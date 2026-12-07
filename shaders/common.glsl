@@ -16,6 +16,7 @@ struct HitPayload {
     float glow;         // share of the albedo that the surface gives off by itself (skins only)
     vec3 materialOffset; // translation since the moving deck was built
     vec3 lift;          // from the flat triangle to the rounded surface it stands for (skins only)
+    uint motionTag;     // 0 static world, 1 camera-locked weapon, 2 dynamic actor/door/lift
 };
 
 #endif // COMMON_GLSL

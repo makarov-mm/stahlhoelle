@@ -301,19 +301,29 @@ vec3 scattering(vec3 o,vec3 d,float farT) {
 void renderPixel(ivec2 pixel, ivec2 extent) {
     uint rng=pcgHash(uint(pixel.x)+pcgHash(uint(pixel.y)+pcgHash(frame.counters.y)));
     bool pt=(frame.state.x&1u)!=0u;
-    vec2 jitter=pt?vec2(rnd(rng),rnd(rng)):vec2(.5);
+    bool taa=!pt && hud.temporal.z>1.5;
+    vec2 jitter=pt?vec2(rnd(rng),rnd(rng)):(vec2(.5)+(taa?hud.temporal.xy:vec2(0.)));
     vec2 ndc=(vec2(pixel)+jitter)/vec2(extent)*2.-1.;
     vec3 o=frame.eye.xyz, d=normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
     // The eye sees the weapon in the player's hands (bit 16) but not his body (bit 8), which it sits inside;
     // every later ray, off a mirror or a polished floor, sees the body and not the weapon.
     HitPayload first=traceSurface(o,d,23u);
     vec4 geometry=vec4(0.);
-    if(first.t>0.) geometry=vec4(first.normal,(first.material==kWater && !pt)?-first.t:first.t);
+    if(first.t>0.) {
+        if(pt) geometry=vec4(first.normal,first.t);
+        else {
+            bool reactive=first.material==kWater || first.material==kGlass || first.material==kMirror ||
+                          first.material==kPortal || first.material==kFire || first.material==kLava ||
+                          first.material==kCoolant || first.material==kTerminal;
+            float nScale=first.motionTag==1u?2.:(first.motionTag==2u?.5:1.);
+            geometry=vec4(first.normal*nScale,reactive?-first.t:first.t);
+        }
+    }
     imageStore(guide,pixel,geometry);
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
-    uint history=pt?min(frame.counters.x,8191u):min(frame.counters.x,4u);
+    uint history=pt?min(frame.counters.x,8191u):(taa?0u:min(frame.counters.x,4u));
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));
     imageStore(accumulation,pixel,vec4(color,1));
 }

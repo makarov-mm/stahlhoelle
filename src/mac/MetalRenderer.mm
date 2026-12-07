@@ -57,6 +57,23 @@ id<MTLTexture> texture(id<MTLDevice> device, MTLPixelFormat format, PixelSize si
     return checked([device newTextureWithDescriptor:desc], "allocate image");
 }
 
+PixelSize scaledTraceSize(PixelSize display, unsigned scalePercent) {
+    const unsigned clamped = std::clamp(scalePercent, 50u, 100u);
+    if (clamped >= 100u)
+        return display;
+    const auto scaleDim = [&](unsigned dim) { return std::max(1u, (dim * clamped + 50u) / 100u); };
+    return {scaleDim(display.width), scaleDim(display.height)};
+}
+
+float halton(unsigned index, unsigned base) {
+    float f = 1.f, result = 0.f;
+    for (unsigned i = index; i > 0; i /= base) {
+        f /= static_cast<float>(base);
+        result += f * static_cast<float>(i % base);
+    }
+    return result;
+}
+
 id<MTLAccelerationStructure> build(id<MTLDevice> device, id<MTLAccelerationStructureCommandEncoder> encoder,
                                    MTLAccelerationStructureDescriptor *descriptor) {
     auto sizes = [device accelerationStructureSizesWithDescriptor:descriptor];
@@ -76,6 +93,7 @@ struct MetalContext::Impl {
     SDL_MetalView view{};
     CAMetalLayer *layer;
     id<MTLComputePipelineState> trace, bvhTrace, display, water;
+    id<MTLSamplerState> linearClamp;
     bool hardwareRayTracing = false;
     ~Impl() {
         if (view)
@@ -84,13 +102,20 @@ struct MetalContext::Impl {
 };
 
 MetalContext::MetalContext(Window &window, bool allowHardwareRt) : impl_(std::make_unique<Impl>()) {
-    if (const char *force = std::getenv("VERHAENGNIS_FORCE_COMPUTE"); force && (force[0] == '1' || force[0] == 'y' || force[0] == 'Y'))
+    if (const char *force = std::getenv("VERHAENGNIS_FORCE_COMPUTE");
+        force && (force[0] == '1' || force[0] == 'y' || force[0] == 'Y'))
         allowHardwareRt = false;
     @autoreleasepool {
         auto &c = *impl_;
         c.device = checked(MTLCreateSystemDefaultDevice(), "no Metal device available");
         c.hardwareRayTracing = allowHardwareRt && c.device.supportsRaytracing;
         c.queue = checked([c.device newCommandQueue], "create command queue");
+        MTLSamplerDescriptor *samp = [MTLSamplerDescriptor new];
+        samp.minFilter = MTLSamplerMinMagFilterLinear;
+        samp.magFilter = MTLSamplerMinMagFilterLinear;
+        samp.sAddressMode = MTLSamplerAddressModeClampToEdge;
+        samp.tAddressMode = MTLSamplerAddressModeClampToEdge;
+        c.linearClamp = checked([c.device newSamplerStateWithDescriptor:samp], "create history sampler");
         if (window.native()) {
             c.view = checked(SDL_Metal_CreateView(window.native()), SDL_GetError());
             c.layer = (__bridge CAMetalLayer *)SDL_Metal_GetLayer(c.view);
@@ -124,8 +149,10 @@ struct MetalRenderer::Impl {
     std::vector<id<MTLAccelerationStructure>> meshes;
     id<MTLAccelerationStructure> world;
     NSArray<id<MTLAccelerationStructure>> *visibleMeshes;
-    id<MTLTexture> output, accumulation, guide;
+    id<MTLTexture> output, accumulation, guide, history[2];
     FrameState previous{};
+    CameraView previousView{};
+    bool hasPreviousView = false;
     bool rtWorldValid = false;
     Impl(MetalContext::Impl &c, const Scene &s) : context(c), scene(s), renderScene(s) {}
 
@@ -243,6 +270,8 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
 }
 MetalRenderer::~MetalRenderer() = default;
 
+void MetalRenderer::resetHistory() { impl_->hasPreviousView = false; }
+
 void MetalRenderer::setVsync(bool on) {
     vsync_ = on;
     if (impl_->context.layer)
@@ -255,11 +284,19 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
     @autoreleasepool {
         auto &r = *impl_;
         auto &c = r.context;
-        if (r.output.width != size.width || r.output.height != size.height) {
+        const PixelSize traceSize = scaledTraceSize(size, state.render_scale);
+        if (!r.output || r.output.width != size.width || r.output.height != size.height) {
             r.output = texture(c.device, MTLPixelFormatBGRA8Unorm, size);
-            r.accumulation = texture(c.device, MTLPixelFormatRGBA32Float, size);
-            r.guide = texture(c.device, MTLPixelFormatRGBA32Float, size);
+            r.history[0] = texture(c.device, MTLPixelFormatRGBA16Float, size);
+            r.history[1] = texture(c.device, MTLPixelFormatRGBA16Float, size);
             c.layer.drawableSize = CGSizeMake(size.width, size.height);
+            r.hasPreviousView = false;
+            resetAccumulation();
+        }
+        if (!r.accumulation || r.accumulation.width != traceSize.width || r.accumulation.height != traceSize.height) {
+            r.accumulation = texture(c.device, MTLPixelFormatRGBA32Float, traceSize);
+            r.guide = texture(c.device, MTLPixelFormatRGBA32Float, traceSize);
+            r.hasPreviousView = false;
             resetAccumulation();
         }
         if (c.layer)
@@ -280,8 +317,28 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             r.rtWorldValid = true;
         }
 
-        const auto packet = hud_packet(view, state, r.scene);
+        auto packet = hud_packet(view, state, r.scene);
+        const bool pathTraced = (state.flags & kPathTraced) != 0;
+        const bool upscaled = traceSize.width != size.width || traceSize.height != size.height;
+        const unsigned effectiveAa = pathTraced ? 0u : (upscaled ? 2u : state.aa_mode);
+        const bool cameraCut = !r.hasPreviousView || length(view.eye - r.previousView.eye) > 2.5f ||
+                               dot(normalize(view.forward), normalize(r.previousView.forward)) < .25f ||
+                               ((state.flags ^ r.previous.flags) & kPathTraced) != 0;
+        const CameraView &prevCam = cameraCut ? view : r.previousView;
+        packet.prevEye = {prevCam.eye.x, prevCam.eye.y, prevCam.eye.z, 0.f};
+        packet.prevForward = {prevCam.forward.x, prevCam.forward.y, prevCam.forward.z, 0.f};
+        packet.prevRight = {prevCam.right.x, prevCam.right.y, prevCam.right.z, 0.f};
+        packet.prevUp = {prevCam.up.x, prevCam.up.y, prevCam.up.z, 0.f};
+        float jx = 0.f, jy = 0.f;
+        if (effectiveAa == 2u) {
+            const unsigned phases = upscaled ? 32u : 16u;
+            const unsigned phase = 1u + (frame_ % phases);
+            jx = halton(phase, 2u) - .5f;
+            jy = halton(phase, 3u) - .5f;
+        }
+        packet.temporal = {jx, jy, static_cast<float>(effectiveAa), !cameraCut && effectiveAa == 2u ? 1.f : 0.f};
         std::memcpy(r.hud.contents, &packet, sizeof(packet));
+
         auto constants = r.renderScene.constants(view, state, samples_, frame_, wave_);
         constants.state.w = tlasRoot;
         const auto dispatch = [&](id<MTLComputeCommandEncoder> encoder, unsigned width, unsigned height) {
@@ -321,12 +378,17 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         [enc setBuffer:r.hud offset:0 atIndex:gpu::kBindingHud];
         [enc setTexture:r.accumulation atIndex:gpu::kBindingAccumulation];
         [enc setTexture:r.guide atIndex:gpu::kBindingGuide];
-        dispatch(enc, size.width, size.height);
+        dispatch(enc, traceSize.width, traceSize.height);
+
+        const unsigned ping = frame_ & 1u;
         enc = [cmd computeCommandEncoder];
         [enc setComputePipelineState:c.display];
         [enc setTexture:r.accumulation atIndex:gpu::kBindingAccumulation];
         [enc setTexture:r.guide atIndex:gpu::kBindingGuide];
         [enc setTexture:r.output atIndex:gpu::kBindingOutput];
+        [enc setTexture:r.history[ping] atIndex:gpu::kBindingHistoryIn];
+        [enc setSamplerState:c.linearClamp atIndex:gpu::kBindingHistoryIn];
+        [enc setTexture:r.history[ping ^ 1u] atIndex:gpu::kBindingHistoryOut];
         [enc setBuffer:r.hud offset:0 atIndex:gpu::kBindingHud];
         dispatch(enc, size.width, size.height);
         if (drawable) {
@@ -337,6 +399,8 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         }
         finish(cmd);
         r.previous = state;
+        r.previousView = view;
+        r.hasPreviousView = true;
         ++samples_;
         ++frame_;
         return true;

@@ -1,5 +1,5 @@
 #pragma once
-// Hardware ray tracer with automatic fallback to a software BVH compute ray tracer.
+// Hardware ray tracer with automatic fallback to a software BVH compute ray tracer, temporal AA and upscaling.
 
 #include "../shaders/shared.h"
 #include "Bvh.h"
@@ -28,11 +28,12 @@ class Renderer {
     Renderer(const Renderer &) = delete;
     Renderer &operator=(const Renderer &) = delete;
 
-    // Traces one frame, adds it to the running average and presents it.
+    // Traces one frame, resolves temporal AA / upscaling and presents it.
     bool render(const CameraView &view, VkExtent2D windowSize, const FrameState &state);
     void captureBmp(const std::filesystem::path &path) const;
 
     void resetAccumulation() { accumulatedFrames_ = 0; }
+    void resetHistory() { hasPreviousView_ = false; }
     void setVsync(bool on) {
         if (vsync_ != on) {
             vsync_ = on;
@@ -59,8 +60,10 @@ class Renderer {
     void releaseHardwareRt() noexcept;
     void createDescriptorSet();
     void createFrames();
-    bool rebuildSwapchain(VkExtent2D windowSize);
-    void createImages(VkExtent2D extent);
+    bool rebuildSwapchain(VkExtent2D windowSize, std::uint32_t renderScale);
+    void createDisplayImages(VkExtent2D extent);
+    void createTraceImages(VkExtent2D extent);
+    void updateImageDescriptors();
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
     [[nodiscard]] std::uint32_t updateSoftwareTlas(VkCommandBuffer cmd, const Frame &frame,
                                                    const FrameState &state) const;
@@ -91,11 +94,14 @@ class Renderer {
     Buffer tlasInstances_, refitScratch_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
     FrameState previous_{};                                     // state of the last frame presented
+    CameraView previousView_{};
+    bool hasPreviousView_ = false;
     bool rtTlasValid_ = false;
     bool hardwareRtAvailable_ = false;
     bool fellBackToCompute_ = false;
 
-    // Pipelines and optional shader binding table.
+    // Pipelines, sampler and ping-pong descriptor sets.
+    UniqueSampler historySampler_;
     UniqueDescriptorSetLayout descriptorSetLayout_;
     UniquePipelineLayout pipelineLayout_;
     UniquePipeline pipeline_, bvhPipeline_, wavePipeline_, displayPipeline_;
@@ -105,17 +111,19 @@ class Renderer {
     VkStridedDeviceAddressRegionKHR hitRegion_{};
     VkStridedDeviceAddressRegionKHR callableRegion_{};
     UniqueDescriptorPool descriptorPool_;
-    VkDescriptorSet descriptorSet_ = VK_NULL_HANDLE;
+    std::array<VkDescriptorSet, 2> descriptorSets_{};
 
-    // Presentation.
+    // Presentation (native displayExtent_) and internal ray-tracing targets (traceExtent_).
     Swapchain swapchain_;
     bool swapchainValid_ = false;
     bool vsync_ = true;
     VkExtent2D windowSize_{};
-    Image output_;       // rgba8, gamma-encoded; blitted to the swapchain
-    Image guide_;        // rgba32f first-hit data for the display filter
-    Image accumulation_; // rgba32f running average, always in GENERAL layout
-    VkExtent2D imageExtent_{};
+    Image output_;                 // rgba8, native displayExtent_; blitted to the swapchain
+    std::array<Image, 2> history_; // rgba16f ping-pong temporal history, native displayExtent_
+    Image guide_;                  // rgba32f first-hit data, scaled traceExtent_
+    Image accumulation_;           // rgba32f ray-traced HDR, scaled traceExtent_
+    VkExtent2D displayExtent_{};
+    VkExtent2D traceExtent_{};
 
     UniqueCommandPool commandPool_;
     std::array<Frame, kFramesInFlight> frames_;

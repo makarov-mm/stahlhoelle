@@ -105,5 +105,6 @@ HitPayload surfaceHit(uint instanceId, uint primitiveId, vec2 barycentrics, mat4
     }
     hit.material = instance.geometry.x;
     hit.frontFace = front ? 1u : 0u;
+    hit.motionTag = instance.skin.w;
     return hit;
 }

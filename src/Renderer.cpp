@@ -24,12 +24,30 @@ static_assert(sizeof(gpu::InstanceData) == 48, "instance data must match the std
 static_assert(sizeof(gpu::HudPacket) <= 65536, "HudPacket must fit in vkCmdUpdateBuffer");
 
 constexpr VkFormat kOutputFormat = VK_FORMAT_R8G8B8A8_UNORM;            // rgba8 in display.comp
-constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba32f
+constexpr VkFormat kHistoryFormat = VK_FORMAT_R16G16B16A16_SFLOAT;      // rgba16f temporal history
+constexpr VkFormat kAccumulationFormat = VK_FORMAT_R32G32B32A32_SFLOAT; // rgba32f in trace shaders
 
 // Shader groups, in pipeline order: ray generation, two miss shaders, one hit group.
 enum ShaderGroup : std::uint32_t { kRaygen, kMiss, kShadowMiss, kHitGroup, kGroupCount };
 
 constexpr VkTransformMatrixKHR kIdentity{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+
+VkExtent2D scaledTraceExtent(VkExtent2D display, std::uint32_t scalePercent) {
+    const std::uint32_t clamped = std::clamp(scalePercent, 50u, 100u);
+    if (clamped >= 100u)
+        return display;
+    const auto scaleDim = [&](std::uint32_t dim) { return std::max(1u, (dim * clamped + 50u) / 100u); };
+    return {scaleDim(display.width), scaleDim(display.height)};
+}
+
+float halton(std::uint32_t index, std::uint32_t base) {
+    float f = 1.f, result = 0.f;
+    for (std::uint32_t i = index; i > 0; i /= base) {
+        f /= static_cast<float>(base);
+        result += f * static_cast<float>(i % base);
+    }
+    return result;
+}
 
 template <typename T> std::span<const std::byte> bytesOf(const std::vector<T> &values) {
     return std::as_bytes(std::span{values});
@@ -177,6 +195,21 @@ void Renderer::releaseHardwareRt() noexcept {
 
 void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
     const VkDevice device = context_.device();
+
+    const VkSamplerCreateInfo samplerInfo{
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = VK_FILTER_LINEAR,
+        .minFilter = VK_FILTER_LINEAR,
+        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .maxLod = 0.f,
+    };
+    VkSampler sampler = VK_NULL_HANDLE;
+    check(vkCreateSampler(device, &samplerInfo, nullptr, &sampler));
+    historySampler_ = {device, sampler};
+
     const bool deviceHasRt = context_.hasHardwareRayTracing();
     const VkShaderStageFlags traceStages =
         VK_SHADER_STAGE_COMPUTE_BIT | (deviceHasRt ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0u);
@@ -198,6 +231,8 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
         Binding{gpu::kBindingBvhNodes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
         Binding{gpu::kBindingBvhTris, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
         Binding{gpu::kBindingBvhInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
+        Binding{gpu::kBindingHistoryIn, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
+        Binding{gpu::kBindingHistoryOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT},
     };
     if (deviceHasRt) {
         bindings.push_back(Binding{gpu::kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
@@ -391,8 +426,8 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
         return vkrt.getAccelerationStructureDeviceAddress(device, &info);
     };
 
-    const VkDeviceSize scratchAlignment =
-        std::max<VkDeviceSize>(1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
+    const VkDeviceSize scratchAlignment = std::max<VkDeviceSize>(
+        1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
     std::vector<VkDeviceSize> scratchOffsets;
     VkDeviceSize scratchSize = 0;
     const auto reserveScratch = [&](VkDeviceSize size) {
@@ -552,25 +587,27 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
 void Renderer::createDescriptorSet() {
     const VkDevice device = context_.device();
     std::vector<VkDescriptorPoolSize> sizes{
-        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3},
-        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 10},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 8},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 20},
     };
     if (context_.hasHardwareRayTracing())
-        sizes.push_back(VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1});
+        sizes.push_back(VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 2});
 
     const VkDescriptorPoolCreateInfo poolInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-                                              .maxSets = 1,
+                                              .maxSets = 2,
                                               .poolSizeCount = static_cast<std::uint32_t>(sizes.size()),
                                               .pPoolSizes = sizes.data()};
     VkDescriptorPool pool = VK_NULL_HANDLE;
     check(vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool));
     descriptorPool_ = {device, pool};
 
+    const std::array<VkDescriptorSetLayout, 2> layouts{descriptorSetLayout_.get(), descriptorSetLayout_.get()};
     const VkDescriptorSetAllocateInfo allocateInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                                    .descriptorPool = pool,
-                                                   .descriptorSetCount = 1,
-                                                   .pSetLayouts = descriptorSetLayout_.address()};
-    check(vkAllocateDescriptorSets(device, &allocateInfo, &descriptorSet_));
+                                                   .descriptorSetCount = 2,
+                                                   .pSetLayouts = layouts.data()};
+    check(vkAllocateDescriptorSets(device, &allocateInfo, descriptorSets_.data()));
 
     const VkDescriptorBufferInfo waveInfo{waves_.buffer, 0, VK_WHOLE_SIZE}, lampInfo{lamps_.buffer, 0, VK_WHOLE_SIZE};
     const VkDescriptorBufferInfo vertices{vertices_.buffer, 0, VK_WHOLE_SIZE};
@@ -582,36 +619,39 @@ void Renderer::createDescriptorSet() {
     const VkDescriptorBufferInfo bvhTrisInfo{bvhTris_.buffer, 0, VK_WHOLE_SIZE};
     const VkDescriptorBufferInfo bvhInstInfo{bvhInstances_.buffer, 0, VK_WHOLE_SIZE};
 
-    const auto write = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo *buffer) {
-        return VkWriteDescriptorSet{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                    .dstSet = descriptorSet_,
-                                    .dstBinding = binding,
-                                    .descriptorCount = 1,
-                                    .descriptorType = type,
-                                    .pBufferInfo = buffer};
-    };
-    std::vector<VkWriteDescriptorSet> writes{
-        write(gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &vertices),
-        write(gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &indices),
-        write(gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instances),
-        write(gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &skins),
-        write(gpu::kBindingHud, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hudInfo),
-        write(gpu::kBindingWaves, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &waveInfo),
-        write(gpu::kBindingLamps, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &lampInfo),
-        write(gpu::kBindingBvhNodes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhNodesInfo),
-        write(gpu::kBindingBvhTris, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhTrisInfo),
-        write(gpu::kBindingBvhInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhInstInfo),
-    };
     const VkWriteDescriptorSetAccelerationStructureKHR sceneAs{
         .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR,
         .accelerationStructureCount = 1,
         .pAccelerationStructures = tlas_.address()};
-    if (hardwareRtAvailable_ && tlas_.get() != VK_NULL_HANDLE) {
-        auto asWrite = write(gpu::kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr);
-        asWrite.pNext = &sceneAs;
-        writes.push_back(asWrite);
+
+    for (VkDescriptorSet set : descriptorSets_) {
+        const auto write = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorBufferInfo *buffer) {
+            return VkWriteDescriptorSet{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                        .dstSet = set,
+                                        .dstBinding = binding,
+                                        .descriptorCount = 1,
+                                        .descriptorType = type,
+                                        .pBufferInfo = buffer};
+        };
+        std::vector<VkWriteDescriptorSet> writes{
+            write(gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &vertices),
+            write(gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &indices),
+            write(gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &instances),
+            write(gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &skins),
+            write(gpu::kBindingHud, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &hudInfo),
+            write(gpu::kBindingWaves, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &waveInfo),
+            write(gpu::kBindingLamps, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &lampInfo),
+            write(gpu::kBindingBvhNodes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhNodesInfo),
+            write(gpu::kBindingBvhTris, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhTrisInfo),
+            write(gpu::kBindingBvhInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, &bvhInstInfo),
+        };
+        if (hardwareRtAvailable_ && tlas_.get() != VK_NULL_HANDLE) {
+            auto asWrite = write(gpu::kBindingScene, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, nullptr);
+            asWrite.pNext = &sceneAs;
+            writes.push_back(asWrite);
+        }
+        vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
     }
-    vkUpdateDescriptorSets(device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
 void Renderer::createFrames() {
@@ -681,8 +721,8 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
         .geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR,
         .geometry = {.instances = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR,
                                    .data = {.deviceAddress = tlasInstances_.address}}}};
-    const auto alignment =
-        std::max<VkDeviceSize>(1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
+    const auto alignment = std::max<VkDeviceSize>(
+        1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
     VkAccelerationStructureBuildGeometryInfoKHR update{
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
         .type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR,
@@ -736,7 +776,7 @@ std::uint32_t Renderer::updateSoftwareTlas(VkCommandBuffer cmd, const Frame &fra
 }
 
 void Renderer::captureBmp(const std::filesystem::path &path) const {
-    const VkDeviceSize bytes = VkDeviceSize{imageExtent_.width} * imageExtent_.height * 4;
+    const VkDeviceSize bytes = VkDeviceSize{displayExtent_.width} * displayExtent_.height * 4;
     const Buffer staging =
         context_.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                               VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -746,7 +786,7 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
                                   VK_ACCESS_TRANSFER_READ_BIT);
         pipelineImageBarriers(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, {&ready, 1});
         VkBufferImageCopy copy{.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-                               .imageExtent = {imageExtent_.width, imageExtent_.height, 1}};
+                               .imageExtent = {displayExtent_.width, displayExtent_.height, 1}};
         vkCmdCopyImageToBuffer(cmd, output_.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging.buffer, 1, &copy);
         memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                       VK_ACCESS_HOST_READ_BIT);
@@ -756,8 +796,8 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
                                 .bfSize = headerBytes + static_cast<DWORD>(bytes),
                                 .bfOffBits = headerBytes};
     const BITMAPINFOHEADER info{.biSize = sizeof(BITMAPINFOHEADER),
-                                .biWidth = static_cast<LONG>(imageExtent_.width),
-                                .biHeight = -static_cast<LONG>(imageExtent_.height),
+                                .biWidth = static_cast<LONG>(displayExtent_.width),
+                                .biHeight = -static_cast<LONG>(displayExtent_.height),
                                 .biPlanes = 1,
                                 .biBitCount = 32};
     const std::span pixels{static_cast<std::uint8_t *>(staging.mapped), static_cast<std::size_t>(bytes)};
@@ -771,26 +811,56 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
         throw std::runtime_error(std::format("Could not write frame capture {}", displayPath(path)));
 }
 
-// ---- Window size -------------------------------------------------------------
+// ---- Window & render-scale targets -------------------------------------------
 
-bool Renderer::rebuildSwapchain(VkExtent2D windowSize) {
+bool Renderer::rebuildSwapchain(VkExtent2D windowSize, std::uint32_t renderScale) {
     check(vkDeviceWaitIdle(context_.device()));
     if (!swapchain_.recreate(windowSize, vsync_))
         return false;
     swapchainValid_ = true;
     windowSize_ = windowSize;
-    if (swapchain_.extent() != imageExtent_) {
-        createImages(swapchain_.extent());
+
+    const VkExtent2D display = swapchain_.extent();
+    const VkExtent2D trace = scaledTraceExtent(display, renderScale);
+    bool changed = false;
+    if (display != displayExtent_) {
+        createDisplayImages(display);
+        changed = true;
+    }
+    if (trace != traceExtent_) {
+        createTraceImages(trace);
+        changed = true;
+    }
+    if (changed) {
+        updateImageDescriptors();
         resetAccumulation();
     }
     return true;
 }
 
-void Renderer::createImages(VkExtent2D extent) {
+void Renderer::createDisplayImages(VkExtent2D extent) {
     output_ = context_.createImage(extent, kOutputFormat, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    for (Image &hist : history_)
+        hist = context_.createImage(extent, kHistoryFormat, VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    displayExtent_ = extent;
+    hasPreviousView_ = false;
+
+    context_.submitAndWait([&](VkCommandBuffer commandBuffer) {
+        const std::array initialize{
+            imageBarrier(history_[0].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
+                         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT),
+            imageBarrier(history_[1].image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, 0,
+                         VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT),
+        };
+        pipelineImageBarriers(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                              initialize);
+    });
+}
+
+void Renderer::createTraceImages(VkExtent2D extent) {
     accumulation_ = context_.createImage(extent, kAccumulationFormat, VK_IMAGE_USAGE_STORAGE_BIT);
     guide_ = context_.createImage(extent, kAccumulationFormat, VK_IMAGE_USAGE_STORAGE_BIT);
-    imageExtent_ = extent;
+    traceExtent_ = extent;
 
     const VkPipelineStageFlags dstStage =
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT |
@@ -803,21 +873,37 @@ void Renderer::createImages(VkExtent2D extent) {
         const std::array initialize{barrier, guideBarrier};
         pipelineImageBarriers(commandBuffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, dstStage, initialize);
     });
+}
 
+void Renderer::updateImageDescriptors() {
     const VkDescriptorImageInfo output{.imageView = output_.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     const VkDescriptorImageInfo guide{.imageView = guide_.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
     const VkDescriptorImageInfo accumulation{.imageView = accumulation_.view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
-    const auto write = [&](std::uint32_t binding, const VkDescriptorImageInfo *image) {
-        return VkWriteDescriptorSet{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                    .dstSet = descriptorSet_,
-                                    .dstBinding = binding,
-                                    .descriptorCount = 1,
-                                    .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-                                    .pImageInfo = image};
-    };
-    const std::array writes{write(gpu::kBindingOutput, &output), write(gpu::kBindingAccumulation, &accumulation),
-                            write(gpu::kBindingGuide, &guide)};
-    vkUpdateDescriptorSets(context_.device(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+
+    for (std::uint32_t ping = 0; ping < 2; ++ping) {
+        const VkDescriptorSet set = descriptorSets_[ping];
+        const VkDescriptorImageInfo histIn{.sampler = historySampler_,
+                                           .imageView = history_[ping].view,
+                                           .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+        const VkDescriptorImageInfo histOut{.imageView = history_[ping ^ 1u].view,
+                                            .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
+        const auto write = [&](std::uint32_t binding, VkDescriptorType type, const VkDescriptorImageInfo *image) {
+            return VkWriteDescriptorSet{.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                        .dstSet = set,
+                                        .dstBinding = binding,
+                                        .descriptorCount = 1,
+                                        .descriptorType = type,
+                                        .pImageInfo = image};
+        };
+        const std::array writes{
+            write(gpu::kBindingOutput, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &output),
+            write(gpu::kBindingAccumulation, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &accumulation),
+            write(gpu::kBindingGuide, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &guide),
+            write(gpu::kBindingHistoryIn, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &histIn),
+            write(gpu::kBindingHistoryOut, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &histOut),
+        };
+        vkUpdateDescriptorSets(context_.device(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    }
 }
 
 // ---- Frame -------------------------------------------------------------------
@@ -826,8 +912,17 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     if (windowSize.width == 0 || windowSize.height == 0)
         return false; // minimised
     if (!swapchainValid_ || windowSize != windowSize_) {
-        if (!rebuildSwapchain(windowSize))
+        if (!rebuildSwapchain(windowSize, state.render_scale))
             return false;
+    } else {
+        const VkExtent2D desiredTrace = scaledTraceExtent(displayExtent_, state.render_scale);
+        if (desiredTrace != traceExtent_) {
+            check(vkDeviceWaitIdle(context_.device()));
+            createTraceImages(desiredTrace);
+            updateImageDescriptors();
+            resetAccumulation();
+            hasPreviousView_ = false;
+        }
     }
 
     const VkDevice device = context_.device();
@@ -876,6 +971,8 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     }
 
     previous_ = state;
+    previousView_ = view;
+    hasPreviousView_ = true;
     waveTick_ += state.wave_steps;
     ++frameIndex_;
     ++accumulatedFrames_;
@@ -887,6 +984,9 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     const VkCommandBufferBeginInfo beginInfo{.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                              .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     check(vkBeginCommandBuffer(commandBuffer, &beginInfo));
+
+    const std::uint32_t ping = static_cast<std::uint32_t>(frameIndex_ & 1u);
+    const VkDescriptorSet activeSet = descriptorSets_[ping];
 
     const bool useComputeBvh = !hardwareRtAvailable_ || (state.flags & kComputeBvh) != 0;
     std::uint32_t tlasRoot = 0xFFFFFFFFu;
@@ -915,17 +1015,42 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
         imageBarrier(accumulation_.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT),
+        imageBarrier(history_[ping].image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                     VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT),
+        imageBarrier(history_[ping ^ 1u].image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
+                     VK_ACCESS_SHADER_READ_BIT, VK_ACCESS_SHADER_WRITE_BIT),
     };
     pipelineImageBarriers(commandBuffer, prevTraceStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
                           traceStage | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, beforeTrace);
 
-    const gpu::HudPacket packet = hud_packet(view, state, level_);
+    gpu::HudPacket packet = hud_packet(view, state, level_);
+    const bool pathTraced = (state.flags & kPathTraced) != 0;
+    const std::uint32_t effectiveAa =
+        pathTraced ? 0u : (traceExtent_ != displayExtent_ ? 2u : state.aa_mode);
+    const bool cameraCut = !hasPreviousView_ || length(view.eye - previousView_.eye) > 2.5f ||
+                           dot(normalize(view.forward), normalize(previousView_.forward)) < .25f ||
+                           ((state.flags ^ previous_.flags) & kPathTraced) != 0;
+    const CameraView &prevCam = cameraCut ? view : previousView_;
+    packet.prevEye = {prevCam.eye.x, prevCam.eye.y, prevCam.eye.z, 0.f};
+    packet.prevForward = {prevCam.forward.x, prevCam.forward.y, prevCam.forward.z, 0.f};
+    packet.prevRight = {prevCam.right.x, prevCam.right.y, prevCam.right.z, 0.f};
+    packet.prevUp = {prevCam.up.x, prevCam.up.y, prevCam.up.z, 0.f};
+
+    float jx = 0.f, jy = 0.f;
+    if (effectiveAa == 2u) {
+        const std::uint32_t phases = traceExtent_ != displayExtent_ ? 32u : 16u;
+        const std::uint32_t phase = 1u + static_cast<std::uint32_t>(frameIndex_ % phases);
+        jx = halton(phase, 2u) - .5f;
+        jy = halton(phase, 3u) - .5f;
+    }
+    packet.temporal = {jx, jy, static_cast<float>(effectiveAa), !cameraCut && effectiveAa == 2u ? 1.f : 0.f};
+
     memoryBarrier(commandBuffer, prevTraceStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
                   VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   VK_ACCESS_TRANSFER_WRITE_BIT);
     vkCmdUpdateBuffer(commandBuffer, hudBuffer_.buffer, 0, sizeof(packet), &packet);
-    memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-                  prevTraceStages, VK_ACCESS_SHADER_READ_BIT);
+    memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, prevTraceStages,
+                  VK_ACCESS_SHADER_READ_BIT);
 
     auto constants =
         renderScene_.constants(view, state, accumulatedFrames_, static_cast<unsigned>(frameIndex_), waveTick_);
@@ -935,7 +1060,7 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     const auto push = [&] {
         vkCmdPushConstants(commandBuffer, pipelineLayout_, pushStages, 0, sizeof(constants), &constants);
     };
-    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &descriptorSet_, 0,
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &activeSet, 0,
                             nullptr);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavePipeline_);
     for (std::uint32_t i = 0; i < state.wave_steps; ++i) {
@@ -954,19 +1079,19 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
 
     if (useComputeBvh) {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bvhPipeline_);
-        vkCmdDispatch(commandBuffer, (imageExtent_.width + 7) / 8, (imageExtent_.height + 7) / 8, 1);
+        vkCmdDispatch(commandBuffer, (traceExtent_.width + 7) / 8, (traceExtent_.height + 7) / 8, 1);
     } else {
         vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline_);
         vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipelineLayout_, 0, 1,
-                                &descriptorSet_, 0, nullptr);
+                                &activeSet, 0, nullptr);
         vkrt.cmdTraceRays(commandBuffer, &raygenRegion_, &missRegion_, &hitRegion_, &callableRegion_,
-                          imageExtent_.width, imageExtent_.height, 1);
+                          traceExtent_.width, traceExtent_.height, 1);
     }
 
     memoryBarrier(commandBuffer, traceStage, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, displayPipeline_);
-    vkCmdDispatch(commandBuffer, (imageExtent_.width + 7) / 8, (imageExtent_.height + 7) / 8, 1);
+    vkCmdDispatch(commandBuffer, (displayExtent_.width + 7) / 8, (displayExtent_.height + 7) / 8, 1);
 
     const VkImage target = swapchain_.image(imageIndex);
     const std::array beforeBlit{
@@ -978,8 +1103,8 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     pipelineImageBarriers(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                           VK_PIPELINE_STAGE_TRANSFER_BIT, beforeBlit);
 
-    const VkOffset3D corner{static_cast<std::int32_t>(imageExtent_.width),
-                            static_cast<std::int32_t>(imageExtent_.height), 1};
+    const VkOffset3D corner{static_cast<std::int32_t>(displayExtent_.width),
+                            static_cast<std::int32_t>(displayExtent_.height), 1};
     const VkImageBlit region{.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                              .srcOffsets = {{0, 0, 0}, corner},
                              .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},

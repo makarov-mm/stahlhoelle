@@ -797,7 +797,15 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(cfg.change(Settings::Vsync, 1) && !cfg.vsync, "VSync toggle failed");
         require(cfg.change(Settings::RayTracer, 1, false, {.hardwareRt = true}) && cfg.computeBvh,
                 "Ray tracer toggle failed");
-        require(cfg.change(Settings::RenderMode, 1) && cfg.pathTraced, "Render mode toggle failed");
+        require(cfg.change(Settings::AntiAliasingMode, -1) && cfg.antiAliasing == AntiAliasing::Fxaa,
+                "Anti-aliasing step failed");
+        require(cfg.change(Settings::Upscaling, -1) && cfg.renderScale == 67 && cfg.effectiveAa() == AntiAliasing::Taa,
+                "Upscaling step failed");
+        // While upscaling (<100%) or path tracing is active, manual AA selection is locked to the working resolver.
+        require(!cfg.change(Settings::AntiAliasingMode, 1), "AA changed while temporal upscaling was active");
+        require(cfg.change(Settings::RenderMode, 1) && cfg.pathTraced && cfg.effectiveAa() == AntiAliasing::Off &&
+                    !cfg.change(Settings::AntiAliasingMode, 1),
+                "Render mode toggle or PT AA lock failed");
         require(cfg.change(Settings::Brightness, 1) && cfg.brightness == 110, "Brightness step failed");
         require(cfg.change(Settings::CrosshairStyle, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
         require(cfg.change(Settings::ShowFps, 0, true) && !cfg.showFps, "Show FPS toggle failed");
@@ -807,10 +815,12 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(restored.load(slot.dir) && restored == cfg, "Settings round-trip failed");
         {
             std::ofstream malformed(Settings::filePath(slot.dir), std::ios::trunc);
-            malformed << "mouse_sensitivity 9999\nfov 10\nsound_volume -20\nbrightness 500\ncrosshair 99\n";
+            malformed << "mouse_sensitivity 9999\nfov 10\nsound_volume -20\nanti_aliasing 99\nrender_scale 61\n"
+                         "brightness 500\ncrosshair 99\n";
         }
         require(restored.load(slot.dir) && restored.mouseSensitivity == 300 && restored.fov == 80 &&
-                    restored.soundVolume == 0 && restored.brightness == 150 && restored.crosshair == Crosshair::Off,
+                    restored.soundVolume == 0 && restored.antiAliasing == AntiAliasing::Taa &&
+                    restored.renderScale == 58 && restored.brightness == 150 && restored.crosshair == Crosshair::Off,
                 "Settings clamping failed");
         require(restored.change(Settings::kResetRow, 0, true) && restored == Settings{}, "Settings reset failed");
 

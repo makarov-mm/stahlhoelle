@@ -21,10 +21,12 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
 
     for (const Instance &instance : scene.instances) {
         const MeshRange &mesh = meshes.at(instance.mesh);
+        const std::uint32_t motionTag =
+            instance.mask == 16u ? 1u : (instance.motion != Motion::Fixed ? 2u : 0u);
         instanceData.push_back({.albedo = toVec4(instance.albedo, instance.reflectivity),
                                 .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
                                              uint32_t(instance.motion == Motion::Lift || instance.motion == Motion::PumpGate)},
-                                .skin = {instance.skin.first, instance.skin.width, instance.skin.height, 0}});
+                                .skin = {instance.skin.first, instance.skin.width, instance.skin.height, motionTag}});
         // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
         gpu::InstanceData &data = instanceData.back();

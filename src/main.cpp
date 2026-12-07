@@ -277,6 +277,8 @@ void run(const Options &opt) {
     state.flags = (settings.pathTraced ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
     state.brightness = static_cast<std::uint32_t>(settings.brightness);
     state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
+    state.aa_mode = static_cast<std::uint32_t>(settings.effectiveAa());
+    state.render_scale = static_cast<std::uint32_t>(settings.renderScale);
     auto last = Clock::now(), report = last;
     unsigned count = 0, displayFrames = 0;
     float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
@@ -337,6 +339,7 @@ void run(const Options &opt) {
             settings.pathTraced = !settings.pathTraced;
             state.flags = (state.flags & ~kPathTraced) | (settings.pathTraced ? kPathTraced : 0u);
             render->resetAccumulation();
+            render->resetHistory();
             settingsDirty = true;
         }
         const bool pathTraced = (state.flags & kPathTraced) != 0;
@@ -362,8 +365,11 @@ void run(const Options &opt) {
                 sound.setMuted(false);
             state.flags = (state.flags & ~kPathTraced) | (settings.pathTraced ? kPathTraced : 0u);
             if (settings.fov != previous.fov || settings.pathTraced != previous.pathTraced ||
-                settings.computeBvh != previous.computeBvh)
+                settings.computeBvh != previous.computeBvh || settings.antiAliasing != previous.antiAliasing ||
+                settings.renderScale != previous.renderScale) {
                 render->resetAccumulation();
+                render->resetHistory();
+            }
             settingsDirty = true;
         };
         const auto resetFrameState = [&] {
@@ -376,6 +382,7 @@ void run(const Options &opt) {
             sincePain = 10;
             sinceArc = 10;
             render->resetAccumulation();
+            render->resetHistory();
         };
         // Starts again at the intake with a fresh garrison.
         const auto restart = [&] {
@@ -813,6 +820,8 @@ void run(const Options &opt) {
         state.frames_per_second = settings.showFps ? framesPerSecond : 0;
         state.brightness = static_cast<std::uint32_t>(settings.brightness);
         state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
+        state.aa_mode = static_cast<std::uint32_t>(settings.effectiveAa());
+        state.render_scale = static_cast<std::uint32_t>(settings.renderScale);
         state.screen = mode == Mode::Results      ? Screen::About
                        : mode == Mode::Settings   ? Screen::Settings
                        : mode == Mode::ArenaLevel ? Screen::Menu
@@ -942,9 +951,16 @@ void run(const Options &opt) {
         }
         if (!capture && now - report > std::chrono::milliseconds(600)) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
+            const auto effectiveAa = settings.effectiveAa();
+            const std::wstring aaSuffix =
+                pathTraced                  ? (settings.renderScale < 100 ? std::format(L" / {}%", settings.renderScale) : L"")
+                : settings.renderScale < 100 ? std::format(L" / TSR {}%", settings.renderScale)
+                : effectiveAa == AntiAliasing::Taa  ? L" / TAA"
+                : effectiveAa == AntiAliasing::Fxaa ? L" / FXAA"
+                                                    : L"";
             const std::wstring renderMode =
                 (pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : std::wstring{L"Live RT"}) +
-                (computeTracer ? L" (compute)" : L"");
+                aaSuffix + (computeTracer ? L" (compute)" : L"");
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
             window.set_title(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
                                         widen(context->deviceName())));

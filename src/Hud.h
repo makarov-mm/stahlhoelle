@@ -48,8 +48,10 @@ struct FrameState {
     int chosen{};
     gpu::vec4 splash{}; // x, z and strength of a new ripple in the intake channel
     std::uint32_t flags{};
-    std::uint32_t brightness = 100; // exposure percentage (50 .. 150)
-    std::uint32_t crosshair = 0;    // 0 cross, 1 dot, 2 off
+    std::uint32_t brightness = 100;  // exposure percentage (50 .. 150)
+    std::uint32_t crosshair = 0;     // 0 cross, 1 dot, 2 off
+    std::uint32_t aa_mode = 2;       // 0 off, 1 fxaa, 2 taa / temporal upscaling
+    std::uint32_t render_scale = 100; // 50, 58, 67 or 100 (%)
     std::uint32_t wave_steps{}; // water simulation steps to run before this frame
 };
 
