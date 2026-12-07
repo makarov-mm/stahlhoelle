@@ -124,7 +124,7 @@ class UploadBatch {
                                               usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (!data.empty()) {
-            const VkDeviceSize staged = align_up<VkDeviceSize>(bytes_.size(), 16);
+            const VkDeviceSize staged = alignUp<VkDeviceSize>(bytes_.size(), 16);
             bytes_.resize(staged + data.size());
             std::ranges::copy(data, bytes_.begin() + static_cast<std::ptrdiff_t>(staged));
             const VkDeviceSize offset = alignment > 1 ? dataAddress(buffer, alignment) - buffer.address : 0;
@@ -134,7 +134,7 @@ class UploadBatch {
     }
 
     static VkDeviceAddress dataAddress(const Buffer &buffer, VkDeviceSize alignment) {
-        return align_up<VkDeviceAddress>(buffer.address, alignment);
+        return alignUp<VkDeviceAddress>(buffer.address, alignment);
     }
 
     void record(VkCommandBuffer commandBuffer) {
@@ -432,7 +432,7 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     VkDeviceSize scratchSize = 0;
     const auto reserveScratch = [&](VkDeviceSize size) {
         scratchOffsets.push_back(scratchSize);
-        scratchSize = align_up(scratchSize + size, scratchAlignment);
+        scratchSize = alignUp(scratchSize + size, scratchAlignment);
     };
 
     std::vector<VkAccelerationStructureGeometryKHR> blasGeometries(meshes.size());
@@ -524,7 +524,7 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
 
     const Buffer scratch = context_.createBuffer(scratchSize + scratchAlignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    const VkDeviceAddress scratchBase = align_up(scratch.address, scratchAlignment);
+    const VkDeviceAddress scratchBase = alignUp(scratch.address, scratchAlignment);
     for (std::size_t i = 0; i < blasBuilds.size(); ++i)
         blasBuilds[i].scratchData.deviceAddress = scratchBase + scratchOffsets[i];
     tlasBuild.scratchData.deviceAddress = scratchBase + scratchOffsets.back();
@@ -532,14 +532,14 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     // ---- Shader binding table: raygen | miss, shadow miss | hit group --------
     const auto &properties = context_.rayTracingProperties();
     const std::uint32_t handleSize = properties.shaderGroupHandleSize;
-    const std::uint32_t handleStride = align_up(handleSize, std::max(1u, properties.shaderGroupHandleAlignment));
+    const std::uint32_t handleStride = alignUp(handleSize, std::max(1u, properties.shaderGroupHandleAlignment));
     const std::uint32_t baseAlignment = std::max(1u, properties.shaderGroupBaseAlignment);
     std::vector<std::byte> handles(std::size_t{kGroupCount} * handleSize);
     check(vkrt.getRayTracingShaderGroupHandles(device, pipeline_, 0, kGroupCount, handles.size(), handles.data()));
 
-    raygenRegion_ = {.stride = align_up(handleStride, baseAlignment), .size = align_up(handleStride, baseAlignment)};
-    missRegion_ = {.stride = handleStride, .size = align_up(2 * handleStride, baseAlignment)};
-    hitRegion_ = {.stride = handleStride, .size = align_up(handleStride, baseAlignment)};
+    raygenRegion_ = {.stride = alignUp(handleStride, baseAlignment), .size = alignUp(handleStride, baseAlignment)};
+    missRegion_ = {.stride = handleStride, .size = alignUp(2 * handleStride, baseAlignment)};
+    hitRegion_ = {.stride = handleStride, .size = alignUp(handleStride, baseAlignment)};
     std::vector<std::byte> table(raygenRegion_.size + missRegion_.size + hitRegion_.size);
     const auto place = [&](ShaderGroup group, VkDeviceSize offset) {
         std::ranges::copy_n(handles.begin() + std::ptrdiff_t{group} * handleSize, handleSize,
@@ -734,7 +734,7 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
         .dstAccelerationStructure = tlas_,
         .geometryCount = 1,
         .pGeometries = &geo,
-        .scratchData = {.deviceAddress = align_up<VkDeviceAddress>(refitScratch_.address, alignment)}};
+        .scratchData = {.deviceAddress = alignUp<VkDeviceAddress>(refitScratch_.address, alignment)}};
     VkAccelerationStructureBuildRangeInfoKHR range{.primitiveCount = static_cast<std::uint32_t>(entries.size())};
     const auto *rangePtr = &range;
     vkrt.cmdBuildAccelerationStructures(cmd, 1, &update, &rangePtr);
@@ -912,10 +912,10 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     if (windowSize.width == 0 || windowSize.height == 0)
         return false; // minimised
     if (!swapchainValid_ || windowSize != windowSize_) {
-        if (!rebuildSwapchain(windowSize, state.render_scale))
+        if (!rebuildSwapchain(windowSize, state.renderScale))
             return false;
     } else {
-        const VkExtent2D desiredTrace = scaledTraceExtent(displayExtent_, state.render_scale);
+        const VkExtent2D desiredTrace = scaledTraceExtent(displayExtent_, state.renderScale);
         if (desiredTrace != traceExtent_) {
             check(vkDeviceWaitIdle(context_.device()));
             createTraceImages(desiredTrace);
@@ -945,7 +945,7 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
 
     const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
     const VkSemaphore waitSemaphore = frame.imageAcquired;
-    const VkSemaphore renderFinished = swapchain_.render_finished(imageIndex);
+    const VkSemaphore renderFinished = swapchain_.renderFinished(imageIndex);
     const VkSubmitInfo submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
                               .waitSemaphoreCount = 1,
                               .pWaitSemaphores = &waitSemaphore,
@@ -973,7 +973,7 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     previous_ = state;
     previousView_ = view;
     hasPreviousView_ = true;
-    waveTick_ += state.wave_steps;
+    waveTick_ += state.waveSteps;
     ++frameIndex_;
     ++accumulatedFrames_;
     return true;
@@ -996,7 +996,7 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     } else {
         const bool relisted = !rtTlasValid_ || state.revision != previous_.revision ||
                               RenderScene::sectorsInView(state) != RenderScene::sectorsInView(previous_);
-        if (relisted || state.time != previous_.time || state.rotor_angle != previous_.rotor_angle ||
+        if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
             state.lift != previous_.lift)
             updateScene(commandBuffer, state, relisted);
         rtTlasValid_ = true;
@@ -1023,10 +1023,10 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     pipelineImageBarriers(commandBuffer, prevTraceStages | VK_PIPELINE_STAGE_TRANSFER_BIT,
                           traceStage | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, beforeTrace);
 
-    gpu::HudPacket packet = hud_packet(view, state, level_);
+    gpu::HudPacket packet = hudPacket(view, state, level_);
     const bool pathTraced = (state.flags & kPathTraced) != 0;
     const std::uint32_t effectiveAa =
-        pathTraced ? 0u : (traceExtent_ != displayExtent_ ? 2u : state.aa_mode);
+        pathTraced ? 0u : (traceExtent_ != displayExtent_ ? 2u : state.aaMode);
     const bool cameraCut = !hasPreviousView_ || length(view.eye - previousView_.eye) > 2.5f ||
                            dot(normalize(view.forward), normalize(previousView_.forward)) < .25f ||
                            ((state.flags ^ previous_.flags) & kPathTraced) != 0;
@@ -1063,7 +1063,7 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &activeSet, 0,
                             nullptr);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavePipeline_);
-    for (std::uint32_t i = 0; i < state.wave_steps; ++i) {
+    for (std::uint32_t i = 0; i < state.waveSteps; ++i) {
         memoryBarrier(commandBuffer, prevTraceStages, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
         constants.counters.z = waveTick_ + i;
@@ -1074,7 +1074,7 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     }
     memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, traceStage,
                   VK_ACCESS_SHADER_READ_BIT);
-    constants.counters.z = waveTick_ + state.wave_steps;
+    constants.counters.z = waveTick_ + state.waveSteps;
     push();
 
     if (useComputeBvh) {

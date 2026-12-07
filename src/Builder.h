@@ -81,8 +81,9 @@ class Builder {
 
     // `other` is the far sector of geometry that two sectors share; `slot` and `centre` feed the motion.
     void group(int next, Motion movement = Motion::Fixed, int other = -1, unsigned slot = 0, Vec3 centre = {});
-    // Flat-shaded triangle; the normal follows the winding unless given.
+    // Flat-shaded or smooth per-vertex-normal triangle; the normal follows the winding unless given.
     void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 n);
+    void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 na, Vec3 nb, Vec3 nc);
     void triangle(Finish f, Vec3 a, Vec3 b, Vec3 c) { triangle(f, a, b, c, normalize(cross(b - a, c - a))); }
     void quad(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 d);
     // Axis-aligned box; `solid` also makes it an obstacle.
@@ -92,8 +93,9 @@ class Builder {
         scene.collision.push_back({{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z)},
                                    {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}});
     }
-    // Closed cylinder between two end points; also used for truss members.
-    void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 12);
+    // Closed cylinder between two end points with smooth radial wall normals; also used for truss members.
+    // Fewer than 10 `sides` are raised to 10.
+    void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 16);
     // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
     void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0});
     // Spherical lamp of the current sector; `rgb` is its linear intensity. A flickering lamp has a failing ballast.

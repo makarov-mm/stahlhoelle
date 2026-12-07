@@ -20,8 +20,8 @@ struct Palette {
     Vec3 light;
 };
 
-bool fits_chamber_feature(int room, const Vec3& centre, float halfX, float halfZ);
-void build_chamber(Builder &, int room, const Chamber&, const Palette &);
+bool fitsChamberFeature(int room, const Vec3& centre, float halfX, float halfZ);
+void buildChamber(Builder &, int room, const Chamber&, const Palette &);
 void furnishChamber(Builder &, int room, Chamber, const Palette &, std::size_t firstCollider);
 void foundryFixture(Builder &, const Frame &, unsigned variant);
 void templeMonument(Builder &, const Frame &, unsigned variant);
@@ -33,14 +33,14 @@ void orbitalFixture(Builder &, const Frame &, unsigned variant);
 void infernoFixture(Builder &, const Frame &, unsigned variant);
 void buildBaseWing(Builder &);
 void buildFoundryWing(Builder &);
-void build_temple_wing(Builder &);
+void buildTempleWing(Builder &);
 void buildGlacierWing(Builder &);
 void buildOrbitalWing(Builder &);
 void buildInfernoWing(Builder &);
 void buildCastingFloor(Builder &, int room);
 void buildPumpHall(Builder &, int room, bool arena);
 void buildReservoirWing(Builder &);
-void build_archive_wing(Builder &);
+void buildArchiveWing(Builder &);
 void buildCitadelWing(Builder &);
 
 void dressFoundryRoom(Builder &, int room);
@@ -49,7 +49,7 @@ void dressGlacierRoom(Builder &, int room);
 void dressOrbitalRoom(Builder &, int room);
 void dressInfernoRoom(Builder &, int room);
 void dressReservoirRoom(Builder &, int room);
-void dress_archive_room(Builder &, int room);
+void dressArchiveRoom(Builder &, int room);
 void dressCitadelRoom(Builder &, int room);
 
 void buildWholeCampaign(Builder &);

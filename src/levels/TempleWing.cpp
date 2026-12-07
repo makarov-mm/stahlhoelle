@@ -1,6 +1,6 @@
 #include "../CampaignRooms.h"
 
-void build_temple_wing(Builder &b) {
+void buildTempleWing(Builder &b) {
     constexpr Palette palette {
         .floor = Sandstone, 
         .wall = Mossy, 
@@ -13,9 +13,9 @@ void build_temple_wing(Builder &b) {
         }
     };
 
-    build_chamber(b, sector::processional, Chamber::Gallery, palette);
-    build_chamber(b, sector::offeringHall, Chamber::Arena, palette);
-    build_chamber(b, sector::reliquary, Chamber::Loft, palette);
-    build_chamber(b, sector::scribesGallery, Chamber::Stacks, palette);
-    build_chamber(b, sector::oracle, Chamber::Vault, palette);
+    buildChamber(b, sector::processional, Chamber::Gallery, palette);
+    buildChamber(b, sector::offeringHall, Chamber::Arena, palette);
+    buildChamber(b, sector::reliquary, Chamber::Loft, palette);
+    buildChamber(b, sector::scribesGallery, Chamber::Stacks, palette);
+    buildChamber(b, sector::oracle, Chamber::Vault, palette);
 }

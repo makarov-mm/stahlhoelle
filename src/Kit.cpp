@@ -217,10 +217,10 @@ void crate(Builder &b, Vec3 base, Vec3 size, Finish body) {
 }
 
 void barrelParts(Builder &b, Vec3 base, Finish body) {
-    b.tube(body, base, base + Vec3{0, kBarrelHeight, 0}, .42f, 16);
+    b.tube(body, base, base + Vec3{0, kBarrelHeight, 0}, .42f, 28);
     for (const float y : {.14f, .575f, 1.01f})
-        b.tube(Iron, base + Vec3{0, y - .035f, 0}, base + Vec3{0, y + .035f, 0}, .445f, 16);
-    b.tube(Black, base + Vec3{0, kBarrelHeight, 0}, base + Vec3{0, kBarrelHeight + .012f, 0}, .33f, 16);
+        b.tube(Iron, base + Vec3{0, y - .035f, 0}, base + Vec3{0, y + .035f, 0}, .445f, 28);
+    b.tube(Black, base + Vec3{0, kBarrelHeight, 0}, base + Vec3{0, kBarrelHeight + .012f, 0}, .33f, 28);
 }
 
 void barrel(Builder &b, Vec3 base, Finish body) {
@@ -232,18 +232,19 @@ void looseCrate(Builder &b, Vec3 base, float side, float height) {
 }
 
 void ball(Builder &b, Finish f, Vec3 centre, float r) {
-    constexpr int rings = 12, sides = 20;
-    const auto at = [&](int j, int k) {
+    constexpr int rings = 18, sides = 28;
+    const auto dirAt = [&](int j, int k) -> Vec3 {
         const float p = std::numbers::pi_v<float> * (float(j) / rings - .5f), a = tau * float(k % sides) / sides;
-        return centre + Vec3{r * std::cos(p) * std::cos(a), r * std::sin(p), r * std::cos(p) * std::sin(a)};
+        return {std::cos(p) * std::cos(a), std::sin(p), std::cos(p) * std::sin(a)};
     };
     for (int j = 0; j < rings; ++j)
         for (int k = 0; k < sides; ++k) {
-            const Vec3 a = at(j, k), c = at(j + 1, k + 1);
+            const Vec3 na = dirAt(j, k), nb = dirAt(j, k + 1), nc = dirAt(j + 1, k + 1), nd = dirAt(j + 1, k);
+            const Vec3 a = centre + na * r, c = centre + nc * r;
             if (j > 0)
-                b.triangle(f, a, c, at(j, k + 1));
+                b.triangle(f, a, c, centre + nb * r, na, nc, nb);
             if (j + 1 < rings)
-                b.triangle(f, a, at(j + 1, k), c);
+                b.triangle(f, a, centre + nd * r, c, na, nd, nc);
         }
 }
 

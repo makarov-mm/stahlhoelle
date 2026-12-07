@@ -59,31 +59,31 @@ void Player::move(const Scene &scene, Movement input, float dt) {
         auto d = feet_ - bottom;
         if (std::abs(d.x) > .52f || std::abs(d.z) > .91f || d.y < -.08f || d.y > heightAboveFloor + .09f)
             continue;
-        if (!ladder_direction_) {
+        if (!ladderDirection_) {
             if (input.advance == 0)
                 continue;
             bool enterBelow = d.y < .32f && std::abs(d.z) < .64f && wish.z < -.25f;
             bool enterAbove = d.y > heightAboveFloor - .26f && wish.z > .25f;
             if (!enterBelow && !enterAbove)
                 continue;
-            ladder_direction_ = (input.advance > 0 ? 1 : -1) * (enterAbove ? -1 : 1);
+            ladderDirection_ = (input.advance > 0 ? 1 : -1) * (enterAbove ? -1 : 1);
         }
-        float climb = float((input.advance > 0) - (input.advance < 0)) * ladder_direction_;
+        float climb = float((input.advance > 0) - (input.advance < 0)) * ladderDirection_;
         feet_.z = bottom.z + .10f;
         feet_.y = std::clamp(feet_.y + climb * dt * climbSpeed, bottom.y, bottom.y + heightAboveFloor);
         if (climb > 0 && feet_.y >= bottom.y + heightAboveFloor - .01f) {
             feet_.z = bottom.z - .79f;
-            ladder_direction_ = 0;
+            ladderDirection_ = 0;
         }
         if (climb < 0 && feet_.y <= bottom.y + .02f) {
             feet_.z = bottom.z + .92f;
-            ladder_direction_ = 0;
+            ladderDirection_ = 0;
         }
         vertical_ = 0;
         grounded_ = true;
         return;
     }
-    ladder_direction_ = 0;
+    ladderDirection_ = 0;
 
     // Moves along one axis unless something is in the way; low obstacles are stepped onto.
     const auto slide = [&](const Vec3 delta) {
@@ -172,7 +172,7 @@ CameraView Player::view(float aspect, float alpha, float tanHalfFov) const {
     const Vec3 r = normalize(cross(f, {0, 1, 0}));
     const Vec3 eyeBase =
         previousEyeBase_ + (feet_ + Vec3{0, stairOffset_, 0} - previousEyeBase_) * std::clamp(alpha, 0.f, 1.f);
-    return {.eye = eyeBase + Vec3{0, k_eye_height, 0},
+    return {.eye = eyeBase + Vec3{0, kEyeHeight, 0},
             .forward = f,
             .right = r * (tanHalfFov * aspect),
             .up = cross(r, f) * tanHalfFov};

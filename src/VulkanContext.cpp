@@ -27,6 +27,10 @@ constexpr std::array kRtDeviceExtensions{
     VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
 };
 
+// The scene with subdivided characters was measured at about 4 GB, so it wants a card of 8 GB, which reports
+// a little less than that.
+constexpr VkDeviceSize kAmpleVideoMemory = VkDeviceSize{7168} << 20;
+
 constexpr std::array kComputeDeviceExtensions{
     VK_KHR_SWAPCHAIN_EXTENSION_NAME,
 };
@@ -201,6 +205,7 @@ void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
 
     // Prefer a discrete GPU, and prefer hardware ray tracing when allowed and supported.
     int bestScore = -1;
+    bool discrete = false;
     for (VkPhysicalDevice device : devices) {
         VkPhysicalDeviceProperties properties;
         vkGetPhysicalDeviceProperties(device, &properties);
@@ -219,6 +224,7 @@ void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
             physicalDevice_ = device;
             queueFamily_ = *family;
             hardwareRayTracing_ = rt;
+            discrete = properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
             deviceName_ = properties.deviceName;
             deviceKey_ = std::format("{:04x}:{:04x}:{:08x}", properties.vendorID, properties.deviceID,
                                      properties.driverVersion);
@@ -241,7 +247,16 @@ void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
         rayTracingProperties_.pNext = nullptr;
     }
     vkGetPhysicalDeviceMemoryProperties(physicalDevice_, &memoryProperties_);
-    std::println("GPU: {} ({})", deviceName_, hardwareRayTracing_ ? "hardware RT" : "compute BVH");
+    // The largest device-local heap is the video memory; an integrated GPU reports shared system memory there.
+    VkDeviceSize videoMemory = 0;
+    for (std::uint32_t i = 0; i < memoryProperties_.memoryHeapCount; ++i) {
+        const VkMemoryHeap &heap = memoryProperties_.memoryHeaps[i];
+        if (heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+            videoMemory = std::max(videoMemory, heap.size);
+    }
+    ampleVideoMemory_ = discrete && videoMemory >= kAmpleVideoMemory;
+    std::println("GPU: {} ({}, {} MB)", deviceName_, hardwareRayTracing_ ? "hardware RT" : "compute BVH",
+                 videoMemory >> 20);
 }
 
 void VulkanContext::createDevice() {

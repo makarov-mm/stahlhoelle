@@ -21,7 +21,7 @@ class Swapchain {
     // Signalled when rendering into image `index` finishes; waited on by present.
     // Per image rather than per frame: presentation may still hold the semaphore
     // when the next frame starts.
-    [[nodiscard]] VkSemaphore render_finished(std::uint32_t index) const { return render_finished_[index]; }
+    [[nodiscard]] VkSemaphore renderFinished(std::uint32_t index) const { return renderFinished_[index]; }
 
   private:
     const VulkanContext &context_;
@@ -29,5 +29,5 @@ class Swapchain {
     VkExtent2D extent_{};
     UniqueSwapchain swapchain_;
     std::vector<VkImage> images_;
-    std::vector<UniqueSemaphore> render_finished_;
+    std::vector<UniqueSemaphore> renderFinished_;
 };

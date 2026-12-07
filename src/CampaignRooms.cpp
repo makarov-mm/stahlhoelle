@@ -2,7 +2,7 @@
 #include "Items.h"
 
 namespace {
-    void freight_lift(Builder &b, const Vec3& base, float slide = 0) {
+    void freightLift(Builder &b, const Vec3& base, float slide = 0) {
         const auto index = static_cast<unsigned>(b.scene.lifts.size());
         b.scene.lifts.push_back({b.scene.collision.size(), base.y, 0, 0, slide, base.x, 0, 0});
         b.group(b.room, Motion::Lift, -1, index);
@@ -11,7 +11,7 @@ namespace {
         b.group(b.room);
     }
 
-    void inspection_glass(Builder &b, const Frame &wall) {
+    void inspectionGlass(Builder &b, const Frame &wall) {
         const float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
         b.box(Iron, wall.at(along, 3.8f, .12f), wall.size(4.5f, 2.4f, .18f));
         b.box(Silver, wall.at(along, 3.8f, .24f), wall.size(4.26f, 2.16f, .055f));
@@ -23,7 +23,7 @@ namespace {
 }
 
 // Keep full-size set pieces out of door landings and the passage between a hall and its bay.
-bool fits_chamber_feature(int room, const Vec3& centre, float halfX, float halfZ) {
+bool fitsChamberFeature(int room, const Vec3& centre, float halfX, float halfZ) {
     if (currentLayout < LayoutVersion::Compact)
         return true;
 
@@ -53,7 +53,7 @@ bool fits_chamber_feature(int room, const Vec3& centre, float halfX, float halfZ
     return !touches(mid.x, mid.z, join.alongX ? 1.f : 1.65f, join.alongX ? 1.65f : 1.f);
 }
 
-void build_chamber(Builder &b, const int room, const Chamber& type, const Palette &p) {
+void buildChamber(Builder &b, const int room, const Chamber& type, const Palette &p) {
     b.group(room);
     const Sector &s = sectors[room];
     const Vec3 c = s.centre() + Vec3 { .x = 0, .y = floorY, .z = 0 };
@@ -76,9 +76,9 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
 
     const Frame back = wallFrame(room, Side::zHi);
     const bool furnished = currentLayout >= LayoutVersion::Furnished;
-    const Frame sign_face = furnished ? facing(back.at(0, 0, .23f), back.n) : back;
+    const Frame signFace = furnished ? facing(back.at(0, 0, .23f), back.n) : back;
 
-    plaque(b, s.name, sign_face, 0, s.roof - 1, .095f);
+    plaque(b, s.name, signFace, 0, s.roof - 1, .095f);
     hangingLamp(b, c + Vec3{-3, 4.7f, 0}, s.roof, true, p.lamp, p.light);
     wallLamp(b, wallFrame(room, intactSide), currentLayout != LayoutVersion::Wings ? 8.f : 5.f, 4, p.lamp, p.light * .55f);
     if (!furnished || type == Chamber::Loft || type == Chamber::Ferry || type == Chamber::Tanks) {
@@ -92,7 +92,7 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
             desk(b, facing(c + Vec3{4, 0, 6}, {0, 0, -1}), Jade);
             rack(b, facing(c + Vec3{-6, 0, 7}, {0, 0, -1}));
         }
-        inspection_glass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
+        inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
 
     case Chamber::Gallery:
@@ -111,7 +111,7 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
         // Keep the landing and its feet inside the main hall, clear of the bay entrance.
         const Vec3 origin = currentLayout >= LayoutVersion::Shaped && s.compound() ? c + Vec3{2.5f, 0, 1.5f} : c;
         deck(b, origin.x - 8, origin.x - 3, origin.z - 8, origin.z - 4, floorY + 3.15f, floorY);
-        freight_lift(b, origin + Vec3{-1.58f, 0, -6});
+        freightLift(b, origin + Vec3{-1.58f, 0, -6});
         break;
     }
 
@@ -119,7 +119,7 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
         deck(b, c.x - 9, c.x - 5, c.z - 8, c.z - 4, floorY + 3.15f, floorY);
         ladder(b, c + Vec3{-7, 0, -3.52f});
         deck(b, c.x + 5, c.x + 9, c.z - 8, c.z - 4, floorY + 3.15f, floorY);
-        freight_lift(b, c + Vec3{-3.58f, 2.95f, -6}, 7.16f);
+        freightLift(b, c + Vec3{-3.58f, 2.95f, -6}, 7.16f);
         break;
 
     case Chamber::Pool:
@@ -140,8 +140,8 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
         if (currentLayout < LayoutVersion::Compact)
             b.scene.props.push_back(
                 {s.level == 3 ? Prop::Kind::Crystal : Prop::Kind::Relic, c + Vec3{5, 0, -4}, .7f, 1.55f});
-        if (currentLayout >= LayoutVersion::Branched && !fits_chamber_feature(room, c + Vec3{-6, 0, 4}, 2.4f, 2.4f)) {
-            inspection_glass(b, s.compound() ? wallFrame(room, intactSide) : back);
+        if (currentLayout >= LayoutVersion::Branched && !fitsChamberFeature(room, c + Vec3{-6, 0, 4}, 2.4f, 2.4f)) {
+            inspectionGlass(b, s.compound() ? wallFrame(room, intactSide) : back);
             break;
         }
         if (furnished && (s.level == 2 || s.level == 8))
@@ -150,13 +150,13 @@ void build_chamber(Builder &b, const int room, const Chamber& type, const Palett
             archiveIsland(b, c + Vec3{-6, 0, 4}, 1);
         else
             desk(b, facing(c + Vec3{-6, 0, 4}, {1, 0, 0}), Amber);
-        inspection_glass(b, s.compound() ? wallFrame(room, intactSide) : back);
+        inspectionGlass(b, s.compound() ? wallFrame(room, intactSide) : back);
         break;
 
     case Chamber::Tanks:
         for (float side : {-6.f, 6.f}) {
             const Vec3 foot = c + Vec3{side, 0, 3};
-            if (!fits_chamber_feature(room, foot, 1.45f, 1.45f))
+            if (!fitsChamberFeature(room, foot, 1.45f, 1.45f))
                 continue;
             b.tube(p.trim, foot, foot + Vec3{0, 3.5f, 0}, 1.45f, 18);
             b.block(foot - Vec3{1.4f, 0, 1.4f}, foot + Vec3{1.4f, 3.5f, 1.4f});

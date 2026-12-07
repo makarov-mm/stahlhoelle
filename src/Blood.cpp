@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace {
-    constexpr std::size_t no_box = ~std::size_t{};
+    constexpr std::size_t noBox = ~std::size_t{};
 }
 
 void Effects::bleed(Vec3 wound, Vec3 direction) {
@@ -32,13 +32,13 @@ void Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, i
         const auto &p = scene.placements[scene.slots.props + prop];
         s.point = p.toLocal(s.point - p.origin);
         s.normal = p.toLocal(normal);
-    } else if (collider != no_box)
+    } else if (collider != noBox)
         s.surfaceOrigin = scene.collision[collider].lo;
 
-    show_stain(scene, i);
+    showStain(scene, i);
 }
 
-void Effects::show_stain(Scene &scene, unsigned i) const {
+void Effects::showStain(Scene &scene, unsigned i) const {
     const Stain &s = stains_[i];
     Vec3 at = s.point, n = s.normal;
 
@@ -51,7 +51,7 @@ void Effects::show_stain(Scene &scene, unsigned i) const {
         decal.shown = p.shown;
         at = p.origin + p.toWorld(at);
         n = normalize(p.toWorld(n));
-    } else if (s.collider != no_box)
+    } else if (s.collider != noBox)
         at = at + (scene.collision[s.collider].lo - s.surfaceOrigin);
 
     decal.room = sectorAt(at);
@@ -67,10 +67,10 @@ void Effects::show_stain(Scene &scene, unsigned i) const {
     scene.place(scene.slots.stains + i, decal);
 }
 
-void Effects::blood_step(Scene &scene, float dt) {
+void Effects::bloodStep(Scene &scene, float dt) {
     for (unsigned i = 0; i < kStains; ++i)
-        if (stains_[i].size > 0 && (stains_[i].prop >= 0 || stains_[i].collider != no_box))
-            show_stain(scene, i);
+        if (stains_[i].size > 0 && (stains_[i].prop >= 0 || stains_[i].collider != noBox))
+            showStain(scene, i);
 
     for (unsigned i = 0; i < kDrops; ++i) {
         auto &[at, velocity, life] = drops_[i];
@@ -143,6 +143,6 @@ void Effects::track(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
         .z = velocity.z / speed
     };
 
-    show_stain(scene, index);
+    showStain(scene, index);
     tread_ *= .81f;
 }

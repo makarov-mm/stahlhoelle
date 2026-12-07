@@ -20,7 +20,7 @@ namespace physics {
 
         struct Point {
             Vec2 p;
-            double penetration{}, vn0{}, normal{}, tangent{}, mass_n{}, mass_t{}, bias{};
+            double penetration{}, vn0{}, normal{}, tangent{}, massN{}, massT{}, bias{};
         };
 
         struct Contact {
@@ -41,12 +41,12 @@ namespace physics {
             Body *a{}, *b{};
         };
 
-        [[nodiscard]] static std::uint64_t pair_key(const Body &a, const Body &b);
-        void find_candidates(std::span<Body *const> bodies);
+        [[nodiscard]] static std::uint64_t pairKey(const Body &a, const Body &b);
+        void findCandidates(std::span<Body *const> bodies);
         void collide(Body &a, Body &b);
-        void prepare_contacts(double dt);
-        void solve_contacts();
-        void store_impulses();
+        void prepareContacts(double dt);
+        void solveContacts();
+        void storeImpulses();
         static void integrate(std::span<Body *const> bodies, double dt);
 
         std::vector<Contact> contacts_;

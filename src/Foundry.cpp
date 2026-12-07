@@ -394,8 +394,6 @@ namespace {
         plaque(b, "CRYPT", wallFrame(id, Side::zHi), 0, 7.2f, .2f);
     }
 
-}
-
 void buildRailYard(Builder &b) {
     constexpr int id = sector::railyard;
     const Sector &s = sectors[id];
@@ -536,6 +534,8 @@ void buildStables(Builder &b) {
     }
 }
 
+} // namespace
+
 void foundryFixture(Builder &b, const Frame &f, unsigned variant) {
     switch (variant % 3) {
     case 0:
@@ -562,7 +562,7 @@ void dressFoundryRoom(Builder &b, int room) {
     const auto &s = sectors[room];
     const auto hall = s.hall();
     const Vec3 at{hall.x0 + 4, floorY, hall.z0 + 3};
-    if (fits_chamber_feature(room, at, 2.7f, 2.2f))
+    if (fitsChamberFeature(room, at, 2.7f, 2.2f))
         furnace(b, at, {0, 0, 1}, s.roof);
 }
 

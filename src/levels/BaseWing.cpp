@@ -13,9 +13,9 @@ void buildBaseWing(Builder &b) {
         }
     };
 
-    build_chamber(b, sector::signalRelay, Chamber::Workshop, palette);
-    build_chamber(b, sector::switchyard, Chamber::Machinery, palette);
-    build_chamber(b, sector::cableGallery, Chamber::Loft, palette);
-    build_chamber(b, sector::batteryVault, Chamber::Tanks, palette);
-    build_chamber(b, sector::dispatch, Chamber::Vault, palette);
+    buildChamber(b, sector::signalRelay, Chamber::Workshop, palette);
+    buildChamber(b, sector::switchyard, Chamber::Machinery, palette);
+    buildChamber(b, sector::cableGallery, Chamber::Loft, palette);
+    buildChamber(b, sector::batteryVault, Chamber::Tanks, palette);
+    buildChamber(b, sector::dispatch, Chamber::Vault, palette);
 }

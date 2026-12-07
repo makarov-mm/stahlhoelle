@@ -142,6 +142,9 @@ bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
         renderScale = kScales[static_cast<std::size_t>(next)];
         break;
     }
+    case CharacterDetail:
+        smoothCharacters = !usesSmoothCharacters(caps);
+        break;
     case Brightness:
         if (delta != 0)
             brightness = std::clamp(brightness + delta * 10, 50, 150);
@@ -190,6 +193,11 @@ std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps)
     rows.push_back(entry(RenderMode, "RENDER MODE", pathTraced ? "PATH TRACE" : "LIVE RT"));
     rows.push_back(entry(AntiAliasingMode, "ANTI-ALIASING", aaLabel, aaAdjustable));
     rows.push_back(entry(Upscaling, "UPSCALING", scaleName(renderScale)));
+    // The levels in memory keep the meshes they were built with until they are built again.
+    const bool smooth = usesSmoothCharacters(caps);
+    rows.push_back(entry(CharacterDetail, "CHARACTER DETAIL",
+                         std::format("{}{}", smooth ? "HIGH" : "LOW",
+                                     smooth != caps.smoothCharactersLoaded ? " (RESTART)" : "")));
     rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));
     rows.push_back(entry(CrosshairStyle, "CROSSHAIR", crosshairName(crosshair)));
     rows.push_back(entry(ShowFps, "SHOW FPS", onOff(showFps)));
@@ -248,6 +256,8 @@ bool Settings::load(const fs::path &directory) {
             loaded.crosshair = static_cast<Crosshair>(std::clamp(value, 0, 2));
         else if (key == "show_fps")
             loaded.showFps = value != 0;
+        else if (key == "smooth_characters")
+            loaded.smoothCharacters = value != 0;
     }
     loaded.clamp();
     *this = loaded;
@@ -291,6 +301,9 @@ bool Settings::save(const fs::path &directory) const {
             clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0, clean.pathTraced ? 1 : 0,
             static_cast<unsigned>(clean.antiAliasing), clean.renderScale, clean.brightness,
             static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
+        // Left out while the GPU decides, so that a new GPU gets its own default.
+        if (clean.smoothCharacters)
+            out << std::format("smooth_characters {}\n", *clean.smoothCharacters ? 1 : 0);
         out.flush();
         if (!out) {
             out.close();

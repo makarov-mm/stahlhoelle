@@ -19,8 +19,8 @@ vec3 safeInvDir(vec3 d) {
 }
 
 float hitAabb(BvhNode node,vec3 o,vec3 invD,float tMin,float tMax) {
-    vec3 t0=(node.lo.xyz-o)*invD;
-    vec3 t1=(node.hi.xyz-o)*invD;
+    vec3 t0=(vec3(node.loX,node.loY,node.loZ)-o)*invD;
+    vec3 t1=(vec3(node.hiX,node.hiY,node.hiZ)-o)*invD;
     vec3 lo=min(t0,t1),hi=max(t0,t1);
     float enter=max(max(tMin,lo.x),max(lo.y,lo.z));
     float leave=min(min(tMax,hi.x),min(hi.y,hi.z));
@@ -52,9 +52,9 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
 
     for(;;) {
         BvhNode tnode=bvhNodes[tlasCur];
-        uint tCount=uint(tnode.hi.w);
+        uint tCount=tnode.primCount;
         if(tCount>0u) {
-            uint firstInst=uint(tnode.lo.w);
+            uint firstInst=tnode.leftOrFirst;
             for(uint k=0u;k<tCount;k++) {
                 BvhInstance inst=bvhInstances[firstInst+k];
                 if((inst.info.z&mask)==0u) continue;
@@ -72,9 +72,9 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                 int blasTop=0;
                 for(;;) {
                     BvhNode bnode=bvhNodes[bCur];
-                    uint bCount=uint(bnode.hi.w);
+                    uint bCount=bnode.primCount;
                     if(bCount>0u) {
-                        uint firstTri=uint(bnode.lo.w);
+                        uint firstTri=bnode.leftOrFirst;
                         for(uint j=0u;j<bCount;j++) {
                             BvhTri tri=bvhTris[firstTri+j];
                             vec3 e1=tri.e1.xyz,e2=tri.e2.xyz;
@@ -82,7 +82,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                             float det=dot(e1,h);
                             if(abs(det)<1e-8) continue;
                             float invDet=1./det;
-                            vec3 s=oObj-tri.v0.xyz;
+                            vec3 s=oObj-vec3(tri.v0x,tri.v0y,tri.v0z);
                             float u=dot(s,h)*invDet;
                             if(u<0.||u>1.) continue;
                             vec3 q=cross(s,e1);
@@ -92,12 +92,12 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                             if(t>=eps&&t<closestT) {
                                 closestT=t;
                                 bestInst=firstInst+k;
-                                bestPrim=uint(tri.v0.w);
+                                bestPrim=tri.primId;
                                 bestBary=vec2(u,v);
                             }
                         }
                     } else {
-                        uint left=uint(bnode.lo.w),right=left+1u;
+                        uint left=bnode.leftOrFirst,right=left+1u;
                         float tL=hitAabb(bvhNodes[left],oObj,objInvD,eps,closestT);
                         float tR=hitAabb(bvhNodes[right],oObj,objInvD,eps,closestT);
                         if(tL>=0.&&tR>=0.) {
@@ -123,7 +123,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                 }
             }
         } else {
-            uint left=uint(tnode.lo.w),right=left+1u;
+            uint left=tnode.leftOrFirst,right=left+1u;
             float tL=hitAabb(bvhNodes[left],o,worldInvD,eps,closestT);
             float tR=hitAabb(bvhNodes[right],o,worldInvD,eps,closestT);
             if(tL>=0.&&tR>=0.) {
@@ -168,9 +168,9 @@ bool visible(vec3 o,vec3 d,float distance) {
 
     for(;;) {
         BvhNode tnode=bvhNodes[tlasCur];
-        uint tCount=uint(tnode.hi.w);
+        uint tCount=tnode.primCount;
         if(tCount>0u) {
-            uint firstInst=uint(tnode.lo.w);
+            uint firstInst=tnode.leftOrFirst;
             for(uint k=0u;k<tCount;k++) {
                 BvhInstance inst=bvhInstances[firstInst+k];
                 if((inst.info.z&33u)==0u) continue;
@@ -188,9 +188,9 @@ bool visible(vec3 o,vec3 d,float distance) {
                 int blasTop=0;
                 for(;;) {
                     BvhNode bnode=bvhNodes[bCur];
-                    uint bCount=uint(bnode.hi.w);
+                    uint bCount=bnode.primCount;
                     if(bCount>0u) {
-                        uint firstTri=uint(bnode.lo.w);
+                        uint firstTri=bnode.leftOrFirst;
                         for(uint j=0u;j<bCount;j++) {
                             BvhTri tri=bvhTris[firstTri+j];
                             vec3 e1=tri.e1.xyz,e2=tri.e2.xyz;
@@ -198,7 +198,7 @@ bool visible(vec3 o,vec3 d,float distance) {
                             float det=dot(e1,h);
                             if(abs(det)<1e-8) continue;
                             float invDet=1./det;
-                            vec3 s=oObj-tri.v0.xyz;
+                            vec3 s=oObj-vec3(tri.v0x,tri.v0y,tri.v0z);
                             float u=dot(s,h)*invDet;
                             if(u<0.||u>1.) continue;
                             vec3 q=cross(s,e1);
@@ -208,7 +208,7 @@ bool visible(vec3 o,vec3 d,float distance) {
                             if(t>=eps&&t<=tMax) return false;
                         }
                     } else {
-                        uint left=uint(bnode.lo.w),right=left+1u;
+                        uint left=bnode.leftOrFirst,right=left+1u;
                         float tL=hitAabb(bvhNodes[left],oObj,objInvD,eps,tMax);
                         float tR=hitAabb(bvhNodes[right],oObj,objInvD,eps,tMax);
                         if(tL>=0.&&tR>=0.) {
@@ -227,7 +227,7 @@ bool visible(vec3 o,vec3 d,float distance) {
                 }
             }
         } else {
-            uint left=uint(tnode.lo.w),right=left+1u;
+            uint left=tnode.leftOrFirst,right=left+1u;
             float tL=hitAabb(bvhNodes[left],o,worldInvD,eps,tMax);
             float tR=hitAabb(bvhNodes[right],o,worldInvD,eps,tMax);
             if(tL>=0.&&tR>=0.) {

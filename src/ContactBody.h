@@ -56,7 +56,7 @@ namespace physics {
     struct Body {
         Vec2 p{}, v{};
         double angle{}, w{}, invMass{}, invI{}, halfW{.9}, halfH{2.1}, radius{.32};
-        double friction{.45}, restitution{.15}, height{}, vertical_extent{1.6};
+        double friction{.45}, restitution{.15}, height{}, verticalExtent{1.6};
         bool circle{}, sleeping{};
         double sleepTimer{};
         std::uint32_t id{}; // unique within a world; keys the warm-start cache
@@ -70,14 +70,14 @@ namespace physics {
 
         [[nodiscard]] constexpr Vec2 velocityAt(Vec2 point) const { return v + perpendicular(point - p) * w; }
 
-        constexpr void apply_impulse(Vec2 impulse, Vec2 offset = {}) {
+        constexpr void applyImpulse(Vec2 impulse, Vec2 offset = {}) {
             wake();
             v += impulse * invMass;
             w += cross(offset, impulse) * invI;
         }
 
         // Also sets the moment of inertia of a uniform box; zero or less makes the body static.
-        constexpr void set_mass(double kilograms) {
+        constexpr void setMass(double kilograms) {
             invMass = kilograms > 0 ? 1 / kilograms : 0;
             invI = kilograms > 0 ? 3 / (kilograms * (halfW * halfW + halfH * halfH)) : 0;
         }

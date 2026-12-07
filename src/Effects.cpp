@@ -112,7 +112,7 @@ void Effects::shatter(Vec3 centre, bool ice) {
 }
 
 void Effects::tick(Scene &scene, float dt) {
-    blood_step(scene, dt);
+    bloodStep(scene, dt);
     for (std::size_t i = 0; i < puffs_.size(); ++i) {
         Puff &p = puffs_[i];
         Placement placement{};

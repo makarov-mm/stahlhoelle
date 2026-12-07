@@ -11,7 +11,7 @@ namespace {
     constexpr LONG kMinTrackSize = 160;            // keeps the swapchain from degenerating
     constexpr LPARAM kKeyRepeat = LPARAM{1} << 30; // WM_KEYDOWN: the key was already down
 
-    bool frame_size_for_client(RECT client, UINT dpi, SIZE &size) {
+    bool frameSizeForClient(RECT client, UINT dpi, SIZE &size) {
         if (!AdjustWindowRectExForDpi(&client, kStyle, FALSE, 0, dpi))
             return false;
 
@@ -26,7 +26,7 @@ namespace {
 
 Window::Window(std::wstring_view title, int width, int height, bool hidden, bool startFullscreen)
     : instance_{GetModuleHandleW(nullptr)} {
-    const WNDCLASSEXW window_class{
+    const WNDCLASSEXW windowClass{
         .cbSize = sizeof(WNDCLASSEXW),
         .lpfnWndProc = windowProc,
         .hInstance = instance_,
@@ -35,7 +35,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
         .lpszClassName = kClassName,
     };
 
-    if (!RegisterClassExW(&window_class))
+    if (!RegisterClassExW(&windowClass))
         throw std::runtime_error("RegisterClassExW failed");
 
     // The destructor does not run if the constructor throws.
@@ -47,7 +47,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
             throw std::runtime_error("CreateWindowExW failed");
 
         // Windows has now picked the startup monitor. Only the non-client frame scales with its DPI.
-        if (SIZE frame{}; !frame_size_for_client({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) || !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
+        if (SIZE frame{}; !frameSizeForClient({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) || !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
             throw std::runtime_error("Could not set the initial client size");
 
         const RAWINPUTDEVICE mouse {
@@ -69,7 +69,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
             setFullscreen(true);
         captureOnFocus_ = true;
         ShowWindow(hwnd_, SW_SHOW);
-        capture_mouse_if_focused();
+        captureMouseIfFocused();
     }
 }
 
@@ -78,7 +78,7 @@ Window::~Window() {
 }
 
 void Window::destroy() noexcept {
-    grab_mouse(false);
+    grabMouse(false);
 
     if (hwnd_)
         DestroyWindow(hwnd_);
@@ -86,7 +86,7 @@ void Window::destroy() noexcept {
     UnregisterClassW(kClassName, instance_);
 }
 
-bool Window::process_messages() {
+bool Window::processMessages() {
     MSG message;
 
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -98,16 +98,16 @@ bool Window::process_messages() {
     }
 
     if (open_ && captureOnFocus_)
-        capture_mouse_if_focused();
+        captureMouseIfFocused();
 
     return open_;
 }
 
-void Window::wait_for_messages() {
+void Window::waitForMessages() {
     WaitMessage();
 }
 
-Input Window::take_input() {
+Input Window::takeInput() {
     return std::exchange(input_, {});
 }
 
@@ -123,18 +123,18 @@ UINT Window::height() const {
     return static_cast<UINT>(rect.bottom - rect.top);
 }
 
-bool Window::confirm_restart() {
+bool Window::confirmRestart() {
     const bool captured = grabbed_;
-    grab_mouse(false);
+    grabMouse(false);
     const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?", L"Restart Verhängnis", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
 
     if (captured && GetForegroundWindow() == hwnd_)
-        grab_mouse(true);
+        grabMouse(true);
 
     return choice == IDYES;
 }
 
-void Window::set_title(const std::wstring &title) const {
+void Window::setTitle(const std::wstring &title) const {
     SetWindowTextW(hwnd_, title.c_str());
 }
 
@@ -150,7 +150,7 @@ LRESULT CALLBACK Window::windowProc(HWND hwnd, UINT message, WPARAM wParam, LPAR
     if (!self)
         return DefWindowProcW(hwnd, message, wParam, lParam);
 
-    const LRESULT result = self->handle_message(message, wParam, lParam);
+    const LRESULT result = self->handleMessage(message, wParam, lParam);
 
     if (message == WM_NCDESTROY) { // the last message: the handle is gone
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
@@ -182,17 +182,17 @@ void Window::setFullscreen(bool on) {
 
     // The mouse is confined to the client area, which has just changed.
     if (std::exchange(grabbed_, false))
-        grab_mouse(true);
+        grabMouse(true);
 }
 
-void Window::capture_mouse_if_focused() {
+void Window::captureMouseIfFocused() {
     if (GetForegroundWindow() == hwnd_ && IsWindowVisible(hwnd_)) {
-        grab_mouse(true);
+        grabMouse(true);
         captureOnFocus_ = !grabbed_;
     }
 }
 
-void Window::grab_mouse(bool on) {
+void Window::grabMouse(bool on) {
     if (on == grabbed_)
         return;
 
@@ -224,11 +224,11 @@ void Window::grab_mouse(bool on) {
     }
 }
 
-void Window::on_key_down(WPARAM key) {
+void Window::onKeyDown(WPARAM key) {
     switch (key) {
     case VK_ESCAPE:
         // Gives the mouse back and opens the menu, or leaves a page of it.
-        grab_mouse(false);
+        grabMouse(false);
         input_.back = true;
         break;
     case VK_RETURN:
@@ -310,7 +310,7 @@ void Window::on_key_down(WPARAM key) {
     }
 }
 
-void Window::paint_progress(HDC dc) const {
+void Window::paintProgress(HDC dc) const {
     RECT client{};
     GetClientRect(hwnd_, &client);
     const int width = client.right, height = client.bottom;
@@ -346,29 +346,29 @@ void Window::paint_progress(HDC dc) const {
         DeleteObject(font);
     };
     write(L"VERHÄNGNIS", height / 9, height * 36 / 100, RGB(255, 204, 107));
-    write(loading_text_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
+    write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
 }
 
-void Window::show_progress(float fraction, std::wstring_view what) {
+void Window::showProgress(float fraction, std::wstring_view what) {
     loading_ = fraction;
-    loading_text_ = what;
+    loadingText_ = what;
 
     if (const HDC dc = GetDC(hwnd_)) {
-        paint_progress(dc);
+        paintProgress(dc);
         ReleaseDC(hwnd_, dc);
     }
 
-    process_messages();
+    processMessages();
     input_ = {}; // keys pressed while loading are not meant for the game
 }
 
-LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
+LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_PAINT:
         // Until the game draws the window, Windows asks for the loading picture whenever it is uncovered.
         if (loading_ >= 0) {
             PAINTSTRUCT paint{};
-            paint_progress(BeginPaint(hwnd_, &paint));
+            paintProgress(BeginPaint(hwnd_, &paint));
             EndPaint(hwnd_, &paint);
             return 0;
         }
@@ -384,7 +384,7 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         if (!(lParam & kKeyRepeat) || wParam == VK_UP || wParam == VK_DOWN || wParam == VK_LEFT ||
             wParam == VK_RIGHT || wParam == VK_OEM_PLUS || wParam == VK_OEM_MINUS || wParam == VK_ADD ||
             wParam == VK_SUBTRACT || wParam == VK_PRIOR || wParam == VK_NEXT)
-            on_key_down(wParam);
+            onKeyDown(wParam);
         return 0;
     case WM_SYSKEYDOWN:
         if (wParam == VK_RETURN && !(lParam & kKeyRepeat)) { // Alt+Enter
@@ -396,7 +396,7 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         if (grabbed_)
             input_.fire = true;
         else
-            grab_mouse(true);
+            grabMouse(true);
         return 0;
     case WM_MOUSEWHEEL: {
         wheelRemainder_ += GET_WHEEL_DELTA_WPARAM(wParam);
@@ -407,15 +407,15 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
     }
     case WM_SETFOCUS:
         if (captureOnFocus_)
-            capture_mouse_if_focused();
+            captureMouseIfFocused();
         break;
     case WM_CAPTURECHANGED:
         if (grabbed_ && !cursorClipped_ && reinterpret_cast<HWND>(lParam) != hwnd_)
-            grab_mouse(false);
+            grabMouse(false);
         break;
     case WM_KILLFOCUS:
     case WM_ENTERSIZEMOVE:
-        grab_mouse(false);
+        grabMouse(false);
         wheelRemainder_ = 0;
         input_ = {};
         return 0;
@@ -443,7 +443,7 @@ LRESULT Window::handle_message(UINT message, WPARAM wParam, LPARAM lParam) {
         // Keep the client area, not the frame, at the same pixel size on a monitor with another DPI.
         RECT client{};
         if (!IsZoomed(hwnd_) && GetClientRect(hwnd_, &client) &&
-            frame_size_for_client(client, static_cast<UINT>(wParam), *reinterpret_cast<SIZE *>(lParam)))
+            frameSizeForClient(client, static_cast<UINT>(wParam), *reinterpret_cast<SIZE *>(lParam)))
             return TRUE;
         break;
     }
@@ -472,11 +472,14 @@ std::wstring widen(std::string_view utf8) {
     return result;
 }
 
-std::filesystem::path resource_directory() {
+std::filesystem::path resourceDirectory() {
     std::wstring path(MAX_PATH, L'\0');
 
     for (;;) {
         const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+
+        if (length == 0)
+            throw std::runtime_error("GetModuleFileNameW failed");
 
         if (length < path.size()) {
             path.resize(length);
@@ -496,6 +499,6 @@ bool Window::held(HeldKey key) const {
     return (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
 }
 
-void Window::warn_save() const {
+void Window::warnSave() const {
     MessageBoxW(hwnd_, L"Could not write the game save. Check available disk space and folder access.", L"Verhängnis / save", MB_OK | MB_ICONWARNING);
 }

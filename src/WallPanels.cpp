@@ -1,4 +1,5 @@
 #include "Scene.h"
+#include "Skin.h"
 
 #include <algorithm>
 #include <array>
@@ -53,12 +54,10 @@ std::vector<std::uint32_t> readPixels(const std::filesystem::path &path, unsigne
 }
 #endif
 Skin appendPanel(Scene &scene, const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h) {
-    Skin skin{static_cast<std::uint32_t>(scene.texels.size()), w, h};
-    for (auto pixel : pixels) {
-        const unsigned r = pixel & 255u, g = (pixel >> 8) & 255u, b = (pixel >> 16) & 255u;
-        const unsigned height = (r * 3 + g * 6 + b) / 20;
-        scene.texels.push_back((pixel & 0xffffffu) | (height << 24));
-    }
+    constexpr unsigned kPanelScale = 4;
+    const auto refined = refineRgba(pixels, w, h, kPanelScale);
+    Skin skin{static_cast<std::uint32_t>(scene.texels.size()), w * kPanelScale, h * kPanelScale};
+    scene.texels.insert(scene.texels.end(), refined.begin(), refined.end());
     return skin;
 }
 #ifdef _WIN32

@@ -248,7 +248,7 @@ void Deathmatch::collect(Station &s, Scene &scene, float dt) {
         const auto i = supplies_[n];
         const auto &p = pickups[i];
         refill_[n] = std::max(0.f, refill_[n] - dt);
-        for (int id = 0; !refill_[n] && id < participants; ++id) {
+        for (int id = 0; refill_[n] <= 0.f && id < participants; ++id) {
             if (!alive(id) || length(position(id) - p.at) > 1.1f)
                 continue;
             const Weapon before = s.loadout.weapon;

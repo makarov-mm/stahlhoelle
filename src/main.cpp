@@ -252,7 +252,7 @@ std::filesystem::path nextPhotoScreenshotPath(const std::filesystem::path &saveD
     if (const char *home = std::getenv("HOME"); home && *home)
         dir = fs::path(home) / "Pictures/Verhaengnis";
 #else
-    fs::path dir = resource_directory() / "screenshots";
+    fs::path dir = resourceDirectory() / "screenshots";
 #endif
     fs::create_directories(dir, ec);
     if (ec && !saveDir.empty()) {
@@ -273,16 +273,16 @@ std::filesystem::path nextPhotoScreenshotPath(const std::filesystem::path &saveD
 
 void run(const Options &opt) {
     if (opt.checkDeathmatch) {
-        check_deathmatch(resource_directory() / "assets", opt.seed.value_or(173), opt.captureLevel);
+        checkDeathmatch(resourceDirectory() / "assets", opt.seed.value_or(173), opt.captureLevel);
         return;
     }
     if (opt.checkCampaign) {
-        check_campaign(resource_directory() / "assets", opt.seed.value_or(173));
+        checkCampaign(resourceDirectory() / "assets", opt.seed.value_or(173));
         return;
     }
     using Clock = std::chrono::steady_clock;
     const bool capture = !opt.capture.empty();
-    const std::filesystem::path saveDir = capture ? std::filesystem::path{} : Checkpoint::user_directory();
+    const std::filesystem::path saveDir = capture ? std::filesystem::path{} : Checkpoint::userDirectory();
     Settings settings;
     if (!capture)
         settings.load(saveDir);
@@ -315,10 +315,10 @@ void run(const Options &opt) {
         render.reset();
         context.reset();
 #ifdef __APPLE__
-        window.show_progress(0, L"STARTING METAL");
+        window.showProgress(0, L"STARTING METAL");
         context.emplace(window, allowHardwareRt);
 #else
-        window.show_progress(0, L"STARTING VULKAN");
+        window.showProgress(0, L"STARTING VULKAN");
         context.emplace(window.instance(), window.handle(), allowHardwareRt);
 #endif
         if (context->hasHardwareRayTracing() && health.hardwareBlocked(context->deviceKey())) {
@@ -345,8 +345,8 @@ void run(const Options &opt) {
         announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
     };
     const auto makeRenderer = [&] {
-        render.emplace(*context, scene, resource_directory() / "shaders",
-                       [&](float done) { window.show_progress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
+        render.emplace(*context, scene, resourceDirectory() / "shaders",
+                       [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
         render->setVsync(settings.vsync);
         // The device opened with ray tracing, but its pipeline or structures could not be built.
         if (render->consumeFallbackNotice()) {
@@ -355,13 +355,27 @@ void run(const Options &opt) {
         }
     };
     openContext(!opt.compute);
+    // Whether the GPU has room for the subdivided character meshes, and whether the levels in memory have them.
+    const auto ampleVideoMemory = [&] {
+#ifdef __APPLE__
+        return SDL_GetSystemRAM() >= 16 * 1024; // MiB of unified memory
+#else
+        return context->ampleVideoMemory();
+#endif
+    };
+    bool smoothCharactersLoaded = true;
+    const auto renderCaps = [&] {
+        return RenderCaps{render->hardwareRtAvailable(), ampleVideoMemory(), smoothCharactersLoaded};
+    };
     auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
                           LayoutVersion format = LayoutVersion::CastHouse, int arenaLevel = -1) {
         render.reset();
         scene = Scene{};
         generateCampaign(seed, skill, rolls, format);
-        scene = buildBase(resource_directory() / "assets",
-                          [&](float done) { window.show_progress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel);
+        smoothCharactersLoaded = settings.usesSmoothCharacters({.ampleVideoMemory = ampleVideoMemory()});
+        scene = buildBase(resourceDirectory() / "assets",
+                          [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel,
+                          smoothCharactersLoaded);
         try {
             makeRenderer();
         } catch (const std::exception &e) {
@@ -374,7 +388,7 @@ void run(const Options &opt) {
     };
     buildWorld(opt.seed.value_or(capture ? 173u : std::random_device{}()), Difficulty::Normal);
     bool freshPreview = true;
-    Sound sound(!capture, resource_directory() / "assets");
+    Sound sound(!capture, resourceDirectory() / "assets");
     sound.setVolumes(settings.sfxGain(), settings.musicGain());
     Player player;
     Station station;
@@ -388,8 +402,8 @@ void run(const Options &opt) {
     state.flags = (settings.pathTraced ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
     state.brightness = static_cast<std::uint32_t>(settings.brightness);
     state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
-    state.aa_mode = static_cast<std::uint32_t>(settings.effectiveAa());
-    state.render_scale = static_cast<std::uint32_t>(settings.renderScale);
+    state.aaMode = static_cast<std::uint32_t>(settings.effectiveAa());
+    state.renderScale = static_cast<std::uint32_t>(settings.renderScale);
     auto last = Clock::now(), report = last;
     unsigned count = 0, displayFrames = 0;
     float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
@@ -426,18 +440,18 @@ void run(const Options &opt) {
             return;
         }
         if (!saveWarning)
-            window.warn_save();
+            window.warnSave();
         saveWarning = true;
     };
     int savedRoom = sectorAt(player.position());
     auto nextSave = Clock::now() + std::chrono::seconds(15);
-    while (window.process_messages()) {
+    while (window.processMessages()) {
         const auto now = Clock::now();
         const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
         last = now;
         const PixelSize size{window.width(), window.height()};
         if (!capture && (!size.width || !size.height || window.minimized())) {
-            window.wait_for_messages();
+            window.waitForMessages();
             last = Clock::now();
             continue;
         }
@@ -445,7 +459,7 @@ void run(const Options &opt) {
 
         // ---- Input ---------------------------------------------------------------
         const Mode previousMode = mode;
-        const Input input = window.take_input();
+        const Input input = window.takeInput();
         bool settingsDirty = false;
         if (!capture && window.fullscreen() != settings.fullscreen) {
             settings.fullscreen = window.fullscreen();
@@ -539,7 +553,7 @@ void run(const Options &opt) {
             begun = true;
             chosen = 0;
         };
-        if (input.reset && !capture && mode == Mode::Playing && window.confirm_restart()) {
+        if (input.reset && !capture && mode == Mode::Playing && window.confirmRestart()) {
             mode = station.match ? Mode::ArenaLevel : Mode::Skill;
             chosen = station.match ? scene.arenaLevel : 1;
         }
@@ -576,7 +590,7 @@ void run(const Options &opt) {
             mode = Mode::Photo;
             state.flags = (state.flags & ~(kHelpShown | kMapOverview | kHudHidden)) | kPathTraced;
             scene.freezeFx = true;
-            window.capture_mouse_if_focused();
+            window.captureMouseIfFocused();
             render->resetAccumulation();
             render->resetHistory();
         };
@@ -658,13 +672,13 @@ void run(const Options &opt) {
                 returnToMenu();
             } else if (input.adjust != 0 || input.accept) {
                 const Settings previous = settings;
-                if (settings.change(chosen, input.adjust, input.accept, RenderCaps{render->hardwareRtAvailable()})) {
+                if (settings.change(chosen, input.adjust, input.accept, renderCaps())) {
                     applySettings(previous);
                     sound.play(chosen == Settings::kResetRow || input.accept ? Cue::MenuChoose : Cue::MenuMove);
                 }
             }
             if (mode == Mode::Settings)
-                lines = settings.menuLines(chosen, RenderCaps{render->hardwareRtAvailable()});
+                lines = settings.menuLines(chosen, renderCaps());
         } else if (mode == Mode::ArenaLevel) {
             constexpr std::array<std::string_view, kLevels> arenas{"THE BASE", "THE FOUNDRY", "THE TEMPLE",
                 "THE GLACIER", "THE ORBITAL", "THE INFERNO", "THE RESERVOIR", "THE ARCHIVE", "THE CITADEL"};
@@ -716,7 +730,7 @@ void run(const Options &opt) {
                     setDifficulty(selected);
                 freshPreview = false;
                 restart();
-                checkpoint->confirm_new_game();
+                checkpoint->confirmNewGame();
                 begun = true;
                 mode = Mode::Playing;
                 chosen = 0;
@@ -836,7 +850,7 @@ void run(const Options &opt) {
         const bool playing = mode == Mode::Playing;
         const bool photoMode = mode == Mode::Photo;
         if ((playing || photoMode) && previousMode != mode && !capture)
-            window.capture_mouse_if_focused();
+            window.captureMouseIfFocused();
         // Behind the first menu the camera turns slowly at the start of the level.
         if (playing && !station.dead)
             player.look(input.dx, input.dy, settings.mouseScale(), settings.invertY);
@@ -1033,25 +1047,25 @@ void run(const Options &opt) {
         lastEye = v.eye;
         state.room = room;
         state.lift = station.lift;
-        state.open_doors = station.openDoors();
+        state.openDoors = station.openDoors();
         state.visited = station.visited;
-        state.portal_ready = station.portalReady();
+        state.portalReady = station.portalReady();
         state.revision = scene.revision;
-        state.locked_doors = station.lockedDoors();
+        state.lockedDoors = station.lockedDoors();
         const Loadout &kit = station.loadout;
         state.health = std::max(0, static_cast<int>(std::ceil(kit.health)));
         state.armour = static_cast<int>(std::ceil(kit.armour));
         state.ammunition = kit.ammunition();
-        state.ammo_name =
+        state.ammoName =
             kit.weapon == Weapon::Axe ? "MELEE" : supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
-        state.weapon_name = gunOf(kit.weapon).name;
+        state.weaponName = gunOf(kit.weapon).name;
         for (std::size_t i = 0; i < guns.size(); ++i) {
             const auto weapon = static_cast<Weapon>(i);
             state.arsenal[i] = !kit.owned[i] ? 0 : weapon == kit.weapon ? 3 : kit.ready(weapon) ? 2 : 1;
             state.rounds[i] = kit.ammo[static_cast<std::size_t>(guns[i].ammo)];
         }
         state.dead = station.dead;
-        state.match_status = station.match ? station.match->status() : "";
+        state.matchStatus = station.match ? station.match->status() : "";
         state.message = photoMode ? (photoNoticeLife > 0 ? photoNotice : "")
                                   : (station.complete || station.dead ? "" : station.message);
         if (!photoMode && state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
@@ -1077,11 +1091,11 @@ void run(const Options &opt) {
         state.fade = playing ? station.fade : 0;
         state.banner = station.match && station.dead ? "RESPAWNING" : station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
         state.summary = station.complete ? station.message : "";
-        state.frames_per_second = settings.showFps ? framesPerSecond : 0;
+        state.framesPerSecond = settings.showFps ? framesPerSecond : 0;
         state.brightness = static_cast<std::uint32_t>(settings.brightness);
         state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
-        state.aa_mode = static_cast<std::uint32_t>(settings.effectiveAa());
-        state.render_scale = static_cast<std::uint32_t>(settings.renderScale);
+        state.aaMode = static_cast<std::uint32_t>(settings.effectiveAa());
+        state.renderScale = static_cast<std::uint32_t>(settings.renderScale);
         state.screen = mode == Mode::Results      ? Screen::About
                        : mode == Mode::Settings   ? Screen::Settings
                        : mode == Mode::ArenaLevel ? Screen::Menu
@@ -1111,7 +1125,7 @@ void run(const Options &opt) {
                        : station.fade >= 1  ? "PRESS ENTER"
                                             : "";
         state.hurt = photoMode ? 0.f : hurt;
-        state.hurt_x = state.hurt_y = 0.f;
+        state.hurtX = state.hurtY = 0.f;
         if (state.hurt > 0.f && hurtSource) {
             const Vec3 rel = *hurtSource - playerView.eye;
             const Vec3 hFwd = normalize(Vec3{playerView.forward.x, 0.f, playerView.forward.z});
@@ -1120,15 +1134,15 @@ void run(const Options &opt) {
             const float sy = -dot(rel, hFwd);
             const float len = std::hypot(sx, sy);
             if (len > .05f) {
-                state.hurt_x = sx / len;
-                state.hurt_y = sy / len;
+                state.hurtX = sx / len;
+                state.hurtY = sy / len;
             }
         }
-        state.dof_aperture =
+        state.dofAperture =
             photoMode ? kPhotoApertures[static_cast<std::size_t>(photoApertureIdx)].radius : 0.f;
-        state.dof_focus = photoMode ? photoFocus : 5.f;
-        state.photo_samples = render->samplesPerPixel() + 1u;
-        state.photo_lens =
+        state.dofFocus = photoMode ? photoFocus : 5.f;
+        state.photoSamples = render->samplesPerPixel() + 1u;
+        state.photoLens =
             photoMode
                 ? (photoApertureIdx == 0
                        ? std::format("FOV {}   DOF OFF   FOCUS {:.1f} M", photoFov, photoFocus)
@@ -1139,15 +1153,15 @@ void run(const Options &opt) {
         // ---- Clocks ----------------------------------------------------------------
         // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
         // The wave simulation of the intake channel only runs where the channel can be seen.
-        state.wave_steps = 0;
+        state.waveSteps = 0;
         if (!scene.freezeFx && playing) {
             waveClock += dt;
             const unsigned steps = std::min(6u, static_cast<unsigned>(waveClock * 60.f));
             waveClock -= float(steps) / 60.f;
             state.time = std::fmod(state.time + float(steps) / 60.f, 7200.f);
-            state.rotor_angle = std::fmod(state.rotor_angle + kTurbineSpeed * float(steps) / 60.f, tau);
+            state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / 60.f, tau);
             if (adjoining(room, sector::intake)) {
-                state.wave_steps = steps;
+                state.waveSteps = steps;
                 stepSplash = std::max(0.f, stepSplash - dt);
                 if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
                     pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
@@ -1172,7 +1186,7 @@ void run(const Options &opt) {
             const auto surface = scene.footSurface(p);
             if (surface != StepSurface::Air) sound.play(stepCue(surface), 0, move.walk ? .24f : 1.f);
         }
-        if (pendingSplash.z > 0 && state.wave_steps)
+        if (pendingSplash.z > 0 && state.waveSteps)
             sound.play(Cue::Splash);
         // A door sounds when it starts to move or reverses.
         for (std::size_t i = 0; i < doors.size(); i++) {
@@ -1198,7 +1212,7 @@ void run(const Options &opt) {
         state.splash = pendingSplash;
 
         // ---- Render ----------------------------------------------------------------
-        const bool computeTracer = settings.usesComputeBvh(RenderCaps{render->hardwareRtAvailable()});
+        const bool computeTracer = settings.usesComputeBvh(renderCaps());
         state.flags = (state.flags & ~kComputeBvh) | (computeTracer ? kComputeBvh : 0u);
         FrameState renderState = state;
         if (takePhotoSnapshot)
@@ -1232,7 +1246,7 @@ void run(const Options &opt) {
                     photoNoticeLife = 3.5f;
                 }
             }
-            if (state.wave_steps)
+            if (state.waveSteps)
                 pendingSplash = {};
             ++displayFrames;
             ++count;
@@ -1263,7 +1277,7 @@ void run(const Options &opt) {
                 (pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : std::wstring{L"Live RT"}) +
                 aaSuffix + (computeTracer ? L" (compute)" : L"");
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
-            window.set_title(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
+            window.setTitle(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
                                         widen(context->deviceName())));
             displayFrames = 0;
             report = now;

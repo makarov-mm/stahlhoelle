@@ -99,7 +99,7 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
         const Vec3 p = part.pivot;
         switch (part.motion) {
         case Motion::Rotor: { // about the turbine shaft, which runs along Z
-            const float c = std::cos(state.rotor_angle), s = std::sin(state.rotor_angle);
+            const float c = std::cos(state.rotorAngle), s = std::sin(state.rotorAngle);
             e.transform = {{{c, -s, 0, s * kTurbineHub.y}, {s, c, 0, (1 - c) * kTurbineHub.y}, {0, 0, 1, 0}}};
             break;
         }

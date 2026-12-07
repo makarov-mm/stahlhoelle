@@ -2,6 +2,7 @@
 // radio hut, a cave, a crevasse with freezing water at the bottom, the hall of the drilling rig and the vault
 // in the ice where the rift stands.
 #include "Builder.h"
+#include "CampaignRooms.h"
 #include "Items.h"
 
 #include <cmath>

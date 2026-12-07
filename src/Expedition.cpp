@@ -64,7 +64,7 @@ void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned>
     std::mt19937 rng(seed);
     std::vector<unsigned> rolls;
     auto draw = [&](unsigned limit) {
-        const unsigned raw = rolls.size() < savedRolls.size() ? savedRolls[rolls.size()] : rng();
+        const unsigned raw = rolls.size() < savedRolls.size() ? savedRolls[rolls.size()] : static_cast<unsigned>(rng());
         rolls.push_back(raw);
         return raw % limit;
     };
@@ -79,7 +79,7 @@ void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned>
         const Vec3 right = {forward.z, 0, -forward.x};
         const auto &old = sectors[anchor];
         const float span = 24.f + float(draw(5)), half = span * .5f;
-        const Vec3 mouth = old.centre() + forward * (forward.x ? (old.x1 - old.x0) * .5f : (old.z1 - old.z0) * .5f);
+        const Vec3 mouth = old.centre() + forward * (forward.x != 0.f ? (old.x1 - old.x0) * .5f : (old.z1 - old.z0) * .5f);
         const float hand = draw(2) ? 1.f : -1.f;
         // Three connected rows with independently varying lengths give each wing its own outline.
         std::array<int, 3> rows{count / 3, count / 3, count - 2 * (count / 3)};
@@ -224,5 +224,5 @@ void setDifficulty(Difficulty skill) {
 }
 void buildGeneratedRooms(Builder &b) {
     for (int i = sector::authoredCount; i < std::ssize(sectors); ++i)
-        build_chamber(b, i, chambers[i - sector::authoredCount], palettes[sectors[i].level]);
+        buildChamber(b, i, chambers[i - sector::authoredCount], palettes[sectors[i].level]);
 }

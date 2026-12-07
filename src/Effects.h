@@ -42,8 +42,8 @@ class Effects {
         Vec3 heading{};
     };
     void mark(Scene &, Vec3 point, Vec3 normal, float size, bool print, int prop, std::size_t collider);
-    void show_stain(Scene &, unsigned index) const;
-    void blood_step(Scene &, float dt);
+    void showStain(Scene &, unsigned index) const;
+    void bloodStep(Scene &, float dt);
     std::array<Stain, kStains> stains_{};
     std::array<Spark, kDrops> drops_{};
     unsigned stainHead_{}, dropHead_{}, steps_{};

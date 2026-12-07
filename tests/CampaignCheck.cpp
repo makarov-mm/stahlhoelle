@@ -1,16 +1,20 @@
 #include "CampaignCheck.h"
+#include "../src/Builder.h"
 #include "../src/Bvh.h"
 #include "../src/Checkpoint.h"
 #include "../src/GpuHealth.h"
+#include "../src/Model.h"
 #include "../src/Navigation.h"
 #include "../src/Player.h"
 #include "../src/RoomArchitecture.h"
 #include "../src/Scene.h"
 #include "../src/Settings.h"
+#include "../src/Skin.h"
 #include "../src/Station.h"
 #include <bit>
 #include <chrono>
 #include <fstream>
+#include <map>
 
 #include "../src/Hud.h"
 #include <algorithm>
@@ -172,9 +176,9 @@ void checkCompoundRooms(const Scene &scene) {
         state.room = id;
         CameraView view{};
         view.eye = middle;
-        const auto packet = hud_packet(view, state, scene);
+        const auto packet = hudPacket(view, state, scene);
         state.flags |= kMapOverview;
-        const auto overview = hud_packet(view, state, scene);
+        const auto overview = hudPacket(view, state, scene);
         require(packet.map.x == middle.x && packet.map.y == middle.z && packet.map.z >= 1.5f &&
                     overview.map.z < packet.map.z && overview.counts.x == packet.counts.x,
                 "Local map lost player scale or overview lost rooms");
@@ -492,7 +496,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     std::println("Version {} checkpoint and upgraded re-save: PASS", version);
 }
 } // namespace
-void check_campaign(const std::filesystem::path &assets, unsigned seed) {
+void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     // Exercise every difficulty on a range of layouts before building the full collision mesh.
     std::array<Connections, kLevels> previous;
     std::array<std::bitset<6>, kLevels> hallCounts{}, hallSizes{};
@@ -587,7 +591,7 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(hall.depth == 1, "Gate closed on player");
         for (int i = 0; i < 220; ++i)
             pump.tick(scene, bank, 1.f / 60);
-        require(!pump.pumpSeconds && !hall.depth && scene.collision[hall.gate].hi == hall.closed.hi,
+        require(pump.pumpSeconds == 0.f && hall.depth == 0.f && scene.collision[hall.gate].hi == hall.closed.hi,
                 "Channel did not refill");
         std::println("Reservoir pump, active checkpoint, occupied gate and refill: PASS");
     }
@@ -786,10 +790,10 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
     {
         TestSlot slot;
         Settings cfg;
-        require(cfg.tanHalfVerticalFov() == k_tan_half_fov && cfg.mouseScale() == 1.f, "Default settings mismatch");
+        require(cfg.tanHalfVerticalFov() == kTanHalfFov && cfg.mouseScale() == 1.f, "Default settings mismatch");
         require(cfg.change(Settings::MouseSensitivity, 3) && cfg.mouseSensitivity == 115, "Sensitivity step failed");
         require(cfg.change(Settings::InvertY, 0, true) && cfg.invertY, "Invert Y toggle failed");
-        require(cfg.change(Settings::FieldOfView, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < k_tan_half_fov,
+        require(cfg.change(Settings::FieldOfView, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < kTanHalfFov,
                 "FOV step failed");
         require(cfg.change(Settings::SoundVolume, -1) && cfg.soundVolume == 90, "Sound volume step failed");
         require(cfg.change(Settings::MusicVolume, -2) && cfg.musicVolume == 80, "Music volume step failed");
@@ -809,6 +813,13 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(cfg.change(Settings::Brightness, 1) && cfg.brightness == 110, "Brightness step failed");
         require(cfg.change(Settings::CrosshairStyle, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
         require(cfg.change(Settings::ShowFps, 0, true) && !cfg.showFps, "Show FPS toggle failed");
+        // Character detail follows the video memory until the player chooses; the levels in memory keep their meshes.
+        const RenderCaps smallGpu{.ampleVideoMemory = false, .smoothCharactersLoaded = false};
+        require(Settings{}.usesSmoothCharacters({}) && !Settings{}.usesSmoothCharacters(smallGpu),
+                "Character detail default ignores video memory");
+        require(cfg.change(Settings::CharacterDetail, 1, false, smallGpu) && cfg.smoothCharacters == true &&
+                    cfg.menuLines(0, smallGpu)[Settings::CharacterDetail].find("HIGH (RESTART)") != std::string::npos,
+                "Character detail toggle failed");
         require(cfg.save(slot.dir), "Settings save failed");
 
         Settings restored;
@@ -863,7 +874,7 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
                 "Settings row count exceeds HUD packet");
         for (const auto &row : hudState.lines)
             require(row.size() <= gpu::kTextRowWords * 4, "Settings row overflows HUD text width");
-        const auto packet = hud_packet(Player{}.view(16.f / 9.f), hudState, scene);
+        const auto packet = hudPacket(Player{}.view(16.f / 9.f), hudState, scene);
         require(packet.screen.y == float(Screen::Settings) && packet.screen.w == float(Settings::kRowCount) &&
                     packet.lengths[0].y == 8u,
                 "Settings HUD packet header mismatch");
@@ -985,19 +996,19 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         photoState.room = sectorAt(restView.eye);
         photoState.flags = kPathTraced | kPhotoHud | kPhotoBodyShown;
         photoState.hurt = .8f;
-        photoState.hurt_x = .6f;
-        photoState.hurt_y = -.8f;
-        photoState.dof_aperture = .024f;
-        photoState.dof_focus = 4.7f;
-        photoState.photo_samples = 128;
-        photoState.photo_lens = "FOV 85   DOF F/2.8   FOCUS 4.7 M";
+        photoState.hurtX = .6f;
+        photoState.hurtY = -.8f;
+        photoState.dofAperture = .024f;
+        photoState.dofFocus = 4.7f;
+        photoState.photoSamples = 128;
+        photoState.photoLens = "FOV 85   DOF F/2.8   FOCUS 4.7 M";
         photoState.prompt = "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT";
-        const auto photoPacket = hud_packet(restView, photoState, scene);
+        const auto photoPacket = hudPacket(restView, photoState, scene);
         require(std::abs(photoPacket.cameraFx.x - .6f) < 1e-5f && std::abs(photoPacket.cameraFx.y + .8f) < 1e-5f &&
                     std::abs(photoPacket.cameraFx.z - .024f) < 1e-5f &&
                     std::abs(photoPacket.cameraFx.w - 4.7f) < 1e-5f,
                 "cameraFx packet mismatch");
-        require(photoPacket.lengths[0].x == 10u && photoPacket.lengths[0].y == photoState.photo_lens.size(),
+        require(photoPacket.lengths[0].x == 10u && photoPacket.lengths[0].y == photoState.photoLens.size(),
                 "Photo Mode HUD title or lens line length mismatch");
         for (std::size_t wordIdx = 0; wordIdx < std::size(photoPacket.text); ++wordIdx) {
             const gpu::uvec4 w = photoPacket.text[wordIdx];
@@ -1008,6 +1019,96 @@ void check_campaign(const std::filesystem::path &assets, unsigned seed) {
         require(hideSelfHit.t < 0.f || hideSelfHit.t > withBody.t + .2f,
                 "Photo Mode mask 7 failed to hide player body when camera is inside head");
         std::println("Weapon wheel/quick-switch, viewmodel inertia, directional hit origin and Photo Mode DoF HUD: PASS");
+
+        // Model & texture quality pipeline checks: 32-bit BVH indices, watertight PN-triangles, smooth tubes/balls,
+        // perceptual skin/panel upscaling and fullbright isolation.
+        require(bvh.triangles().size() < 20'000'000u && bvh.blasNodes().size() < 20'000'000u,
+                "BVH buffer size exceeded expected geometry budget");
+        const auto rawGun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 1, 1, -1, 0);
+        const auto sub1Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 4, 1, -1, 1);
+        const auto sub2Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 8, 1, -1, 2);
+        require(sub1Gun.frames[0].indices.size() == rawGun.frames[0].indices.size() * 4 &&
+                    sub2Gun.frames[0].indices.size() == rawGun.frames[0].indices.size() * 16 &&
+                    sub2Gun.width == rawGun.width * 8 && sub2Gun.height == rawGun.height * 8,
+                "PN-triangle subdivision or weapon 8x skin scale mismatch");
+        const auto countOpenEdges = [](const Mesh &m) {
+            using QPos = std::tuple<int, int, int>;
+            const auto q = [](Vec3 p) -> QPos {
+                return {static_cast<int>(std::lround(p.x * 100000.f)), static_cast<int>(std::lround(p.y * 100000.f)),
+                        static_cast<int>(std::lround(p.z * 100000.f))};
+            };
+            std::map<std::pair<QPos, QPos>, int> edgeUse;
+            for (std::size_t idx = 0; idx + 2 < m.indices.size(); idx += 3) {
+                const std::array pts{q(m.vertices[m.indices[idx]].position), q(m.vertices[m.indices[idx + 1]].position),
+                                     q(m.vertices[m.indices[idx + 2]].position)};
+                for (int k = 0; k < 3; ++k) {
+                    const auto a = pts[k], b = pts[(k + 1) % 3];
+                    if (a != b)
+                        ++edgeUse[{std::min(a, b), std::max(a, b)}];
+                }
+            }
+            std::size_t boundary = 0;
+            for (const auto &[edge, count] : edgeUse)
+                if (count == 1)
+                    ++boundary;
+            return boundary;
+        };
+        // Every single boundary edge of the original mesh splits into 2^subdiv boundary edges; any crack along an
+        // interior or UV-seam edge would inflate `countOpenEdges` above `rawBoundary * (1 << subdiv)`.
+        const std::size_t rawBoundary = countOpenEdges(rawGun.frames[0]);
+        require(countOpenEdges(sub1Gun.frames[0]) == rawBoundary * 2 &&
+                    countOpenEdges(sub2Gun.frames[0]) == rawBoundary * 4,
+                "PN-triangle subdivision introduced a mesh crack across an interior or UV-seam edge");
+
+        Builder shapeBuilder;
+        shapeBuilder.tube(Iron, {0, 0, 0}, {0, 1, 0}, .25f, 20);
+        ball(shapeBuilder, Crimson, {2, 0, 0}, .4f);
+        const Scene shapeScene = shapeBuilder.finish();
+        bool foundSmoothTubeQuad = false, foundSmoothSphereTri = false;
+        for (const Mesh &m : shapeScene.meshes) {
+            for (std::size_t idx = 0; idx + 2 < m.indices.size(); idx += 3) {
+                const Vec3 n0 = m.vertices[m.indices[idx]].normal;
+                const Vec3 n1 = m.vertices[m.indices[idx + 1]].normal;
+                const Vec3 n2 = m.vertices[m.indices[idx + 2]].normal;
+                if (dot(n0, n1) < .995f && std::abs(n0.y) < .01f && std::abs(n1.y) < .01f)
+                    foundSmoothTubeQuad = true;
+                if (dot(n0, n1) < .995f && dot(n1, n2) < .995f && std::abs(n0.y) > .05f)
+                    foundSmoothSphereTri = true;
+            }
+        }
+        require(foundSmoothTubeQuad && foundSmoothSphereTri, "Procedural tube or ball is missing smooth radial normals");
+
+        std::array<std::uint8_t, 768> testPalette{};
+        for (int p = 0; p < 256; ++p) {
+            const auto v = static_cast<std::uint8_t>(p);
+            testPalette[p * 3] = testPalette[p * 3 + 1] = testPalette[p * 3 + 2] = v;
+        }
+        // 4x4 image with a shaded diagonal ramp and one isolated fullbright pixel (index 240).
+        const std::array<std::uint8_t, 16> testIdx{
+            20, 20,  90, 96,
+            20, 88,  94, 20,
+            86, 92,  20, 20,
+            20, 20,  20, 240,
+        };
+        const auto refinedSkin = refineSkin(testIdx, 4, 4, testPalette, 4);
+        require(refinedSkin.size() == 256, "refineSkin 4x output size mismatch");
+        unsigned insideGlow = 0, outsideGlow = 0;
+        for (unsigned y = 0; y < 16; ++y)
+            for (unsigned x = 0; x < 16; ++x) {
+                const unsigned g = refinedSkin[y * 16 + x] >> 31;
+                if (x >= 12 && y >= 12)
+                    insideGlow += g;
+                else
+                    outsideGlow += g;
+            }
+        require(outsideGlow == 0 && insideGlow >= 12 && insideGlow <= 16,
+                "Fullbright glow bit bled outside its 4x4 upscaled block or was lost");
+        const std::array<std::uint32_t, 4> panelIn{0xff202020u, 0xffe0e0e0u, 0xff202020u, 0xffe0e0e0u};
+        const auto refinedPanel = refineRgba(panelIn, 2, 2, 4);
+        require(refinedPanel.size() == 64 && ((refinedPanel[7] >> 24) & 127u) > ((refinedPanel[0] >> 24) & 127u) + 15u,
+                "refineRgba wall panel height relief mismatch");
+        std::println("PN-triangle watertight meshes ({} BVH tris), smooth tubes/spheres and perceptual skin/panel upscaling: PASS",
+                     bvh.triangles().size());
     }
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
@@ -1245,7 +1346,7 @@ struct DeathmatchCheck {
     }
 };
 
-void check_deathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
+void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
     generateCampaign(seed, Difficulty::Normal);
     Scene scene = buildBase(assets, {}, level);
     if (level==6) {

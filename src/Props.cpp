@@ -29,7 +29,7 @@ namespace {
         body.halfW = (box.hi.x - box.lo.x) * .5;
         body.halfH = (box.hi.z - box.lo.z) * .5;
         body.height = (box.lo.y + box.hi.y) * .5;
-        body.vertical_extent = box.hi.y - box.lo.y;
+        body.verticalExtent = box.hi.y - box.lo.y;
         body.friction = .5;
         body.id = id;
         return body;
@@ -60,7 +60,7 @@ void Props::prepare(const Scene &scene) {
         body.circle = prop.kind != Prop::Kind::Crate;
         body.radius = body.halfW = body.halfH = prop.half;
         body.angle = prop.kind == Prop::Kind::Crate ? std::fmod(static_cast<double>(i) * .7, .5) - .25 : 0;
-        body.set_mass(prop.kind == Prop::Kind::Crate ? 90. * prop.half * prop.half * 4 * prop.height : prop.kind == Prop::Kind::Fuel ? 90. : 45.);
+        body.setMass(prop.kind == Prop::Kind::Crate ? 90. * prop.half * prop.half * 4 * prop.height : prop.kind == Prop::Kind::Fuel ? 90. : 45.);
         body.friction = .5;
         body.restitution = .05;
         body.sleeping = true;
@@ -103,7 +103,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         body.circle = true;
         body.radius = body.halfW = body.halfH = walkers[k].radius;
         body.height = walkers[k].feet.y + walkers[k].height * .5;
-        body.vertical_extent = walkers[k].height;
+        body.verticalExtent = walkers[k].height;
 
         // Without mass a body is not moved by the solver, but what it meets is pushed at its speed.
         body.invMass = body.invI = 0;
@@ -112,14 +112,14 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
 
         // Whoever comes close wakes what he is about to walk into.
         for (Item &item : items_) {
-            if (!item.gone && item.body.sleeping && body.v.length2() > .01 && (item.body.p - body.p).length() < kReach + body.radius && std::abs(body.height - item.body.height) < body.vertical_extent)
+            if (!item.gone && item.body.sleeping && body.v.length2() > .01 && (item.body.p - body.p).length() < kReach + body.radius && std::abs(body.height - item.body.height) < body.verticalExtent)
                 item.body.wake();
         }
     }
 
     // The contact solver runs only while something is on the move
     bodies_.clear();
-    SectorSet moving_rooms;
+    SectorSet movingRooms;
 
     for (std::size_t i = 0; i < items_.size(); ++i) {
         Item &item = items_[i];
@@ -127,10 +127,10 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
             continue;
         Body &body = item.body;
         body.height = item.y + scene.props[i].height * .5;
-        body.vertical_extent = scene.props[i].height * .9;
+        body.verticalExtent = scene.props[i].height * .9;
         if (!body.sleeping) {
             const auto room = sectorAt(middle(i));
-            moving_rooms.set(room);
+            movingRooms.set(room);
             // A loose drum knocked into a door rolls back off the sill before it can come to rest.
             for (auto id : roomDoors[room]) {
                 const auto &door = doors[id];
@@ -153,13 +153,13 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
         bodies_.push_back(&body);
     }
 
-    if (dt > 0 && moving_rooms.any()) {
+    if (dt > 0 && movingRooms.any()) {
         for (Body &body : walkers_)
             bodies_.push_back(&body);
         // Only static boxes near an awake body can contribute a contact.
         wallIds_.clear();
         for (std::size_t r = 0; r < sectors.size(); ++r)
-            if (moving_rooms[r])
+            if (movingRooms[r])
                 for (const auto i : scene.solids[r])
                     if (i < scene.firstMovingBox)
                         wallIds_.push_back(i);
@@ -278,7 +278,7 @@ void Props::hit(std::size_t which, Vec3 point, Vec3 direction, float damage) {
     Item &item = items_[which];
     const Vec2 push = Vec2{direction.x, direction.z} * double(damage * kShotPush);
     const Vec3 lever = point - middle(which);
-    item.body.apply_impulse(push, {lever.x, lever.z});
+    item.body.applyImpulse(push, {lever.x, lever.z});
     if (scene_->props[which].kind == Prop::Kind::Fuel && (item.health -= damage) <= 0 && item.fuse < 0)
         item.fuse = 0;
 }
@@ -291,7 +291,7 @@ void Props::blast(Vec3 centre, float radius, float damage) {
         if (item.gone || part <= 0)
             continue;
         const Vec2 flat{away.x, away.z};
-        item.body.apply_impulse(flat.unit() * double(damage * kBlastPush * part), Vec2{.05, -.04});
+        item.body.applyImpulse(flat.unit() * double(damage * kBlastPush * part), Vec2{.05, -.04});
         item.fall = std::max(item.fall, 4.5f * part);
         if (scene_->props[i].kind == Prop::Kind::Fuel && item.fuse < 0 && (item.health -= damage * part) <= 0)
             item.fuse = kFuse;

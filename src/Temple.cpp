@@ -411,9 +411,9 @@ void archiveReadingRoom(Builder &b, Vec3 centre) {
     for (float x : {-5.f, 5.f}) {
         const auto desk = centre + Vec3{x, 0, 3};
         const auto shelf = centre + Vec3{x, 0, -4};
-        if (currentLayout < LayoutVersion::Branched || fits_chamber_feature(b.room, desk, 2.f, 1.2f))
+        if (currentLayout < LayoutVersion::Branched || fitsChamberFeature(b.room, desk, 2.f, 1.2f))
             table(b, desk);
-        if (currentLayout < LayoutVersion::Branched || fits_chamber_feature(b.room, shelf, 2.3f, .55f))
+        if (currentLayout < LayoutVersion::Branched || fitsChamberFeature(b.room, shelf, 2.3f, .55f))
             bookcase(b, shelf, 4.5f);
     }
 }
@@ -441,7 +441,7 @@ void dressTempleRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
     for (float side : {-1.f, 1.f}) {
         const auto foot = c + Vec3{side * 8, 0, -8};
-        if (fits_chamber_feature(room, foot, 1.5f, 1.5f))
+        if (fitsChamberFeature(room, foot, 1.5f, 1.5f))
             guardian(b, foot, {0, 0, 1});
     }
 }

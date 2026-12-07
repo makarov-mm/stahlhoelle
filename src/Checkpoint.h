@@ -24,7 +24,7 @@ public:
     Checkpoint &operator=(const Checkpoint &) = delete;
 
     // The user's application-data folder, or VERHAENGNIS_SAVE_DIR if set.
-    [[nodiscard]] static std::filesystem::path user_directory();
+    [[nodiscard]] static std::filesystem::path userDirectory();
     [[nodiscard]] Resume load(Player &, Station &, Scene &);
 
     // False if the slot is not writable, the state is not finite or the file could not be replaced.
@@ -32,7 +32,7 @@ public:
     [[nodiscard]] bool writable() const;
 
     // Allows a damaged save to be overwritten.
-    void confirm_new_game() { preserve_damaged_ = false; }
+    void confirmNewGame() { preserveDamaged_ = false; }
 
 private:
     std::filesystem::path file_;
@@ -41,7 +41,7 @@ private:
 #else
     int lockFd_ = -1;
 #endif
-    bool preserve_damaged_{}, use_backup_{};
+    bool preserveDamaged_{}, useBackup_{};
     template <class Visit> static void fields(Visit &, Player &, Station &, LayoutVersion, bool old = false);
     template <class Visit> static bool simulation(Visit &, Player &, Station &, LayoutVersion);
     std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild_;

@@ -9,7 +9,7 @@
 
 namespace campaign {
 // The central landing on every exterior face must accommodate the door, its frame and the turn into the hall.
-void shape_chamber(Sector &room, int variant, LayoutRandom &random) {
+void shapeChamber(Sector &room, int variant, LayoutRandom &random) {
     const bool alcove = variant == 3;
     const float width = room.x1 - room.x0;
     const bool shaped = currentLayout >= LayoutVersion::Shaped;
@@ -29,7 +29,7 @@ void shape_chamber(Sector &room, int variant, LayoutRandom &random) {
 }
 
 // The outer contour and the graph are independent. Shared grid lines keep both sides of each door flush.
-Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firstDoor, float minZ) {
+static Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firstDoor, float minZ) {
     const auto [guard, exit] = encounters[stage];
     const int start = starts[stage];
     Plan plan{stage, start, -1, guard, exit};
@@ -62,7 +62,7 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
     plan.links.push_back({start, foyer, threshold.x, threshold.z, threshold.alongX});
 
     if (currentLayout >= LayoutVersion::Branched) {
-        place_branch_rooms(plan, random, firstDoor, minZ);
+        placeBranchRooms(plan, random, firstDoor, minZ);
         return plan;
     }
     const int gridCount = static_cast<int>(plan.interior.size()) - 1;
@@ -120,7 +120,7 @@ Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size_t firs
             if (expanded) {
                 const auto rank = std::ranges::find(features, index) - features.begin();
                 if (rank >= 4 && rank < 4 + (gridCount - 4) * 2 / 3)
-                    shape_chamber(sectors[id], static_cast<int>(rank % 4), random);
+                    shapeChamber(sectors[id], static_cast<int>(rank % 4), random);
             }
             if (col)
                 edges.emplace_back(grid[col - 1][row], id);
@@ -193,7 +193,7 @@ template <class T, std::size_t N> consteval auto originalRooms(const std::array<
 constexpr auto oldSpawnRooms = originalRooms(authoredSpawns, &Spawn::post);
 constexpr auto oldPickupRooms = originalRooms(authoredPickups, &Pickup::at);
 
-void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &random) {
+static void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &random) {
     auto rooms = plan.interior;
     random.shuffle(rooms);
     std::erase(rooms, plan.pool);
@@ -258,7 +258,7 @@ void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRandom &ra
                                                                           water + Vec3{-4.5f, -1, -1}};
 
     if (currentLayout >= LayoutVersion::Branched) {
-        stock_branches(plan, random);
+        stockBranches(plan, random);
         return;
     }
     auto deposits = rooms;
@@ -429,11 +429,11 @@ void buildWholeCampaign(Builder &b) {
         }
         const auto style = styles[id];
         const auto firstCollider = b.scene.collision.size();
-        build_chamber(b, id, style, levelPalette(stage));
+        buildChamber(b, id, style, levelPalette(stage));
         using DressRoom = void (*)(Builder &, int);
         constexpr std::array<DressRoom, kLevels> dressing{
             nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,
-            dressInfernoRoom, dressReservoirRoom, dress_archive_room, dressCitadelRoom};
+            dressInfernoRoom, dressReservoirRoom, dressArchiveRoom, dressCitadelRoom};
         if (dressing[stage] && id != starts[stage] &&
             (currentLayout < LayoutVersion::HallInteriors || sectors[id].plots == 1) &&
             (style == Chamber::Arena || style == Chamber::Portal || style == Chamber::Machinery)) {

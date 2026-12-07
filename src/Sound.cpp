@@ -11,6 +11,7 @@
 
 #include <mmsystem.h> // needs <windows.h>
 
+#pragma comment(lib, "winmm.lib")
 #else
 #include <SDL3/SDL.h>
 #endif
@@ -28,8 +29,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-
-#pragma comment(lib, "winmm.lib")
 
 // The decoder of the music; its code is built from the same file.
 #define STB_VORBIS_HEADER_ONLY
@@ -174,7 +173,7 @@ std::optional<std::vector<float>> readWave(const std::filesystem::path &file, fl
             channels = number(body + 2, 2);
             rate = float(number(body + 4, 4));
             bits = number(body + 14, 2);
-        } else if (bytes.compare(at, 4, "data") == 0 && channels && (bits == 8 || bits == 16)) {
+        } else if (bytes.compare(at, 4, "data") == 0 && channels && rate > 0 && (bits == 8 || bits == 16)) {
             const std::size_t width = bits / 8, stride = width * channels;
             std::vector<float> samples(size / stride);
             for (std::size_t i = 0; i < samples.size(); ++i)
@@ -232,15 +231,15 @@ void Sound::play(Cue cue, float pan, float gain, int variant) {
 
 void Sound::mix(std::stop_token stop) {
     constexpr int channels = 2;
-    constexpr int bytes_per_frame = channels * sizeof(short);
+    constexpr int bytesPerFrame = channels * sizeof(short);
 
     std::array<std::array<short, kBlockFrames * channels>, kBlocks> samples{};
 #ifdef _WIN32
     WAVEFORMATEX format{.wFormatTag = WAVE_FORMAT_PCM,
                         .nChannels = channels,
                         .nSamplesPerSec = kRate,
-                        .nAvgBytesPerSec = kRate * bytes_per_frame,
-                        .nBlockAlign = bytes_per_frame,
+                        .nAvgBytesPerSec = kRate * bytesPerFrame,
+                        .nBlockAlign = bytesPerFrame,
                         .wBitsPerSample = 16,
                         .cbSize = 0};
 
@@ -255,7 +254,7 @@ void Sound::mix(std::stop_token stop) {
     for (; ready < kBlocks; ++ready) {
         WAVEHDR &h = headers[ready];
         h.lpData = reinterpret_cast<char *>(samples[ready].data());
-        h.dwBufferLength = kBlockFrames * bytes_per_frame;
+        h.dwBufferLength = kBlockFrames * bytesPerFrame;
 
         if (waveOutPrepareHeader(out, &h, sizeof h) != MMSYSERR_NOERROR)
             break;
@@ -289,7 +288,7 @@ void Sound::mix(std::stop_token stop) {
                 continue;
 #else
             const int queued = SDL_GetAudioStreamQueued(stream);
-            if (queued < 0 || queued >= kBlocks * kBlockFrames * bytes_per_frame) break;
+            if (queued < 0 || queued >= kBlocks * kBlockFrames * bytesPerFrame) break;
 #endif
             {
                 const std::lock_guard lock(mutex);
@@ -386,7 +385,7 @@ void Sound::mix(std::stop_token stop) {
 #ifdef _WIN32
             waveOutWrite(out, &h, sizeof h);
 #else
-            SDL_PutAudioStreamData(stream, samples[j].data(), kBlockFrames * bytes_per_frame);
+            SDL_PutAudioStreamData(stream, samples[j].data(), kBlockFrames * bytesPerFrame);
 #endif
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(4));

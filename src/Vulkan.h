@@ -23,7 +23,7 @@ void check(VkResult result, std::source_location location = std::source_location
 [[nodiscard]] std::string_view to_string(VkResult result);
 
 // Rounds `value` up to a multiple of `alignment`.
-template <std::unsigned_integral T> [[nodiscard]] constexpr T align_up(T value, T alignment) {
+template <std::unsigned_integral T> [[nodiscard]] constexpr T alignUp(T value, T alignment) {
     return (value + alignment - 1) / alignment * alignment;
 }
 

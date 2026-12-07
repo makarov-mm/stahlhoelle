@@ -430,7 +430,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             const float cycle = std::fmod(elapsed, 12.f);
             const float phase = std::clamp(cycle < 6.f ? cycle / 3.f : (9.f - cycle) / 3.f, 0.f, 1.f);
             const float position = phase * phase * (3.f - 2.f * phase);
-            const float height = platform.slide ? 0.f : 2.95f * position;
+            const float height = platform.slide != 0.f ? 0.f : 2.95f * position;
             platform.stepX = platform.slide * position - platform.shift;
             platform.shift = platform.slide * position;
             platform.delta = height - platform.offset;
@@ -529,7 +529,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                 message = std::format("ENEMIES {} OF {}    TIME {}:{:02}", tally.fallen, tally.all,
                                       static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
             } else if (!dead && messageLife_ <= 0) {
-                notify(level()==1 && scene.casting.room>=0 && !pourProgress && portalOpen(level(),loadout.keys,garrison_)
+                notify(level()==1 && scene.casting.room>=0 && pourProgress == 0.f && portalOpen(level(),loadout.keys,garrison_)
                            ? "START THE POUR AT THE AMBER CONTROL" :
                        (loadout.keys & (1u << level())) ? "PORTAL SEALED - DEFEAT THE GUARDS"
                                                         : "PORTAL SEALED - FIND THE KEY");
@@ -706,7 +706,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
         };
         float entry = crosses({sector::intake, {0, gpu::kWaterY, 0}, gpu::kPoolHalfX, gpu::kPoolHalfZ});
         for (auto &water : scene.pools)
-            if (float t = crosses(water); t > 0 && (!entry || t < entry))
+            if (float t = crosses(water); t > 0 && (entry == 0.f || t < entry))
                 entry = t;
         if (entry > 0 && scene.castRay(eye, direction, entry) >= entry &&
             props_.nearest(eye, direction, entry) >= entry &&

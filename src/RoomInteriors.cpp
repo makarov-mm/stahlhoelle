@@ -464,7 +464,7 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
     const unsigned limit = (s.compound() ? 9 : 7) + 4 * (s.plots - 1) + random() % 3;
     unsigned placed = 0;
     const auto firstWallProp = b.scene.props.size();
-    const auto sequence = random() % 12 + static_cast<unsigned>(type);
+    const auto sequence = static_cast<unsigned>(random() % 12) + static_cast<unsigned>(type);
     // Give usable walls in the side bay first choice before spending the room's furniture budget.
     if (s.compound()) {
         const auto hall = s.hall();

@@ -53,7 +53,7 @@ CONSTANT uint kTextRows=56u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=16u, kRoundsRow=39u, kKeyRow=47u; // of each weapon: its rounds, and its key
+              kMenuRows=17u, kRoundsRow=40u, kKeyRow=48u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
@@ -88,11 +88,11 @@ struct InstanceData {
     uvec4 skin;     // first texel, width, height, motion tag (0 static, 1 held weapon, 2 dynamic)
 };
 struct BvhNode {
-    vec4 lo; // xyz: AABB min; w: float(leftChild) if hi.w == 0, or float(firstPrim) if hi.w > 0
-    vec4 hi; // xyz: AABB max; w: float(primCount) (0 = internal node, >0 = leaf)
+    float loX, loY, loZ; uint leftOrFirst; // AABB min; leftChild if primCount == 0, or firstPrim if primCount > 0
+    float hiX, hiY, hiZ; uint primCount;   // AABB max; 0 = internal node, >0 = leaf
 };
 struct BvhTri {
-    vec4 v0; // xyz: p0, w: float(localPrimitiveId)
+    float v0x, v0y, v0z; uint primId; // p0 and localPrimitiveId
     vec4 e1; // xyz: p1 - p0
     vec4 e2; // xyz: p2 - p0
 };

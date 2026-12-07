@@ -18,6 +18,8 @@ struct Model {
 enum class Stance { Standing, Held };
 
 // Reads `file`; its skin is coloured through the 256-colour `palette` (768 bytes of RGB). A standing model is
-// moved up to put its feet on Y = 0. The skin is made `detail` times finer than in the file: see Skin.h.
+// moved up to put its feet on Y = 0. The skin is made `detail` times finer than in the file (see Skin.h), and
+// each triangle is subdivided `subdivisions` times (`4^subdivisions` curved PN-triangles, watertight across seams);
+// a model of 550 triangles or more gets one pass at most.
 [[nodiscard]] Model loadModel(const std::filesystem::path &file, const std::filesystem::path &palette, Stance stance,
-                              unsigned detail, unsigned frameLimit, int shirt = -1);
+                              unsigned detail, unsigned frameLimit, int shirt = -1, unsigned subdivisions = 1);

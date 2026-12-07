@@ -82,8 +82,8 @@ namespace campaign {
         };
 
         struct HallPattern {
-            Cell step, wing_offset;
-            int mainLength, wing_length;
+            Cell step, wingOffset;
+            int mainLength, wingLength;
         };
 
         // The offset may extend past either end. Two staggered runs, for example,
@@ -95,12 +95,12 @@ namespace campaign {
                 if (size <= 3)
                     patterns.push_back({
                         .step = step, 
-                        .wing_offset = {
+                        .wingOffset = {
                             .col = (size - 1) * step.col, 
                             .row = (size - 1) * step.row
                         },
                         .mainLength = size - 1,
-                        .wing_length = 1
+                        .wingLength = 1
                     });
 
                 if (size == 2)
@@ -113,12 +113,12 @@ namespace campaign {
                         for (int hand : {-1, 1})
                             patterns.push_back({
                                 .step = step,
-                                .wing_offset = {
+                                .wingOffset = {
                                     .col = step.col * offset + step.row * hand,
                                     .row = step.row * offset + step.col * hand
                                 }, 
                                 .mainLength = a, 
-                                .wing_length = b
+                                .wingLength = b
                             });
                 }
             }
@@ -162,9 +162,9 @@ namespace campaign {
                                 .length = p.mainLength
                             },
                             PlotRun {
-                                .first = start + p.wing_offset, 
+                                .first = start + p.wingOffset, 
                                 .step = p.step, 
-                                .length = p.wing_length
+                                .length = p.wingLength
                             }
                         };
 
@@ -182,7 +182,7 @@ namespace campaign {
 
             std::vector<HallFootprint> chosen;
 
-            const auto place_next = [&](this auto &&self) -> bool {
+            const auto placeNext = [&](this auto &&self) -> bool {
                 if (chosen.size() == candidates.size())
                     return true;
 
@@ -215,7 +215,7 @@ namespace campaign {
                 return false;
             };
 
-            if (!place_next())
+            if (!placeNext())
                 throw std::logic_error("Cannot fit the selected halls on the floor");
 
             return chosen;
@@ -231,8 +231,8 @@ namespace campaign {
             float longest = 2 * (doorHalfWidth + .8f) - .01f;
 
             sectors[a].perimeter([&](bool axis, float plane, float lo, float hi, float normal) {
-                sectors[b].perimeter([&](const bool other_axis, const float other_plane, const float from, const float to, const float other_normal) {
-                    if (axis != other_axis || normal == other_normal || std::abs(plane - other_plane) > .01f)
+                sectors[b].perimeter([&](const bool otherAxis, const float otherPlane, const float from, const float to, const float otherNormal) {
+                    if (axis != otherAxis || normal == otherNormal || std::abs(plane - otherPlane) > .01f)
                         return;
 
                     const float length = std::min(hi, to) - std::max(lo, from);
@@ -256,7 +256,7 @@ namespace campaign {
             return door;
         }
 
-        void connect_interior(Plan &plan, LayoutRandom &random) {
+        void connectInterior(Plan &plan, LayoutRandom &random) {
             std::vector<Door> candidates;
 
             for (auto a = plan.interior.begin(); a != plan.interior.end(); ++a)
@@ -305,7 +305,7 @@ namespace campaign {
         }
     }
 
-    void place_branch_rooms(Plan &plan, LayoutRandom &random, std::size_t first_door, float min_z) {
+    void placeBranchRooms(Plan &plan, LayoutRandom &random, std::size_t firstDoor, float minZ) {
         const auto &lobby = sectors[plan.foyer];
         const auto &entry = sectors[plan.start];
         const Vec3 centre = lobby.centre();
@@ -314,7 +314,7 @@ namespace campaign {
         const int rows = plan.stage == 0 || plan.stage == 8 ? 7 : 6;
         const int direction = plan.links.front().alongX && random.draw(2) ? -1 : 1;
         const float w = 26.f + random.draw(5), h = 22.f + random.draw(2);
-        const float gridZ = std::max(min_z, centre.z - rows * h * .5f + (plan.stage == 0 ? -h : 0.f));
+        const float gridZ = std::max(minZ, centre.z - rows * h * .5f + (plan.stage == 0 ? -h : 0.f));
         const int entryRow = static_cast<int>((centre.z - gridZ) / h);
         const Cell landing{2, entryRow};
         const Grid grid{(direction > 0 ? lobby.x1 : lobby.x0) - direction * 2 * w, gridZ, w, h, rows, direction};
@@ -454,11 +454,11 @@ namespace campaign {
             }
             place(id, grid.rect(singles[i]), type);
             if (singles[i] != landing && i >= 3 && i < 3 + (std::ssize(singles) - 3) * 2 / 3)
-                shape_chamber(sectors[id], i % 4, random);
+                shapeChamber(sectors[id], i % 4, random);
         }
         place(plan.guard, grid.rect(guardCell), Chamber::Arena);
         place(plan.exit, grid.rect(exitCell), Chamber::Portal);
-        connect_interior(plan, random);
+        connectInterior(plan, random);
         const auto distance = plan.distances(plan.start);
         std::optional<Door> gate;
         for (int id : plan.interior)
@@ -469,7 +469,7 @@ namespace campaign {
             throw std::logic_error("Guard chamber has no approach");
         auto &lock = kLocks[plan.stage];
         lock.doors.reset();
-        lock.doors.set(first_door + plan.links.size());
+        lock.doors.set(firstDoor + plan.links.size());
         lock.found = "KEY ACCEPTED - GUARD HALL UNLOCKED";
         plan.links.push_back(*gate);
         plan.links.push_back(sharedDoor(plan.guard, plan.exit).value());
@@ -479,7 +479,7 @@ namespace campaign {
             plan.interior, {}, [&](int id) { return std::min(distance[id], fromGate[id]) * 100 + distance[id]; });
     }
 
-    void stock_branches(const Plan &plan, LayoutRandom &random) {
+    void stockBranches(const Plan &plan, LayoutRandom &random) {
         std::vector<int> rooms = plan.interior;
         std::erase(rooms, plan.pool);
         random.shuffle(rooms);

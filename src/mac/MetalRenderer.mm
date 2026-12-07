@@ -287,7 +287,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
     @autoreleasepool {
         auto &r = *impl_;
         auto &c = r.context;
-        const PixelSize traceSize = scaledTraceSize(size, state.render_scale);
+        const PixelSize traceSize = scaledTraceSize(size, state.renderScale);
         if (!r.output || r.output.width != size.width || r.output.height != size.height) {
             r.output = texture(c.device, MTLPixelFormatBGRA8Unorm, size);
             r.history[0] = texture(c.device, MTLPixelFormatRGBA16Float, size);
@@ -315,15 +315,15 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             tlasRoot = r.updateSoftwareTlas(state);
         } else {
             if (!r.rtWorldValid || !r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
-                state.time != r.previous.time || state.rotor_angle != r.previous.rotor_angle || state.lift != r.previous.lift)
+                state.time != r.previous.time || state.rotorAngle != r.previous.rotorAngle || state.lift != r.previous.lift)
                 r.updateWorld(cmd, state);
             r.rtWorldValid = true;
         }
 
-        auto packet = hud_packet(view, state, r.scene);
+        auto packet = hudPacket(view, state, r.scene);
         const bool pathTraced = (state.flags & kPathTraced) != 0;
         const bool upscaled = traceSize.width != size.width || traceSize.height != size.height;
-        const unsigned effectiveAa = pathTraced ? 0u : (upscaled ? 2u : state.aa_mode);
+        const unsigned effectiveAa = pathTraced ? 0u : (upscaled ? 2u : state.aaMode);
         const bool cameraCut = !r.hasPreviousView || length(view.eye - r.previousView.eye) > 2.5f ||
                                dot(normalize(view.forward), normalize(r.previousView.forward)) < .25f ||
                                ((state.flags ^ r.previous.flags) & kPathTraced) != 0;
@@ -350,7 +350,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
                     threadsPerThreadgroup:MTLSizeMake(8, 8, 1)];
             [encoder endEncoding];
         };
-        for (unsigned i = 0; i < state.wave_steps; ++i) {
+        for (unsigned i = 0; i < state.waveSteps; ++i) {
             auto enc = [cmd computeCommandEncoder];
             [enc setComputePipelineState:c.water];
             [enc setBuffer:r.waves offset:0 atIndex:gpu::kBindingWaves];

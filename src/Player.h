@@ -24,7 +24,7 @@ public:
     }
 
     // `alpha` blends from the previous physics step (0) to the current one (1).
-    [[nodiscard]] CameraView view(float aspect, float alpha = 1.f, float tanHalfFov = k_tan_half_fov) const;
+    [[nodiscard]] CameraView view(float aspect, float alpha = 1.f, float tanHalfFov = kTanHalfFov) const;
 
     // True while standing in the water of the intake channel.
     [[nodiscard]] bool wading() const;
@@ -51,7 +51,7 @@ private:
     };
 
     float yaw_ = .18f, pitch_ = -.038f, vertical_ = 0;
-    int ladder_direction_{}; // sign of W while attached, zero off the ladder
+    int ladderDirection_{}; // sign of W while attached, zero off the ladder
     bool grounded_ = true;
     Vec3 previousEyeBase_ = feet_;
     float stairOffset_{}; // eases the camera over steps

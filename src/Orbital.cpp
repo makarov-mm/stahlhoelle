@@ -2,6 +2,7 @@
 // stars: an airlock, the concourse, the gardens, the sleepers' bay, the observatory, the engine room and the
 // jump gate where the rift stands.
 #include "Builder.h"
+#include "CampaignRooms.h"
 #include "Items.h"
 
 #include <algorithm>

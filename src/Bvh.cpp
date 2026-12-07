@@ -61,8 +61,14 @@ void subdivide(std::vector<gpu::BvhNode> &nodes, std::span<BuildItem> items, std
 
     const auto makeLeaf = [&] {
         nodes[nodeIdx] = {
-            .lo = {padded.lo.x, padded.lo.y, padded.lo.z, static_cast<float>(firstOffset)},
-            .hi = {padded.hi.x, padded.hi.y, padded.hi.z, static_cast<float>(items.size())},
+            .loX = padded.lo.x,
+            .loY = padded.lo.y,
+            .loZ = padded.lo.z,
+            .leftOrFirst = firstOffset,
+            .hiX = padded.hi.x,
+            .hiY = padded.hi.y,
+            .hiZ = padded.hi.z,
+            .primCount = static_cast<std::uint32_t>(items.size()),
         };
     };
 
@@ -158,8 +164,14 @@ void subdivide(std::vector<gpu::BvhNode> &nodes, std::span<BuildItem> items, std
     nodes.emplace_back();
     nodes.emplace_back();
     nodes[nodeIdx] = {
-        .lo = {padded.lo.x, padded.lo.y, padded.lo.z, static_cast<float>(leftChild)},
-        .hi = {padded.hi.x, padded.hi.y, padded.hi.z, 0.f},
+        .loX = padded.lo.x,
+        .loY = padded.lo.y,
+        .loZ = padded.lo.z,
+        .leftOrFirst = leftChild,
+        .hiX = padded.hi.x,
+        .hiY = padded.hi.y,
+        .hiZ = padded.hi.z,
+        .primCount = 0u,
     };
     subdivide(nodes, items.first(mid), leftChild, firstOffset, leafLimit, depth + 1, maxDepth);
     subdivide(nodes, items.subspan(mid), leftChild + 1, firstOffset + static_cast<std::uint32_t>(mid), leafLimit,
@@ -201,9 +213,9 @@ Vec3 safeInvDir(Vec3 d) {
 }
 
 float hitAabb(const gpu::BvhNode &node, Vec3 o, Vec3 invD, float tMin, float tMax) {
-    const float tx0 = (node.lo.x - o.x) * invD.x, tx1 = (node.hi.x - o.x) * invD.x;
-    const float ty0 = (node.lo.y - o.y) * invD.y, ty1 = (node.hi.y - o.y) * invD.y;
-    const float tz0 = (node.lo.z - o.z) * invD.z, tz1 = (node.hi.z - o.z) * invD.z;
+    const float tx0 = (node.loX - o.x) * invD.x, tx1 = (node.hiX - o.x) * invD.x;
+    const float ty0 = (node.loY - o.y) * invD.y, ty1 = (node.hiY - o.y) * invD.y;
+    const float tz0 = (node.loZ - o.z) * invD.z, tz1 = (node.hiZ - o.z) * invD.z;
     const float enter = std::max({tMin, std::min(tx0, tx1), std::min(ty0, ty1), std::min(tz0, tz1)});
     const float exit = std::min({tMax, std::max(tx0, tx1), std::max(ty0, ty1), std::max(tz0, tz1)});
     return enter <= exit ? enter : -1.f;
@@ -254,7 +266,10 @@ BvhScene::BvhScene(const RenderGeometry &geometry) {
             });
             const Vec3 e1 = p1 - p0, e2 = p2 - p0;
             rawTris.push_back({
-                .v0 = {p0.x, p0.y, p0.z, static_cast<float>(t)},
+                .v0x = p0.x,
+                .v0y = p0.y,
+                .v0z = p0.z,
+                .primId = t,
                 .e1 = {e1.x, e1.y, e1.z, 0.f},
                 .e2 = {e2.x, e2.y, e2.z, 0.f},
             });
@@ -271,8 +286,8 @@ BvhScene::BvhScene(const RenderGeometry &geometry) {
         meshes_[m] = {.lo = meshBox.lo, .hi = meshBox.hi, .root = root, .valid = true};
     }
 
-    if (blasNodes_.size() >= (1u << 23) || triangles_.size() >= (1u << 23))
-        throw std::runtime_error("BVH exceeds exact 24-bit float index range");
+    if (blasNodes_.size() >= 0x7FFFFFFFu || triangles_.size() >= 0x7FFFFFFFu)
+        throw std::runtime_error("BVH exceeds 32-bit index range");
 }
 
 BvhFrameTlas BvhScene::buildTlas(const Scene &scene, std::span<const InstancePose> poses) const {
@@ -332,8 +347,8 @@ BvhFrameTlas BvhScene::buildTlas(const Scene &scene, std::span<const InstancePos
 
     const auto baseOffset = static_cast<std::uint32_t>(blasNodes_.size());
     for (gpu::BvhNode &node : out.nodes) {
-        if (node.hi.w == 0.f)
-            node.lo.w = static_cast<float>(static_cast<std::uint32_t>(node.lo.w) + baseOffset);
+        if (node.primCount == 0u)
+            node.leftOrFirst += baseOffset;
     }
 
     out.instances.reserve(items.size());
@@ -364,9 +379,9 @@ BvhTraceHit BvhScene::traceClosest(const BvhFrameTlas &tlas, Vec3 origin, Vec3 d
 
     for (;;) {
         const gpu::BvhNode &tnode = nodeAt(tlasCur);
-        const auto tCount = static_cast<std::uint32_t>(tnode.hi.w);
+        const std::uint32_t tCount = tnode.primCount;
         if (tCount > 0u) {
-            const auto firstInst = static_cast<std::uint32_t>(tnode.lo.w);
+            const std::uint32_t firstInst = tnode.leftOrFirst;
             for (std::uint32_t k = 0; k < tCount; ++k) {
                 const gpu::BvhInstance &inst = tlas.instances[firstInst + k];
                 if ((inst.info.z & mask) == 0u)
@@ -396,12 +411,12 @@ BvhTraceHit BvhScene::traceClosest(const BvhFrameTlas &tlas, Vec3 origin, Vec3 d
                 int blasTop = 0;
                 for (;;) {
                     const gpu::BvhNode &bnode = blasNodes_[bCur];
-                    const auto bCount = static_cast<std::uint32_t>(bnode.hi.w);
+                    const std::uint32_t bCount = bnode.primCount;
                     if (bCount > 0u) {
-                        const auto firstTri = static_cast<std::uint32_t>(bnode.lo.w);
+                        const std::uint32_t firstTri = bnode.leftOrFirst;
                         for (std::uint32_t j = 0; j < bCount; ++j) {
                             const gpu::BvhTri &tri = triangles_[firstTri + j];
-                            const Vec3 v0{tri.v0.x, tri.v0.y, tri.v0.z};
+                            const Vec3 v0{tri.v0x, tri.v0y, tri.v0z};
                             const Vec3 e1{tri.e1.x, tri.e1.y, tri.e1.z};
                             const Vec3 e2{tri.e2.x, tri.e2.y, tri.e2.z};
                             const Vec3 h = cross(dObj, e2);
@@ -423,14 +438,14 @@ BvhTraceHit BvhScene::traceClosest(const BvhFrameTlas &tlas, Vec3 origin, Vec3 d
                                 best = {
                                     .t = t,
                                     .instanceCustomIndex = inst.info.y,
-                                    .primitiveId = static_cast<std::uint32_t>(tri.v0.w),
+                                    .primitiveId = tri.primId,
                                     .u = u,
                                     .v = v,
                                 };
                             }
                         }
                     } else {
-                        const auto left = static_cast<std::uint32_t>(bnode.lo.w);
+                        const std::uint32_t left = bnode.leftOrFirst;
                         const auto right = left + 1u;
                         const float tL = hitAabb(blasNodes_[left], oObj, objInvD, tMin, closestT);
                         const float tR = hitAabb(blasNodes_[right], oObj, objInvD, tMin, closestT);
@@ -453,15 +468,15 @@ BvhTraceHit BvhScene::traceClosest(const BvhFrameTlas &tlas, Vec3 origin, Vec3 d
                         while (blasTop > 0) {
                             bCur = blasStack[--blasTop];
                             if (hitAabb(blasNodes_[bCur], oObj, objInvD, tMin, closestT) >= 0.f)
-                                goto next_blas;
+                                goto nextBlas;
                         }
                         break;
                     }
-                next_blas:;
+                nextBlas:;
                 }
             }
         } else {
-            const auto left = static_cast<std::uint32_t>(tnode.lo.w);
+            const std::uint32_t left = tnode.leftOrFirst;
             const auto right = left + 1u;
             const float tL = hitAabb(nodeAt(left), origin, worldInvD, tMin, closestT);
             const float tR = hitAabb(nodeAt(right), origin, worldInvD, tMin, closestT);
@@ -484,11 +499,11 @@ BvhTraceHit BvhScene::traceClosest(const BvhFrameTlas &tlas, Vec3 origin, Vec3 d
             while (tlasTop > 0) {
                 tlasCur = tlasStack[--tlasTop];
                 if (hitAabb(nodeAt(tlasCur), origin, worldInvD, tMin, closestT) >= 0.f)
-                    goto next_tlas;
+                    goto nextTlas;
             }
             break;
         }
-    next_tlas:;
+    nextTlas:;
     }
     return best;
 }
@@ -511,9 +526,9 @@ bool BvhScene::visible(const BvhFrameTlas &tlas, Vec3 origin, Vec3 direction, fl
 
     for (;;) {
         const gpu::BvhNode &tnode = nodeAt(tlasCur);
-        const auto tCount = static_cast<std::uint32_t>(tnode.hi.w);
+        const std::uint32_t tCount = tnode.primCount;
         if (tCount > 0u) {
-            const auto firstInst = static_cast<std::uint32_t>(tnode.lo.w);
+            const std::uint32_t firstInst = tnode.leftOrFirst;
             for (std::uint32_t k = 0; k < tCount; ++k) {
                 const gpu::BvhInstance &inst = tlas.instances[firstInst + k];
                 if ((inst.info.z & mask) == 0u)
@@ -543,12 +558,12 @@ bool BvhScene::visible(const BvhFrameTlas &tlas, Vec3 origin, Vec3 direction, fl
                 int blasTop = 0;
                 for (;;) {
                     const gpu::BvhNode &bnode = blasNodes_[bCur];
-                    const auto bCount = static_cast<std::uint32_t>(bnode.hi.w);
+                    const std::uint32_t bCount = bnode.primCount;
                     if (bCount > 0u) {
-                        const auto firstTri = static_cast<std::uint32_t>(bnode.lo.w);
+                        const std::uint32_t firstTri = bnode.leftOrFirst;
                         for (std::uint32_t j = 0; j < bCount; ++j) {
                             const gpu::BvhTri &tri = triangles_[firstTri + j];
-                            const Vec3 v0{tri.v0.x, tri.v0.y, tri.v0.z};
+                            const Vec3 v0{tri.v0x, tri.v0y, tri.v0z};
                             const Vec3 e1{tri.e1.x, tri.e1.y, tri.e1.z};
                             const Vec3 e2{tri.e2.x, tri.e2.y, tri.e2.z};
                             const Vec3 h = cross(dObj, e2);
@@ -569,7 +584,7 @@ bool BvhScene::visible(const BvhFrameTlas &tlas, Vec3 origin, Vec3 direction, fl
                                 return false;
                         }
                     } else {
-                        const auto left = static_cast<std::uint32_t>(bnode.lo.w);
+                        const std::uint32_t left = bnode.leftOrFirst;
                         const auto right = left + 1u;
                         const float tL = hitAabb(blasNodes_[left], oObj, objInvD, tMin, tMax);
                         const float tR = hitAabb(blasNodes_[right], oObj, objInvD, tMin, tMax);
@@ -591,7 +606,7 @@ bool BvhScene::visible(const BvhFrameTlas &tlas, Vec3 origin, Vec3 direction, fl
                 }
             }
         } else {
-            const auto left = static_cast<std::uint32_t>(tnode.lo.w);
+            const std::uint32_t left = tnode.leftOrFirst;
             const auto right = left + 1u;
             const float tL = hitAabb(nodeAt(left), origin, worldInvD, tMin, tMax);
             const float tR = hitAabb(nodeAt(right), origin, worldInvD, tMin, tMax);

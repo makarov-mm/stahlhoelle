@@ -29,7 +29,7 @@ struct Window::ProgressSurface {
     id<MTLBuffer> staging;
 };
 
-std::filesystem::path resource_directory() {
+std::filesystem::path resourceDirectory() {
     uint32_t size = 0;
     _NSGetExecutablePath(nullptr, &size);
     std::string path(size, '\0');
@@ -73,7 +73,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
             progress_->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             progress_->layer.framebufferOnly = NO;
         }
-        process_messages();
+        processMessages();
     }
 }
 
@@ -109,7 +109,7 @@ bool Window::held(HeldKey key) const {
     constexpr SDL_Scancode codes[]{SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB};
     return keys[codes[static_cast<int>(key)]];
 }
-void Window::capture_mouse_if_focused() {
+void Window::captureMouseIfFocused() {
     if (window_ && SDL_GetKeyboardFocus() == window_)
         SDL_SetWindowRelativeMouseMode(window_, true);
 }
@@ -148,7 +148,7 @@ void Window::event(const SDL_Event &e) {
             if (captured())
                 input_.fire = true;
             else
-                capture_mouse_if_focused();
+                captureMouseIfFocused();
         }
         break;
     case SDL_EVENT_KEY_DOWN:
@@ -236,7 +236,7 @@ void Window::event(const SDL_Event &e) {
         }
     }
 }
-bool Window::process_messages() {
+bool Window::processMessages() {
     if (window_) {
         SDL_Event e;
         while (SDL_PollEvent(&e))
@@ -250,13 +250,13 @@ bool Window::process_messages() {
     }
     return open_;
 }
-void Window::wait_for_messages() {
+void Window::waitForMessages() {
     SDL_Event e;
     if (SDL_WaitEvent(&e))
         event(e);
 }
-Input Window::take_input() { return std::exchange(input_, {}); }
-void Window::set_title(const std::wstring &title) const {
+Input Window::takeInput() { return std::exchange(input_, {}); }
+void Window::setTitle(const std::wstring &title) const {
     if (window_) {
         @autoreleasepool {
             SDL_SetWindowTitle(window_, toNSString(title).UTF8String);
@@ -264,7 +264,7 @@ void Window::set_title(const std::wstring &title) const {
     }
 }
 
-void Window::paint_progress() {
+void Window::paintProgress() {
     if (!window_ || !progress_ || !progress_->device || !progress_->queue || !progress_->layer)
         return;
     int pixelW = 0, pixelH = 0;
@@ -358,7 +358,7 @@ void Window::paint_progress() {
         };
 
         write(L"VERHÄNGNIS", height / 10.5, height * 36 / 100, 255, 204, 107);
-        write(loading_text_, std::max(14.0 * scale, height / 52.0), top + barHeight + height / 40, 150, 112, 70);
+        write(loadingText_, std::max(14.0 * scale, height / 52.0), top + barHeight + height / 40, 150, 112, 70);
 
         CGContextRelease(ctx);
         CGColorSpaceRelease(space);
@@ -381,28 +381,28 @@ void Window::paint_progress() {
     }
 }
 
-void Window::show_progress(float fraction, std::wstring_view what) {
+void Window::showProgress(float fraction, std::wstring_view what) {
     if (!window_)
         return;
     loading_ = std::clamp(fraction, 0.f, 1.f);
-    loading_text_ = what;
-    process_messages();
+    loadingText_ = what;
+    processMessages();
     input_ = {}; // keys pressed while loading are not meant for the game
     if (open_)
-        paint_progress();
+        paintProgress();
 }
 
 void Window::endProgress() {
     loading_ = -1.f;
-    loading_text_.clear();
+    loadingText_.clear();
     if (progress_)
         progress_->staging = nil;
 }
 
-void Window::warn_save() const {
+void Window::warnSave() const {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Verhängnis", "Could not write the game save.", window_);
 }
-bool Window::confirm_restart() {
+bool Window::confirmRestart() {
     const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
                                                 {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart"}};
     const SDL_MessageBoxData dialog{

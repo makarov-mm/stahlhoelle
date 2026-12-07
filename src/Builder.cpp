@@ -85,9 +85,13 @@ void Builder::group(int next, Motion movement, int other, unsigned slot, Vec3 ce
 }
 
 void Builder::triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 n) {
+    triangle(f, a, b, c, n, n, n);
+}
+
+void Builder::triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 na, Vec3 nb, Vec3 nc) {
     Mesh &mesh = batches_[f];
     const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
-    mesh.vertices.insert(mesh.vertices.end(), {{a, n}, {b, n}, {c, n}});
+    mesh.vertices.insert(mesh.vertices.end(), {{a, na}, {b, nb}, {c, nc}});
     mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2});
 }
 
@@ -116,6 +120,7 @@ void Builder::box(Finish f, Vec3 center, Vec3 size, bool solid) {
 }
 
 void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
+    sides = std::max(sides, 10);
     const Vec3 axis = normalize(b - a);
     const Vec3 u = normalize(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * radius;
     const Vec3 v = cross(axis, u);
@@ -123,10 +128,14 @@ void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
         const float t = tau * float(i) / float(sides);
         return u * std::cos(t) + v * std::sin(t);
     };
+    Mesh &mesh = batches_[f];
     for (int i = 0; i < sides; ++i) {
         const Vec3 p = rim(i), q = rim(i + 1);
-        quad(f, a + p, a + q, b + q, b + p);
-        // Cap triangles use a single vertex at the centre.
+        const Vec3 np = normalize(p), nq = normalize(q);
+        const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
+        mesh.vertices.insert(mesh.vertices.end(), {{a + p, np}, {a + q, nq}, {b + q, nq}, {b + p, np}});
+        mesh.indices.insert(mesh.indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
+        // Cap triangles keep flat axial normals so cylinder rims stay crisp.
         triangle(f, a, a + q, a + p, -axis);
         triangle(f, b, b + p, b + q, axis);
     }

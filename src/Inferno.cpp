@@ -357,7 +357,7 @@ void infernoFixture(Builder &b, const Frame &f, unsigned variant) {
 void dressInfernoRoom(Builder &b, int room) {
     const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
     for (float side : {-1.f, 1.f}) {
-        if (!fits_chamber_feature(room, c + Vec3{side * 8, 0, -7}, 1.f, 2.f))
+        if (!fitsChamberFeature(room, c + Vec3{side * 8, 0, -7}, 1.f, 2.f))
             continue;
         spire(b, c + Vec3{side * 8, 0, -8}, .9f, sectors[room].roof);
         firePot(b, c + Vec3{side * 8, 0, -6});

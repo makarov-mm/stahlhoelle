@@ -41,7 +41,7 @@ namespace campaign {
         LayoutRandom(unsigned seed, std::span<const unsigned> saved) : engine_(seed), saved_(saved) {}
 
         int draw(int count) {
-            const auto generated = engine_();
+            const auto generated = static_cast<unsigned>(engine_());
             const unsigned value = rolls.size() < saved_.size() ? saved_[rolls.size()] : generated;
             rolls.push_back(value);
             return static_cast<int>(value % count);
@@ -125,7 +125,7 @@ namespace campaign {
         }
     };
 
-    void place_branch_rooms(Plan &plan, LayoutRandom &random, std::size_t first_door, float min_z);
-    void stock_branches(const Plan &plan, LayoutRandom &random);
-    void shape_chamber(Sector &room, int variant, LayoutRandom &random);
+    void placeBranchRooms(Plan &plan, LayoutRandom &random, std::size_t firstDoor, float minZ);
+    void stockBranches(const Plan &plan, LayoutRandom &random);
+    void shapeChamber(Sector &room, int variant, LayoutRandom &random);
 }

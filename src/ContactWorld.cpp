@@ -71,12 +71,12 @@ void applyContact(Body &a, Body &b, Vec2 p, Vec2 impulse) {
 
 } // namespace
 
-std::uint64_t ContactWorld::pair_key(const Body &a, const Body &b) {
+std::uint64_t ContactWorld::pairKey(const Body &a, const Body &b) {
     return (std::uint64_t{std::min(a.id, b.id)} << 32) | std::max(a.id, b.id);
 }
 
 void ContactWorld::collide(Body &a, Body &b) {
-    if (std::abs(a.height - b.height) > (a.vertical_extent + b.vertical_extent) * .5)
+    if (std::abs(a.height - b.height) > (a.verticalExtent + b.verticalExtent) * .5)
         return;
     if (a.circle && b.circle) {
         const Vec2 d = b.p - a.p;
@@ -182,7 +182,7 @@ void ContactWorld::collide(Body &a, Body &b) {
 }
 
 // Fills the grid and lists every pair of bodies that share a cell.
-void ContactWorld::find_candidates(std::span<Body *const> bodies) {
+void ContactWorld::findCandidates(std::span<Body *const> bodies) {
     // Bodies move little in a step: the cells of the last step are emptied and filled again,
     // not built anew, which took thousands of allocations a step. A cell that nothing stood in
     // last time is dropped.
@@ -213,7 +213,7 @@ void ContactWorld::find_candidates(std::span<Body *const> bodies) {
                     continue;
                 if (a->id > b->id)
                     std::swap(a, b);
-                candidates_.push_back({pair_key(*a, *b), a, b});
+                candidates_.push_back({pairKey(*a, *b), a, b});
             }
     // Sorted candidate IDs make the solver deterministic independently of hash iteration. Two
     // bodies that share several cells are listed once for each: after the sort the repeats
@@ -224,7 +224,7 @@ void ContactWorld::find_candidates(std::span<Body *const> bodies) {
 }
 
 // Wakes sleepers that are pushed, computes the effective masses and restores last step's impulses.
-void ContactWorld::prepare_contacts(double dt) {
+void ContactWorld::prepareContacts(double dt) {
     for (Contact &c : contacts_) {
         Body &a = *c.a;
         Body &b = *c.b;
@@ -238,7 +238,7 @@ void ContactWorld::prepare_contacts(double dt) {
                 b.wake();
             }
         }
-        const auto found = warm_.find(pair_key(a, b));
+        const auto found = warm_.find(pairKey(a, b));
         const bool reuse = found != warm_.end() && dot(c.n, found->second.normal) > .95;
         const Vec2 t = perpendicular(c.n);
         const double ma = a.sleeping ? 0 : a.invMass, mb = b.sleeping ? 0 : b.invMass;
@@ -248,8 +248,8 @@ void ContactWorld::prepare_contacts(double dt) {
             const Vec2 ra = p.p - a.p, rb = p.p - b.p;
             const double kn = ma + mb + ia * square(cross(ra, c.n)) + ib * square(cross(rb, c.n));
             const double kt = ma + mb + ia * square(cross(ra, t)) + ib * square(cross(rb, t));
-            p.mass_n = kn > 0 ? 1 / kn : 0;
-            p.mass_t = kt > 0 ? 1 / kt : 0;
+            p.massN = kn > 0 ? 1 / kn : 0;
+            p.massT = kt > 0 ? 1 / kt : 0;
             p.vn0 = dot(b.velocityAt(p.p) - a.velocityAt(p.p), c.n);
             p.bias = -kCorrectionRate / dt * std::max(0., p.penetration - kPenetrationSlop);
             if (reuse) {
@@ -266,7 +266,7 @@ void ContactWorld::prepare_contacts(double dt) {
 }
 
 // Sequential impulses with accumulated clamping: normal impulses only push, friction stays in its cone.
-void ContactWorld::solve_contacts() {
+void ContactWorld::solveContacts() {
     for (int iteration = 0; iteration < kSolverIterations; iteration++)
         for (Contact &c : contacts_) {
             Body &a = *c.a;
@@ -278,21 +278,21 @@ void ContactWorld::solve_contacts() {
                 Point &p = c.p[k];
                 const double vn = dot(b.velocityAt(p.p) - a.velocityAt(p.p), c.n);
                 const double push = std::max(p.vn0 < -kBounceSpeed ? -restitution * p.vn0 : 0., -p.bias);
-                const double normal = std::max(0., p.normal - (vn - push) * p.mass_n);
+                const double normal = std::max(0., p.normal - (vn - push) * p.massN);
                 applyContact(a, b, p.p, c.n * (normal - p.normal));
                 p.normal = normal;
                 const double vt = dot(b.velocityAt(p.p) - a.velocityAt(p.p), t);
-                const double tangent = std::clamp(p.tangent - vt * p.mass_t, -friction * normal, friction * normal);
+                const double tangent = std::clamp(p.tangent - vt * p.massT, -friction * normal, friction * normal);
                 applyContact(a, b, p.p, t * (tangent - p.tangent));
                 p.tangent = tangent;
             }
         }
 }
 
-void ContactWorld::store_impulses() {
+void ContactWorld::storeImpulses() {
     warm_.clear();
     for (const Contact &c : contacts_) {
-        Warm &w = warm_[pair_key(*c.a, *c.b)];
+        Warm &w = warm_[pairKey(*c.a, *c.b)];
         w.normal = c.n;
         for (int k = 0; k < c.count; k++)
             w.impulses[k] = {c.p[k].normal, c.p[k].tangent};
@@ -322,12 +322,12 @@ void ContactWorld::step(std::span<Body *const> bodies, double dt) {
     if (!(dt > 0 && dt <= .05))
         throw std::invalid_argument("Contact timestep must be in (0,.05]");
     contacts_.clear();
-    find_candidates(bodies);
+    findCandidates(bodies);
     for (const Candidate &c : candidates_)
         collide(*c.a, *c.b);
-    prepare_contacts(dt);
-    solve_contacts();
-    store_impulses();
+    prepareContacts(dt);
+    solveContacts();
+    storeImpulses();
     integrate(bodies, dt);
 }
 

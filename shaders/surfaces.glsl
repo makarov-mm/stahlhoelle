@@ -363,6 +363,57 @@ vec3 earthProfile(uint m,vec2 uv) {
     float patchy=smoothstep(.97,1.04,noise3(vec3(uv*.9,12.))+.25*noise3(vec3(uv*5.,13.)));
     return vec3(mix(.55+.3*sweep,.2+.25*noise3(vec3(uv*30.,14.)),patchy),sweep,patchy);
 }
+// Physical 3D height profile for industrial and architectural finishes (`x`: height 0..1, `y`: polish boost, `z`: recessed joint).
+bool industrial(uint m) {
+    return m==kConcrete || m==kDeck || m==kSteel || m==kOxide || m==kPanel || m==kHazard || m==kCeramic || m==kBasinTile;
+}
+vec3 industrialProfile(uint m,vec2 uv,bool horizontal) {
+    if(m==kConcrete) {
+        vec2 panel=(uv+vec2(floor(uv.y/1.7)*1.43,0.))/vec2(3.66,1.7);
+        vec2 pf=fract(panel),edge=min(pf,1.-pf)*vec2(3.66,1.7);
+        float face=smoothstep(.005,.022,min(edge.x,edge.y));
+        vec2 anchor=(abs(pf-.5)-vec2(.45,.402))*vec2(1.9,1.);
+        float tieCone=smoothstep(.010,.032,length(anchor));
+        float pores=noise3(vec3(uv*15.,3.))*.62+noise3(vec3(uv*46.,5.))*.38;
+        return vec3(face*tieCone*(.74+.26*pores),pores,1.-face*tieCone);
+    }
+    if(m==kDeck) {
+        if(horizontal) {
+            vec2 plate=uv/vec2(1.7,2.4);
+            vec2 pf=fract(plate),edge=min(pf,1.-pf)*vec2(1.7,2.4);
+            float seamFace=smoothstep(.004,.018,min(edge.x,edge.y));
+            vec2 d=fract(vec2(uv.x+uv.y,uv.x-uv.y)*6.5)-.5;
+            float lug=smoothstep(.23,.42,abs(d.x)-abs(d.y)*.48);
+            vec2 bolt=abs(pf-.5)-vec2(.456,.467);
+            float boltHead=1.-smoothstep(.009,.022,length(bolt));
+            float grain=noise3(vec3(uv*28.,7.));
+            float h=seamFace*(.48+.42*lug+.10*grain)+.32*boltHead;
+            return vec3(clamp(h,0.,1.),max(lug,boltHead),1.-seamFace);
+        }
+        float brush=noise3(vec3(uv*vec2(24.,5.),9.))*.65+noise3(vec3(uv*11.,10.))*.35;
+        return vec3(.65+.35*brush,brush,0.);
+    }
+    if(m==kSteel || m==kOxide) {
+        float brush=noise3(vec3(uv*vec2(28.,5.5),float(m)*3.+1.))*.6+noise3(vec3(uv*10.,float(m)*3.+2.))*.4;
+        float patina=smoothstep(.58,.92,noise3(vec3(uv*2.6,float(m)*5.)));
+        return vec3(clamp(.72+.28*brush-.24*patina,0.,1.),1.-patina,patina*.5);
+    }
+    if(m==kCeramic || m==kBasinTile) {
+        vec2 tf=fract(uv*2.0),edge=min(tf,1.-tf);
+        float cushion=smoothstep(.016,.065,min(edge.x,edge.y));
+        float glaze=.92+.08*noise3(vec3(uv*9.,19.));
+        return vec3(cushion*glaze,cushion,1.-cushion);
+    }
+    if(m==kPanel) {
+        vec2 pf=fract(uv/vec2(2.4,1.45)),edge=min(pf,1.-pf)*vec2(2.4,1.45);
+        float face=smoothstep(.003,.016,min(edge.x,edge.y));
+        return vec3(face*(.9+.1*noise3(vec3(uv*14.,21.))),face,1.-face);
+    }
+    // Hazard paint: crisp slightly raised yellow lacquer stripes over dark primer.
+    float stripe=smoothstep(.47,.53,fract((uv.x+uv.y)*1.75));
+    float grain=noise3(vec3(uv*32.,25.));
+    return vec3(.55+.35*stripe+.10*grain,stripe,0.);
+}
 // Gives a hit on one of these materials its colour, relief and shine. The relief tilts the normal against the
 // slope of the height, taken over a step that grows with the distance so that far walls do not sparkle.
 void dress(inout HitPayload h,vec3 p,vec3 d) {
@@ -372,12 +423,30 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
         h.albedo*=1.-haze;
         return;
     }
-    if(!earthen(h.material)){
-        if(h.normal.y>.85 && (h.material==kSteel || h.material==kDeck || h.material==kCeramic || h.material==kBasinTile))
-            h.reflectivity*=.32;
+    vec3 n=abs(h.normal);
+    if(!earthen(h.material)) {
+        if(industrial(h.material)) {
+            bool horiz=n.y>.68;
+            vec3 right=horiz?vec3(1,0,0):(n.x>n.z?vec3(0,0,1):vec3(1,0,0));
+            vec3 up=horiz?vec3(0,0,1):vec3(0,1,0);
+            vec2 uv=vec2(dot(p,right),dot(p,up));
+            float reach=h.t*length(frame.up.xyz)*2./float(TRACE_HEIGHT)/max(.15,abs(dot(d,h.normal)));
+            float step=max(.0022,reach*1.5);
+            vec3 here=industrialProfile(h.material,uv,h.normal.y>.65);
+            float du=industrialProfile(h.material,uv+vec2(step,0.),h.normal.y>.65).x-here.x;
+            float dv=industrialProfile(h.material,uv+vec2(0.,step),h.normal.y>.65).x-here.x;
+            float depth=h.material==kConcrete?.0075:h.material==kDeck?.0045:(h.material==kCeramic||h.material==kBasinTile)?.0045:
+                        h.material==kPanel?.0038:(h.material==kSteel||h.material==kOxide)?.0020:.0016;
+            vec3 slope=(right*du+up*dv)*(depth/step)*clamp(.028/max(reach,.0001),0.,1.);
+            slope*=min(1.,1.15/max(length(slope),.00001));
+            vec3 tilted=normalize(h.normal-slope);
+            if(dot(tilted,d)<0.)h.normal=tilted;
+            h.reflectivity*=mix(.85,1.25,here.y)*(1.-.72*here.z);
+        }
+        if(n.y>.85 && h.normal.y>.85 && (h.material==kSteel || h.material==kDeck || h.material==kCeramic || h.material==kBasinTile))
+            h.reflectivity*=.36;
         return;
     }
-    vec3 n=abs(h.normal);
     vec3 right=n.y>.68?vec3(1,0,0):(n.x>n.z?vec3(0,0,1):vec3(1,0,0));
     vec3 up=n.y>.68?vec3(0,0,1):vec3(0,1,0);
     vec2 uv=vec2(dot(p,right),dot(p,up));

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,8 @@ enum class AntiAliasing : std::uint32_t { Off = 0, Fxaa = 1, Taa = 2 };
 // What the running machine can actually do; the menu only offers options that work.
 struct RenderCaps {
     bool hardwareRt = true;
+    bool ampleVideoMemory = true;       // room for the subdivided character meshes
+    bool smoothCharactersLoaded = true; // what the scene in memory was built with
 };
 
 struct Settings {
@@ -31,6 +34,7 @@ struct Settings {
         RenderMode,
         AntiAliasingMode,
         Upscaling,
+        CharacterDetail,
         Brightness,
         CrosshairStyle,
         ShowFps,
@@ -50,6 +54,9 @@ struct Settings {
     bool pathTraced = false;
     AntiAliasing antiAliasing = AntiAliasing::Taa;
     int renderScale = 100;      // 100 (Native), 67 (Quality), 58 (Balanced), 50 (Performance)
+    // Subdivided, de-quantized character meshes: about twice the triangles and video memory of the whole scene.
+    // Unset: on where the GPU has ample video memory. Takes effect when the levels are next built.
+    std::optional<bool> smoothCharacters;
     int brightness = 100;       // 50 .. 150 (%)
     Crosshair crosshair = Crosshair::Cross;
     bool showFps = true;
@@ -65,6 +72,9 @@ struct Settings {
     [[nodiscard]] float musicGain() const { return static_cast<float>(musicVolume) * .01f; }
     // The tracer that will actually run: hardware only where it is both chosen and working.
     [[nodiscard]] bool usesComputeBvh(const RenderCaps &caps) const { return computeBvh || !caps.hardwareRt; }
+    [[nodiscard]] bool usesSmoothCharacters(const RenderCaps &caps) const {
+        return smoothCharacters.value_or(caps.ampleVideoMemory);
+    }
     // Temporal upscaling (<100% scale) in Live RT always engages the temporal resolver.
     [[nodiscard]] AntiAliasing effectiveAa() const {
         if (pathTraced)
@@ -75,9 +85,9 @@ struct Settings {
     // Preserves the exact default frustum at 100 degrees while scaling smoothly across 80 .. 120.
     [[nodiscard]] float tanHalfVerticalFov() const {
         if (fov == 100)
-            return k_tan_half_fov;
+            return kTanHalfFov;
         constexpr float degToHalfRad = std::numbers::pi_v<float> / 360.f;
-        return k_tan_half_fov * std::tan(static_cast<float>(fov) * degToHalfRad) / std::tan(100.f * degToHalfRad);
+        return kTanHalfFov * std::tan(static_cast<float>(fov) * degToHalfRad) / std::tan(100.f * degToHalfRad);
     }
 
     // Adjusts row `row` by `delta` (-1 left, +1 right); `toggle` handles Enter on boolean/enum rows.

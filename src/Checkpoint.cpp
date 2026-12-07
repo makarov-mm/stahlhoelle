@@ -9,6 +9,8 @@
 
 #include <shlobj.h> // needs <windows.h>, which Window.h provides
 
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "ole32.lib")
 #else
 #include <cerrno>
 #include <cstdlib>
@@ -30,15 +32,13 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
-
-#pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "ole32.lib")
+#include <utility>
 
 namespace fs = std::filesystem;
 
 namespace {
 constexpr int kVersion = 21; // of the field list in Checkpoint::fields
-constexpr std::size_t max_save_bytes = 8 * 1024 * 1024;
+constexpr std::size_t kMaxSaveBytes = 8 * 1024 * 1024;
 
 // FNV-1a.
 std::uint32_t checksum(std::string_view bytes) {
@@ -58,7 +58,7 @@ fs::path suffix(fs::path file, const wchar_t *ending) {
 }
 } // namespace
 
-fs::path Checkpoint::user_directory() {
+fs::path Checkpoint::userDirectory() {
 #ifndef _WIN32
     if (const char *overrideDir = std::getenv("VERHAENGNIS_SAVE_DIR"); overrideDir && *overrideDir)
         return overrideDir;
@@ -123,16 +123,16 @@ Checkpoint::~Checkpoint() {
 
 bool Checkpoint::writable() const {
 #ifdef _WIN32
-    return lock_ && !preserve_damaged_;
+    return lock_ && !preserveDamaged_;
 #else
-    return lockFd_ >= 0 && !preserve_damaged_;
+    return lockFd_ >= 0 && !preserveDamaged_;
 #endif
 }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-          p.ladder_direction_);
+          p.ladderDirection_);
     if (format >= LayoutVersion::Compound)
         visit(s.visited);
     else {
@@ -374,7 +374,7 @@ bool Checkpoint::save(Player &p, Station &s) {
               FlushFileBuffers(out);
     CloseHandle(out);
     if (ok) {
-        if (!use_backup_ && GetFileAttributesW(file_.c_str()) != INVALID_FILE_ATTRIBUTES)
+        if (!useBackup_ && GetFileAttributesW(file_.c_str()) != INVALID_FILE_ATTRIBUTES)
             ok = ReplaceFileW(file_.c_str(), tmp.c_str(), backup.c_str(), 0, nullptr, nullptr) != FALSE;
         else
             ok = MoveFileExW(tmp.c_str(), file_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
@@ -391,7 +391,7 @@ bool Checkpoint::save(Player &p, Station &s) {
     }
     bool ok = written == bytes.size() && ::fsync(fd) == 0;
     if (::close(fd) != 0) ok = false;
-    if (ok && !use_backup_) {
+    if (ok && !useBackup_) {
         // Link the last complete generation before replacing either visible name.
         const auto pending = suffix(backup, L".tmp");
         ::unlink(pending.c_str());
@@ -403,7 +403,7 @@ bool Checkpoint::save(Player &p, Station &s) {
     if (ok) ok = ::rename(tmp.c_str(), file_.c_str()) == 0;
 #endif
     if (ok)
-        use_backup_ = false;
+        useBackup_ = false;
     else {
         std::error_code ignored;
         fs::remove(tmp, ignored);
@@ -414,7 +414,7 @@ bool Checkpoint::save(Player &p, Station &s) {
 bool Checkpoint::restore(const fs::path &file, Player &player, Station &station, Scene &scene) {
     std::error_code ec;
     auto size = fs::file_size(file, ec);
-    if (ec || !size || size > max_save_bytes)
+    if (ec || !size || size > kMaxSaveBytes)
         return false;
     std::ifstream in(file, std::ios::binary);
     std::string bytes(size, '\0');
@@ -491,7 +491,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         // Version 7 stored the original 52 sectors and 53 doors. Keep its checkpoint usable.
         std::uint64_t visits{};
         read(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
-             p.ladder_direction_, visits);
+             p.ladderDirection_, visits);
         s.visited = SectorSet{visits};
         for (std::size_t i = 0; i < 53; ++i)
             read(s.phase_[i]);
@@ -510,7 +510,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     values >> std::ws;
     if (!values.eof())
         return false;
-    if (p.ladder_direction_ < -1 || p.ladder_direction_ > 1 || s.loadout.weapon >= Weapon::Count ||
+    if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || s.loadout.weapon >= Weapon::Count ||
         !s.loadout.owned[static_cast<std::size_t>(s.loadout.weapon)] || s.loadout.armour < 0 ||
         s.loadout.armour > kArmourSuit || (s.loadout.keys >> kLevels) != 0 || s.elapsed < 0 || s.pumpSeconds < 0 || s.pumpSeconds > Station::pumpCycle || s.pourProgress<0 || s.pourProgress>1 ||
         !s.loadout.owned[static_cast<std::size_t>(Weapon::Axe)] || s.loadout.health <= 0 ||
@@ -558,7 +558,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
                 return false;
             }
         }
-        auto saved = std::move(s.props_.items_);
+        auto saved = std::exchange(s.props_.items_, {});
         s.props_.prepare(scene);
         for (std::size_t i = 0; i < saved.size(); ++i) {
             auto &item = saved[i];
@@ -629,18 +629,18 @@ Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc) {
     if (file_.empty())
         return Resume::fresh;
     if (restore(file_, p, s, sc)) {
-        preserve_damaged_ = use_backup_ = false;
+        preserveDamaged_ = useBackup_ = false;
         return Resume::loaded;
     }
     auto backup = suffix(file_, L".bak");
     if (restore(backup, p, s, sc)) {
-        use_backup_ = true;
-        preserve_damaged_ = false;
+        useBackup_ = true;
+        preserveDamaged_ = false;
         return Resume::backup;
     }
     std::error_code ec;
     if (fs::exists(file_, ec) || fs::exists(backup, ec)) {
-        preserve_damaged_ = true;
+        preserveDamaged_ = true;
         return Resume::damaged;
     }
     return Resume::fresh;
