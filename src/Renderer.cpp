@@ -357,18 +357,14 @@ void Renderer::createSceneResources(const Scene &scene) {
     skins_ = upload.add(bytesOf(scene.texels.empty() ? std::vector<std::uint32_t>{0} : scene.texels),
                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
-    // Software BVH buffers: static BLAS nodes + space for per-frame TLAS nodes at the tail.
+    // Software BVH buffers: static BLAS nodes + space for per-frame TLAS nodes at the tail. Here they are only
+    // placeholders that the descriptor sets can bind; uploadSoftwareBvh() replaces them with the real ones.
     staticBvhNodesBytes_ = bvh_.blasNodes().size() * sizeof(gpu::BvhNode);
     maxBvhInstances_ = std::max<std::size_t>(scene.instances.size() + 64, 256);
     maxTlasNodes_ = maxBvhInstances_ * 2;
-    const auto &blasNodes = bvh_.blasNodes();
-    const std::vector<gpu::BvhNode> dummyNodes(1);
-    bvhNodes_ = upload.add(bytesOf(blasNodes.empty() ? dummyNodes : blasNodes), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, 1,
-                           maxTlasNodes_ * sizeof(gpu::BvhNode));
-    const auto &bvhTris = bvh_.triangles();
-    const std::vector<gpu::BvhTri> dummyTris(1);
-    bvhTris_ = upload.add(bytesOf(bvhTris.empty() ? dummyTris : bvhTris), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-    bvhInstances_ = context_.createBuffer(maxBvhInstances_ * sizeof(gpu::BvhInstance),
+    bvhNodes_ = upload.add(bytesOf(std::vector<gpu::BvhNode>(1)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    bvhTris_ = upload.add(bytesOf(std::vector<gpu::BvhTri>(1)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    bvhInstances_ = context_.createBuffer(sizeof(gpu::BvhInstance),
                                           VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                           VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
 
@@ -398,8 +394,51 @@ void Renderer::createSceneResources(const Scene &scene) {
         }
     }
 
+    // Without hardware ray tracing the compute tracer runs from the first frame.
+    if (!hardwareRtAvailable_)
+        uploadSoftwareBvh();
+
     std::println("Scene: {} meshes, {} instances, {} triangles ({})", meshes.size(), scene.instances.size(),
-                 indices.size() / 3, hardwareRtAvailable_ ? "hardware RT + compute BVH" : "compute BVH");
+                 indices.size() / 3, hardwareRtAvailable_ ? "hardware RT, compute BVH on demand" : "compute BVH");
+}
+
+// The device must be idle: the placeholders that this replaces may be bound by a frame in flight.
+void Renderer::uploadSoftwareBvh() {
+    UploadBatch upload{context_};
+    const auto &blasNodes = bvh_.blasNodes();
+    const std::vector<gpu::BvhNode> dummyNodes(1);
+    bvhNodes_ = upload.add(bytesOf(blasNodes.empty() ? dummyNodes : blasNodes), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, 1,
+                           maxTlasNodes_ * sizeof(gpu::BvhNode));
+    const auto &bvhTris = bvh_.triangles();
+    const std::vector<gpu::BvhTri> dummyTris(1);
+    bvhTris_ = upload.add(bytesOf(bvhTris.empty() ? dummyTris : bvhTris), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+    bvhInstances_ = context_.createBuffer(maxBvhInstances_ * sizeof(gpu::BvhInstance),
+                                          VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    context_.submitAndWait([&](VkCommandBuffer commandBuffer) {
+        upload.record(commandBuffer);
+        memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    });
+    softwareBvhReady_ = true;
+}
+
+// Points both descriptor sets at the current buffers of the compute tracer; the device must be idle.
+void Renderer::bindSoftwareBvh() const {
+    const VkDescriptorBufferInfo nodes{bvhNodes_.buffer, 0, VK_WHOLE_SIZE}, tris{bvhTris_.buffer, 0, VK_WHOLE_SIZE},
+        instances{bvhInstances_.buffer, 0, VK_WHOLE_SIZE};
+    std::vector<VkWriteDescriptorSet> writes;
+    for (VkDescriptorSet set : descriptorSets_)
+        for (const auto &[binding, info] : {std::pair{gpu::kBindingBvhNodes, &nodes},
+                                            std::pair{gpu::kBindingBvhTris, &tris},
+                                            std::pair{gpu::kBindingBvhInstances, &instances}})
+            writes.push_back({.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                              .dstSet = set,
+                              .dstBinding = binding,
+                              .descriptorCount = 1,
+                              .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                              .pBufferInfo = info});
+    vkUpdateDescriptorSets(context_.device(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
 void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene) {
@@ -926,6 +965,12 @@ bool Renderer::render(const CameraView &view, VkExtent2D windowSize, const Frame
     }
 
     const VkDevice device = context_.device();
+    // The compute tracer was chosen for the first time on a GPU that started with hardware ray tracing.
+    if ((state.flags & kComputeBvh) != 0 && !softwareBvhReady_) {
+        check(vkDeviceWaitIdle(device));
+        uploadSoftwareBvh();
+        bindSoftwareBvh();
+    }
     const Frame &frame = frames_[frameIndex_ % kFramesInFlight];
     check(vkWaitForFences(device, 1, frame.done.address(), VK_TRUE, UINT64_MAX));
 

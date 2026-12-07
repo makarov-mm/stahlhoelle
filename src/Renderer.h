@@ -56,6 +56,10 @@ class Renderer {
 
     void createPipeline(const std::filesystem::path &shaderDirectory);
     void createSceneResources(const Scene &scene);
+    // The buffers of the compute tracer are several hundred megabytes: where hardware ray tracing works they
+    // are placeholders until the compute tracer is first chosen.
+    void uploadSoftwareBvh();
+    void bindSoftwareBvh() const;
     void createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene);
     void releaseHardwareRt() noexcept;
     void createDescriptorSet();
@@ -97,6 +101,7 @@ class Renderer {
     CameraView previousView_{};
     bool hasPreviousView_ = false;
     bool rtTlasValid_ = false;
+    bool softwareBvhReady_ = false;
     bool hardwareRtAvailable_ = false;
     bool fellBackToCompute_ = false;
 

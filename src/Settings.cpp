@@ -195,7 +195,7 @@ std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps)
     rows.push_back(entry(Upscaling, "UPSCALING", scaleName(renderScale)));
     // The levels in memory keep the meshes they were built with until they are built again.
     const bool smooth = usesSmoothCharacters(caps);
-    rows.push_back(entry(CharacterDetail, "CHARACTER DETAIL",
+    rows.push_back(entry(CharacterDetail, "MODEL DETAIL",
                          std::format("{}{}", smooth ? "HIGH" : "LOW",
                                      smooth != caps.smoothCharactersLoaded ? " (RESTART)" : "")));
     rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));

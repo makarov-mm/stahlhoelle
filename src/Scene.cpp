@@ -81,7 +81,11 @@ class Cast {
   public:
     Cast(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters)
         : scene_{scene}, models_{assets / "models"}, palette_{assets / "palette.lmp"},
-          characterSubdiv_{smoothCharacters ? kCharacterSubdiv : 0u} {}
+          characterSubdiv_{smoothCharacters ? kCharacterSubdiv : 0u},
+          detailSubdiv_{smoothCharacters ? kDetailSubdiv : 1u} {}
+
+    // Subdivision passes of the held weapons and the single-frame models: one fewer at low model detail.
+    [[nodiscard]] unsigned detailSubdiv() const { return detailSubdiv_; }
 
     struct Loaded {
         std::vector<std::uint32_t> pictures;
@@ -132,7 +136,7 @@ class Cast {
     // A model that does not move within itself.
     Loaded load(const char *file) {
         constexpr Clip still{0, 1};
-        return load(file, Stance::Held, {&still, 1}, 0, kCoarseSkin, kDetailSubdiv);
+        return load(file, Stance::Held, {&still, 1}, 0, kCoarseSkin, detailSubdiv_);
     }
     // One instance per picture; placement `slot` shows the one numbered `first` + its index.
     // `mask` says which rays meet it: 1 all of them, 8 all but those from the eye, 16 only those from the eye.
@@ -189,7 +193,7 @@ class Cast {
   private:
     Scene &scene_;
     std::filesystem::path models_, palette_;
-    unsigned characterSubdiv_;
+    unsigned characterSubdiv_, detailSubdiv_;
 };
 
 // A box of ammunition with a band of `band` and `count` rounds of `round` standing on it.
@@ -431,7 +435,7 @@ void cast(Scene &scene, const std::filesystem::path &assets, bool smoothCharacte
     for (std::size_t i = 0; i < guns.size(); ++i) {
         progress(loaded++ / animated);
         const Clip shot{0, guns[i].frames};
-        cast.show(cast.load(guns[i].model, Stance::Held, {&shot, 1}, 1, kWeaponSkin, kDetailSubdiv), scene.slots.weapon,
+        cast.show(cast.load(guns[i].model, Stance::Held, {&shot, 1}, 1, kWeaponSkin, cast.detailSubdiv()), scene.slots.weapon,
                   static_cast<unsigned>(i) * kGunPictures, 16);
     }
 

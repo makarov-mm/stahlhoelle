@@ -54,7 +54,8 @@ struct Settings {
     bool pathTraced = false;
     AntiAliasing antiAliasing = AntiAliasing::Taa;
     int renderScale = 100;      // 100 (Native), 67 (Quality), 58 (Balanced), 50 (Performance)
-    // Subdivided, de-quantized character meshes: about twice the triangles and video memory of the whole scene.
+    // High model detail: subdivided, de-quantized character meshes and a second subdivision pass for weapons and
+    // pickups; about twice the triangles of the whole scene and 1 GB more video memory.
     // Unset: on where the GPU has ample video memory. Takes effect when the levels are next built.
     std::optional<bool> smoothCharacters;
     int brightness = 100;       // 50 .. 150 (%)
