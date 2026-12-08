@@ -40,6 +40,7 @@ class Window {
     SDL_MetalView view_{};
     std::unique_ptr<ProgressSurface> progress_;
     bool open_ = true;
+    bool captureOnFocus_ = false; // a capture was asked for before the window had the keyboard focus
     unsigned width_, height_;
     Input input_;
     float wheelRemainder_{};

@@ -531,7 +531,7 @@ bool Garrison::hunting(const Door &door, float distance) const {
 void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
     for (const Projectile &shot : projectiles_)
         if (shot.life > 0 && lamps.size() < gpu::kFlashes)
-            lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}});
+            lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}, {}});
 }
 
 std::vector<Garrison::Body> Garrison::standing(int level) const {

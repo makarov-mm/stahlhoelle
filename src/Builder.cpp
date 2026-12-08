@@ -171,7 +171,7 @@ void Builder::sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, V
 void Builder::light(Vec3 p, Vec3 rgb, float radius, bool flicker) {
     // The flicker seed only has to differ from lamp to lamp.
     lamps_.push_back(
-        {room, {{p.x, p.y, p.z, radius}, {rgb.x, rgb.y, rgb.z, flicker ? 1.f + float(lamps_.size()) : 0.f}}});
+        {room, {{p.x, p.y, p.z, radius}, {rgb.x, rgb.y, rgb.z, flicker ? 1.f + float(lamps_.size()) : 0.f}, {}}});
 }
 
 void Builder::flush() {
