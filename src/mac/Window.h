@@ -21,7 +21,7 @@ class Window {
     unsigned width() const;
     unsigned height() const;
     bool confirmRestart();
-    void warnSave() const;
+    void warnSave(const char *message) const;
     void captureMouseIfFocused();
     void setFullscreen(bool on);
     [[nodiscard]] bool fullscreen() const;

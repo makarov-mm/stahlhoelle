@@ -13,7 +13,9 @@
 #include "../src/Station.h"
 #include <bit>
 #include <chrono>
+#include <cstring>
 #include <fstream>
+#include <limits>
 #include <map>
 
 #include "../src/Hud.h"
@@ -389,9 +391,10 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                     });
     require(slot.load(player, game, scene) == Checkpoint::Resume::fresh && !rebuilt && game.loadout.health == 73,
             "An empty slot changed the active game");
-    require(slot.save(player, game), "Checkpoint save");
+    require(slot.requestSave(player, game), "Checkpoint save");
     game.loadout.health = 88;
-    require(slot.save(player, game), "Checkpoint rotation");
+    require(slot.requestSave(player, game), "Checkpoint rotation");
+    game.loadout.health = 92; // Neither queued snapshot may observe subsequent gameplay.
     const auto originalLayout = campaignRolls;
     const auto originalSeed = campaignSeed;
     const auto originalActors = scene.placements;
@@ -417,6 +420,12 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     };
     require(contents(temp.dir / "base.sav") == contents(copy.dir / "base.sav"),
             "Full simulation snapshot changed after cold load");
+    const float savedHealth = restored.loadout.health;
+    restored.loadout.health = std::numeric_limits<float>::quiet_NaN();
+    require(mirror.requestSave(again, restored) && !mirror.finishSaves() &&
+                contents(temp.dir / "base.sav") == contents(copy.dir / "base.sav"),
+            "A failed background save replaced the last good slot");
+    restored.loadout.health = savedHealth;
     std::ofstream(temp.dir / "base.sav", std::ios::trunc) << "damaged";
     require(slot.load(again, restored, scene) == Checkpoint::Resume::backup && restored.loadout.health == 73,
             "Backup restore");
@@ -824,6 +833,28 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
         Settings restored;
         require(restored.load(slot.dir) && restored == cfg, "Settings round-trip failed");
+#ifdef _WIN32
+        {
+            // A stream held open without delete sharing prevents replacing the destination on Windows.
+            const auto path = Settings::filePath(slot.dir);
+            std::ifstream held(path, std::ios::binary);
+            const std::string before(std::istreambuf_iterator<char>{held}, {});
+            require(!before.empty() && !Settings{}.save(slot.dir), "Expected settings replacement failure");
+            held.close();
+            std::ifstream after(path, std::ios::binary);
+            require(std::string(std::istreambuf_iterator<char>{after}, {}) == before, "Failed save lost settings");
+        }
+#endif
+        require(Settings{}.save(slot.dir), "Could not replace existing settings");
+        Settings fresh;
+        require(fresh.load(slot.dir) && fresh == Settings{}, "Replacement settings did not match defaults");
+        {
+            TestSlot blocked;
+            const auto destination = Settings::filePath(blocked.dir);
+            std::filesystem::create_directory(destination);
+            require(!cfg.save(blocked.dir) && std::filesystem::is_directory(destination),
+                    "Settings writer removed the destination after a failed rename");
+        }
         {
             std::ofstream malformed(Settings::filePath(slot.dir), std::ios::trunc);
             malformed << "mouse_sensitivity 9999\nfov 10\nsound_volume -20\nanti_aliasing 99\nrender_scale 61\n"
@@ -889,11 +920,38 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(normalPitch < basePitch && invertedPitch > basePitch, "Invert Y camera pitch mismatch");
 
         // Software BVH ray tracer: check tree depth bounds, ray masks, floor hits and shadow occlusion.
-        const RenderGeometry geometry(scene);
-        const BvhScene bvh(geometry);
+        const BvhScene bvh(scene.meshes);
         require(!bvh.blasNodes().empty() && !bvh.triangles().empty() && bvh.blasMaxDepth() < kBvhStackSize,
                 "Invalid BLAS BVH");
-        const RenderScene renderScene(scene);
+        RenderScene renderScene(scene);
+        // The shader sums the room's own lamps first, then neighbours in sector order.
+        std::size_t nextLamp = 0;
+        std::vector<std::size_t> firstLamp{0};
+        for (auto count : scene.lightCounts)
+            firstLamp.push_back(firstLamp.back() + count);
+        const auto checkLamps = [&](int room, unsigned gate) {
+            for (auto lamp : std::span{scene.lamps}.subspan(firstLamp[room], scene.lightCounts[room])) {
+                if (gate)
+                    lamp.gate.x = gate;
+                require(nextLamp < renderScene.lamps.size() &&
+                            std::memcmp(&lamp, &renderScene.lamps[nextLamp], sizeof(lamp)) == 0,
+                        "Room lighting order or gate changed");
+                ++nextLamp;
+            }
+        };
+        for (int room = 0; room < std::ssize(sectors); ++room) {
+            checkLamps(room, 0);
+            for (int neighbour = 0; neighbour < std::ssize(sectors); ++neighbour) {
+                if (room == neighbour)
+                    continue;
+                const auto gate = std::ranges::find_if(doors, [&](const Door &d) {
+                    return (d.a == room && d.b == neighbour) || (d.b == room && d.a == neighbour);
+                });
+                if (gate != doors.end())
+                    checkLamps(neighbour, 1u + static_cast<unsigned>(gate - doors.begin()));
+            }
+        }
+        require(nextLamp == renderScene.lamps.size(), "Unexpected lamps after last sector");
         Station bvhStation;
         Player bvhPlayer;
         bvhPlayer.arrive(kArrivals[0].feet, kArrivals[0].yaw);
@@ -904,8 +962,18 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         bvhState.room = sectorAt(cam.eye);
         bvhState.lift = bvhStation.lift;
         bvhState.revision = scene.revision;
-        const auto poses = renderScene.visibleInstances(bvhState);
-        const BvhFrameTlas tlas = bvh.buildTlas(scene, poses);
+        const auto poses = renderScene.changedSoftwarePoses(bvhState);
+        require(poses.has_value(), "Missing initial compute TLAS");
+        const BvhFrameTlas tlas = bvh.buildTlas(scene, *poses);
+        for (unsigned sample = 1; sample < 32; ++sample) {
+            bvhState.photoSamples = sample;
+            require(!renderScene.changedSoftwarePoses(bvhState), "Still frame rebuilt the compute TLAS");
+        }
+        auto openDoor = roomDoors[bvhState.room].front();
+        bvhState.lift[openDoor] = 1.f;
+        require(renderScene.changedSoftwarePoses(bvhState).has_value(), "Opening a door kept a stale TLAS");
+        bvhState.lift[openDoor] = 0.f;
+        require(renderScene.changedSoftwarePoses(bvhState).has_value(), "Closing a door kept a stale TLAS");
         require(tlas.root != 0xFFFFFFFFu && tlas.maxDepth < kBvhStackSize, "Invalid TLAS BVH");
         const BvhTraceHit downHit = bvh.traceClosest(tlas, cam.eye, {0, -1, 0}, 23u);
         require(downHit.t > 1.f && std::abs(downHit.t - (cam.eye.y - bvhPlayer.position().y)) < .06f,
@@ -1195,13 +1263,15 @@ struct DeathmatchCheck {
         watch.memory = 3;
         const Vec3 first = m.searchLook(scene, watch, 1);
         watch.memory = 1;
-        require(m.searchGoal(scene, 1) == hall.overlook && dot(first, m.searchLook(scene, watch, 1)) < 0,
+        Deathmatch::CandidateRoute candidate;
+        require(m.searchGoal(scene, 1, candidate) == hall.overlook && dot(first, m.searchLook(scene, watch, 1)) < 0,
                 "Cobalt failed to watch both channel exits");
         auto &rust = m.fighters_[2];
         rust.feet = hall.centre + Vec3{4, 0, 7};
         rust.contact = hall.centre + Vec3{9, 0, 7};
-        const Vec3 flank = m.searchGoal(scene, 2);
-        require(length(flank - rust.contact) > 2.f && m.searchGoal(scene, 2) == flank,
+        const Vec3 flank = m.searchGoal(scene, 2, candidate);
+        require(length(flank - rust.contact) > 2.f && !candidate.way.empty() && candidate.goal == flank &&
+                    m.searchGoal(scene, 2, candidate) == flank,
                 "Rust failed to pick a stable flank");
         auto &jade = m.fighters_[3];
         const auto &door = doors[roomDoors[hall.room].front()];

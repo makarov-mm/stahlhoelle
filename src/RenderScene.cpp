@@ -1,6 +1,7 @@
 #include "RenderScene.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 
 namespace {
 gpu::vec4 toVec4(Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
@@ -40,26 +41,33 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
 RenderScene::RenderScene(const Scene &scene) : level_(scene) {
     // From any sector only its own lamps and those of its neighbours are lit, so every sector
     // gets its own contiguous copy of the lamps it can see, its own first.
+    std::array<std::size_t, sector::count + 1> sourceOffsets{};
+    std::partial_sum(scene.lightCounts.begin(), scene.lightCounts.end(), sourceOffsets.begin() + 1);
+    const auto roomLamps = [&](int room) {
+        return std::span{scene.lamps}.subspan(sourceOffsets[room], scene.lightCounts[room]);
+    };
+    std::vector<std::pair<int, std::size_t>> gates;
     for (int r = 0; r < std::ssize(sectors); r++) {
-        for (const bool own : {true, false}) {
-            std::size_t offset = 0;
-            for (int j = 0; j < std::ssize(sectors); j++) {
-                const std::size_t n = scene.lightCounts[j];
-                if (own && j == r)
-                    lamps.append_range(std::span{scene.lamps}.subspan(offset, n));
-                if (!own && j != r) {
-                    const auto gate = std::ranges::find_if(
-                        doors, [&](const Door &d) { return (d.a == r && d.b == j) || (d.b == r && d.a == j); });
-                    if (gate != doors.end())
-                        for (auto lamp : std::span{scene.lamps}.subspan(offset, n)) {
-                            lamp.gate.x = 1u + static_cast<unsigned>(gate - doors.begin());
-                            lamps.push_back(lamp);
-                        }
-                }
-                offset += n;
+        lamps.append_range(roomLamps(r));
+        ownLamps_[r] = scene.lightCounts[r];
+        gates.clear();
+        for (const auto id : roomDoors[r]) {
+            const Door &door = doors[id];
+            const int neighbour = door.a == r ? door.b : door.a;
+            if (neighbour != r)
+                gates.emplace_back(neighbour, id);
+        }
+        // Keep shader summation order stable. Parallel doors use the first door in the campaign list.
+        std::ranges::sort(gates);
+        int previous = -1;
+        for (const auto &[neighbour, id] : gates) {
+            if (neighbour == previous)
+                continue;
+            previous = neighbour;
+            for (auto lamp : roomLamps(neighbour)) {
+                lamp.gate.x = 1u + static_cast<unsigned>(id);
+                lamps.push_back(lamp);
             }
-            if (own)
-                ownLamps_[r] = static_cast<unsigned>(lamps.size()) - lampOffsets_[r];
         }
         lampOffsets_[r + 1] = static_cast<unsigned>(lamps.size());
     }
@@ -160,6 +168,20 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
         }
     }
     return visible;
+}
+
+std::optional<std::span<const InstancePose>> RenderScene::changedSoftwarePoses(const FrameState &state) {
+    // Scene revision covers placements, the pump and the pour. Machines and platforms follow simulation time.
+    const PoseInputs inputs{state.revision, state.room, state.time, state.rotorAngle, level_.machineTime, state.lift};
+    if (softwareInputs_ == inputs)
+        return {};
+    auto poses = visibleInstances(state);
+    const bool unchanged = softwareInputs_.has_value() && poses == softwarePoses_;
+    softwareInputs_ = inputs;
+    if (unchanged)
+        return {};
+    softwarePoses_ = std::move(poses);
+    return std::span<const InstancePose>{softwarePoses_};
 }
 
 gpu::FrameConstants RenderScene::constants(const CameraView &view, const FrameState &state, unsigned samples,

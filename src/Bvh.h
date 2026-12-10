@@ -28,7 +28,7 @@ inline constexpr int kBvhStackSize = 32;
 class BvhScene {
   public:
     BvhScene() = default;
-    explicit BvhScene(const RenderGeometry &geometry);
+    explicit BvhScene(std::span<const Mesh> meshes);
 
     [[nodiscard]] const std::vector<gpu::BvhNode> &blasNodes() const { return blasNodes_; }
     [[nodiscard]] const std::vector<gpu::BvhTri> &triangles() const { return triangles_; }

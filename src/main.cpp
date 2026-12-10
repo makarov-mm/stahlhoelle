@@ -418,6 +418,7 @@ void run(const Options &opt) {
     // Capture runs neither load nor save. The game saves on entering a sector, every 15 seconds and on exit.
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
+    bool settingsSaveFailed = false;
     if (!capture)
         checkpoint.emplace(saveDir, buildWorld);
 
@@ -432,20 +433,23 @@ void run(const Options &opt) {
     bool photoPt = true, photoHudHidden = false;
     std::uint32_t lastPhotoMask = 0;
     std::string photoNotice;
+    const auto reportSave = [&](bool ok) {
+        if (!ok && !saveWarning)
+            window.warnSave("Could not write the game save. Check available disk space and folder access.");
+        saveWarning = !ok;
+    };
     const auto saveGame = [&] {
         if (scene.arenaLevel >= 0 || !checkpoint || !checkpoint->writable() || !begun || station.complete || station.dead)
             return;
-        if (checkpoint->save(player, station)) {
-            saveWarning = false;
-            return;
-        }
-        if (!saveWarning)
-            window.warnSave();
-        saveWarning = true;
+        if (!checkpoint->requestSave(player, station))
+            reportSave(false);
     };
     int savedRoom = sectorAt(player.position());
     auto nextSave = Clock::now() + std::chrono::seconds(15);
     while (window.processMessages()) {
+        if (checkpoint)
+            if (const auto result = checkpoint->pollSave())
+                reportSave(*result);
         const auto now = Clock::now();
         const float dt = capture ? 1.f / 60 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, .10f);
         last = now;
@@ -845,8 +849,12 @@ void run(const Options &opt) {
             lines = mainMenuLines();
             chosen = 0;
         }
-        if (settingsDirty && !capture)
-            settings.save(saveDir);
+        if (settingsDirty && !capture) {
+            const bool failed = !settings.save(saveDir);
+            if (failed && !settingsSaveFailed)
+                window.warnSave("Could not save your settings. Check available disk space and folder access.");
+            settingsSaveFailed = failed;
+        }
         const bool playing = mode == Mode::Playing;
         const bool photoMode = mode == Mode::Photo;
         if ((playing || photoMode) && previousMode != mode && !capture)
@@ -1284,6 +1292,8 @@ void run(const Options &opt) {
         }
     }
     saveGame();
+    if (checkpoint)
+        reportSave(checkpoint->finishSaves());
     health.endSession();
 }
 

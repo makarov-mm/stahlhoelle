@@ -362,7 +362,16 @@ void Deathmatch::seekCover(const Scene &scene, Fighter &f) {
     }
 }
 
-Vec3 Deathmatch::searchGoal(const Scene &scene, int id) {
+bool Deathmatch::CandidateRoute::find(const Scene &scene, Vec3 from, Vec3 to) {
+    auto path = scene.navigation->route(from, to, radius);
+    if (path.empty())
+        return false;
+    goal = to;
+    way = std::move(path);
+    return true;
+}
+
+Vec3 Deathmatch::searchGoal(const Scene &scene, int id, CandidateRoute &candidate) {
     auto &f = fighters_[id];
     if (id == 1 && reservoir_ && length(f.feet - scene.pump.overlook) < 3.f && f.contact.y < f.feet.y - .8f)
         return scene.pump.overlook;
@@ -378,7 +387,7 @@ Vec3 Deathmatch::searchGoal(const Scene &scene, int id) {
             Vec3 point = f.contact + side * (4.f * sign);
             point.y = scene.navigation->ground(point);
             if (!scene.navigation->walkable(point, point, radius) ||
-                scene.navigation->route(f.feet, point, radius).empty())
+                !candidate.find(scene, f.feet, point))
                 continue;
             f.flankPoint = point;
             break;
@@ -423,6 +432,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
         f.target = -1;
         float best = 1e9f;
         Vec3 goal = f.feet;
+        CandidateRoute candidate;
         for (int j = 0; j < participants; ++j) {
             if (id == j || !alive(j))
                 continue;
@@ -442,7 +452,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
             f.contact = goal;
             f.memory = 4.f;
         } else if (f.memory > 0) {
-            goal = f.cover ? f.feet : searchGoal(scene, id);
+            goal = f.cover ? f.feet : searchGoal(scene, id, candidate);
         } else {
             f.hasSearchFlank = false;
             if (f.patrolTime <= 0 || length(f.patrol - f.feet) < 1.4f) {
@@ -459,7 +469,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
                     continue;
                 if (f.target < 0 && length(perch - goal) > 24.f)
                     continue;
-                if (distance > .5f && scene.navigation->route(f.feet, perch, radius).empty())
+                if (distance > .5f && !candidate.find(scene, f.feet, perch))
                     continue;
                 nearest = distance;
                 goal = perch;
@@ -476,7 +486,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
                 if (refill_[n] == 0 && distance < near && give(preview, p.item) &&
                     ((f.kit.health >= 40 && !f.seekingHealth) || p.item == Item::Health)) {
                     if (f.seekingHealth && !scene.navigation->walkable(f.feet, p.at, radius) &&
-                        scene.navigation->route(f.feet, p.at, radius).empty())
+                        !candidate.find(scene, f.feet, p.at))
                         continue;
                     near = distance;
                     goal = p.at;
@@ -503,8 +513,12 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
         }
         if (!f.cover && f.detour <= 0 && (f.route.empty() || length(goal - f.goal) > 1.f)) {
             f.goal = goal;
-            f.route = scene.navigation->walkable(f.feet, goal, radius) ? std::vector<Vec3>{goal}
-                                                                       : scene.navigation->route(f.feet, goal, radius);
+            if (scene.navigation->walkable(f.feet, goal, radius))
+                f.route = {goal};
+            else if (!candidate.way.empty() && candidate.goal == goal)
+                f.route = std::move(candidate.way);
+            else
+                f.route = scene.navigation->route(f.feet, goal, radius);
         }
     }
     if (f.target >= 0 && (!alive(f.target) || !sees(scene, f, fighters_[f.target]))) {

@@ -182,6 +182,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\Level.h" />
     <ClInclude Include="src\Model.h" />
     <ClInclude Include="src\Navigation.h" />
+    <ClInclude Include="src\Parallel.h" />
     <ClInclude Include="src\Player.h" />
     <ClInclude Include="src\Props.h" />
     <ClInclude Include="src\Renderer.h" />

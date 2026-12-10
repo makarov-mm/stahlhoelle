@@ -70,7 +70,7 @@ class Renderer {
     void updateImageDescriptors();
     void updateScene(VkCommandBuffer cmd, const FrameState &state, bool rebuild) const;
     [[nodiscard]] std::uint32_t updateSoftwareTlas(VkCommandBuffer cmd, const Frame &frame,
-                                                   const FrameState &state) const;
+                                                   std::span<const InstancePose> poses) const;
     [[nodiscard]] std::vector<VkAccelerationStructureInstanceKHR> visibleInstances(const FrameState &state) const;
     void record(const Frame &frame, std::uint32_t imageIndex, const CameraView &view, const FrameState &state);
 
@@ -102,6 +102,7 @@ class Renderer {
     bool hasPreviousView_ = false;
     bool rtTlasValid_ = false;
     bool softwareBvhReady_ = false;
+    std::uint32_t softwareTlasRoot_ = 0xFFFFFFFFu;
     bool hardwareRtAvailable_ = false;
     bool fellBackToCompute_ = false;
 

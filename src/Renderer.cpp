@@ -169,6 +169,8 @@ Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::
     createPipeline(shaderDirectory);
     progress_(.15f);
     createSceneResources(scene);
+    if (!hardwareRtAvailable_)
+        uploadSoftwareBvh();
     progress_(.95f);
     createDescriptorSet();
     createFrames();
@@ -343,8 +345,6 @@ void Renderer::createSceneResources(const Scene &scene) {
     waves_ = upload.add(bytesOf(stillWater), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
     const RenderGeometry geometry(scene);
-    progress_(.25f);
-    bvh_ = BvhScene{geometry};
     progress_(.40f);
 
     const auto &[vertices, indices, meshes, instanceData] = geometry;
@@ -359,7 +359,6 @@ void Renderer::createSceneResources(const Scene &scene) {
 
     // Software BVH buffers: static BLAS nodes + space for per-frame TLAS nodes at the tail. Here they are only
     // placeholders that the descriptor sets can bind; uploadSoftwareBvh() replaces them with the real ones.
-    staticBvhNodesBytes_ = bvh_.blasNodes().size() * sizeof(gpu::BvhNode);
     maxBvhInstances_ = std::max<std::size_t>(scene.instances.size() + 64, 256);
     maxTlasNodes_ = maxBvhInstances_ * 2;
     bvhNodes_ = upload.add(bytesOf(std::vector<gpu::BvhNode>(1)), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
@@ -394,18 +393,16 @@ void Renderer::createSceneResources(const Scene &scene) {
         }
     }
 
-    // Without hardware ray tracing the compute tracer runs from the first frame.
-    if (!hardwareRtAvailable_)
-        uploadSoftwareBvh();
-
     std::println("Scene: {} meshes, {} instances, {} triangles ({})", meshes.size(), scene.instances.size(),
                  indices.size() / 3, hardwareRtAvailable_ ? "hardware RT, compute BVH on demand" : "compute BVH");
 }
 
 // The device must be idle: the placeholders that this replaces may be bound by a frame in flight.
 void Renderer::uploadSoftwareBvh() {
+    bvh_ = BvhScene{level_.meshes};
     UploadBatch upload{context_};
     const auto &blasNodes = bvh_.blasNodes();
+    staticBvhNodesBytes_ = blasNodes.size() * sizeof(gpu::BvhNode);
     const std::vector<gpu::BvhNode> dummyNodes(1);
     bvhNodes_ = upload.add(bytesOf(blasNodes.empty() ? dummyNodes : blasNodes), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, 1,
                            maxTlasNodes_ * sizeof(gpu::BvhNode));
@@ -420,6 +417,11 @@ void Renderer::uploadSoftwareBvh() {
         memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     });
+    const VkDeviceSize stagingBytes =
+        maxTlasNodes_ * sizeof(gpu::BvhNode) + maxBvhInstances_ * sizeof(gpu::BvhInstance);
+    for (auto &frame : frames_)
+        frame.bvhStaging = context_.createBuffer(stagingBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     softwareBvhReady_ = true;
 }
 
@@ -712,8 +714,6 @@ void Renderer::createFrames() {
     const VkSemaphoreCreateInfo semaphoreInfo{.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     const VkFenceCreateInfo fenceInfo{.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
                                       .flags = VK_FENCE_CREATE_SIGNALED_BIT};
-    const VkDeviceSize stagingBytes =
-        maxTlasNodes_ * sizeof(gpu::BvhNode) + maxBvhInstances_ * sizeof(gpu::BvhInstance);
     for (std::uint32_t i = 0; i < kFramesInFlight; ++i) {
         Frame &frame = frames_[i];
         frame.commandBuffer = commandBuffers[i];
@@ -723,9 +723,6 @@ void Renderer::createFrames() {
         VkFence fence = VK_NULL_HANDLE;
         check(vkCreateFence(device, &fenceInfo, nullptr, &fence));
         frame.done = {device, fence};
-        frame.bvhStaging = context_.createBuffer(
-            stagingBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     }
 }
 
@@ -780,8 +777,8 @@ void Renderer::updateScene(VkCommandBuffer cmd, const FrameState &state, bool re
     memoryBarrier(cmd, build, asWrite, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, asRead);
 }
 
-std::uint32_t Renderer::updateSoftwareTlas(VkCommandBuffer cmd, const Frame &frame, const FrameState &state) const {
-    const auto poses = renderScene_.visibleInstances(state);
+std::uint32_t Renderer::updateSoftwareTlas(VkCommandBuffer cmd, const Frame &frame,
+                                           std::span<const InstancePose> poses) const {
     const BvhFrameTlas tlas = bvh_.buildTlas(level_, poses);
     if (tlas.root == 0xFFFFFFFFu)
         return 0xFFFFFFFFu;
@@ -1037,7 +1034,9 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     std::uint32_t tlasRoot = 0xFFFFFFFFu;
     if (useComputeBvh) {
         rtTlasValid_ = false;
-        tlasRoot = updateSoftwareTlas(commandBuffer, frame, state);
+        if (const auto poses = renderScene_.changedSoftwarePoses(state))
+            softwareTlasRoot_ = updateSoftwareTlas(commandBuffer, frame, *poses);
+        tlasRoot = softwareTlasRoot_;
     } else {
         const bool relisted = !rtTlasValid_ || state.revision != previous_.revision ||
                               RenderScene::sectorsInView(state) != RenderScene::sectorsInView(previous_);

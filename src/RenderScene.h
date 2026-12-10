@@ -1,6 +1,7 @@
 #pragma once
 #include "Hud.h"
 #include "Scene.h"
+#include <optional>
 #include <span>
 
 struct MeshRange {
@@ -18,12 +19,16 @@ struct InstancePose {
     unsigned index;
     struct Transform {
         float matrix[3][4];
+        bool operator==(const Transform &) const = default;
     } transform{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}};
+    bool operator==(const InstancePose &) const = default;
 };
 
 struct RenderScene {
     explicit RenderScene(const Scene &scene);
     std::vector<InstancePose> visibleInstances(const FrameState &state) const;
+    // An engaged (possibly empty) span replaces the compute tracer's resident TLAS.
+    std::optional<std::span<const InstancePose>> changedSoftwarePoses(const FrameState &);
     static std::array<bool, sector::count> sectorsInView(const FrameState &state);
     gpu::FrameConstants constants(const CameraView &, const FrameState &, unsigned samples, unsigned frame,
                                   unsigned wave) const;
@@ -31,6 +36,15 @@ struct RenderScene {
 
   private:
     const Scene &level_;
+    struct PoseInputs {
+        unsigned revision;
+        int room;
+        float time, rotorAngle, machineTime;
+        std::array<float, doorCapacity> doors;
+        bool operator==(const PoseInputs &) const = default;
+    };
+    std::optional<PoseInputs> softwareInputs_;
+    std::vector<InstancePose> softwarePoses_;
     std::array<unsigned, sector::count + 1> lampOffsets_{};
     std::array<unsigned, sector::count> ownLamps_{};
     std::vector<unsigned> scenery_;

@@ -399,8 +399,8 @@ void Window::endProgress() {
         progress_->staging = nil;
 }
 
-void Window::warnSave() const {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Verhängnis", "Could not write the game save.", window_);
+void Window::warnSave(const char *message) const {
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Verhängnis", message, window_);
 }
 bool Window::confirmRestart() {
     const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},

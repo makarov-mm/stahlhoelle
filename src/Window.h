@@ -46,7 +46,7 @@ public:
     bool confirmRestart();
     bool minimized() const { return IsIconic(hwnd_); }
     bool held(HeldKey key) const;
-    void warnSave() const;
+    void warnSave(const char *message) const;
     void captureMouseIfFocused();
     // Covers the whole monitor without a frame, or goes back to the window it was.
     void setFullscreen(bool on);

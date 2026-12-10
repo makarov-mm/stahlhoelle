@@ -1,5 +1,7 @@
 #include "Skin.h"
 
+#include "Parallel.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -51,6 +53,14 @@ float colorDist2(const Sample &a, const Sample &b) {
     const float dy = a.y - b.y;
     const float dr = a.r - b.r, dg = a.g - b.g, db = a.b - b.b;
     return 2.4f * dy * dy + .45f * (dr * dr + dg * dg + db * db);
+}
+
+// Calls `row(y)` for each of the `height` rows of an image, every one of which writes `width` texels. The rows of
+// a large image are shared out among the cores: every pass below writes the rows of its output from its input
+// alone, so the result does not depend on it.
+template <typename Row> void forRows(std::uint32_t width, std::uint32_t height, Row &&row) {
+    constexpr std::size_t kWorthSharing = 1u << 16; // texels
+    parallelFor(height, row, std::size_t{width} * height < kWorthSharing ? 1u : 0u);
 }
 
 // Repeatable zero-mean noise in [-1, 1] for a texel.
@@ -110,7 +120,8 @@ std::vector<Sample> hqDouble(const std::vector<Sample> &in, const std::uint32_t 
                           (p.b + wH * horz.b + wV * vert.b) / wSum, p.glow != 0);
     };
 
-    for (std::int64_t y = 0; std::cmp_less(y, h); ++y) {
+    forRows(w * 4, h, [&](std::size_t line) { // a row of the input makes two of the output
+        const auto y = static_cast<std::int64_t>(line);
         for (std::int64_t x = 0; std::cmp_less(x, w); ++x) {
             const Sample &p = at(x, y);
             const Sample &u = at(x, y - 1), &d = at(x, y + 1), &l = at(x - 1, y), &r = at(x + 1, y);
@@ -124,7 +135,7 @@ std::vector<Sample> hqDouble(const std::vector<Sample> &in, const std::uint32_t 
             out[row1] = cornerTexel(p, l, d, dl, r, u, dr, ul);
             out[row1 + 1] = cornerTexel(p, r, d, dr, l, u, dl, ur);
         }
-    }
+    });
     return out;
 }
 
@@ -156,9 +167,9 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
     constexpr float kInvRangeSigma2 = 1.f / .016f;
     const auto bilateralPass = [&](const std::vector<Sample> &in, bool alongX) {
         std::vector<Sample> out(in.size());
-        for (std::uint32_t y = 0; y < h; ++y) {
+        forRows(w, h, [&](std::size_t y) {
             for (std::uint32_t x = 0; x < w; ++x) {
-                const Sample &center = in[std::size_t{y} * w + x];
+                const Sample &center = in[y * w + x];
                 float sr = center.r, sg = center.g, sb = center.b, wSum = 1.f;
                 for (int k = -reach; k <= reach; ++k) {
                     if (k == 0)
@@ -184,9 +195,9 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
                     wSum += weight;
                 }
                 const float inv = 1.f / wSum;
-                out[std::size_t{y} * w + x] = makeSample(sr * inv, sg * inv, sb * inv, center.glow != 0);
+                out[y * w + x] = makeSample(sr * inv, sg * inv, sb * inv, center.glow != 0);
             }
-        }
+        });
         return out;
     };
 
@@ -196,7 +207,7 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
     const int macroReach = std::min(6, reach * 2 + 1);
     const auto blurLuma = [&](const std::vector<float> &in, bool alongX) {
         std::vector<float> out(in.size());
-        for (std::uint32_t y = 0; y < h; ++y) {
+        forRows(w, h, [&](std::size_t y) {
             for (std::uint32_t x = 0; x < w; ++x) {
                 float sum = 0.f, weights = 0.f;
                 for (int k = -macroReach; k <= macroReach; ++k) {
@@ -213,9 +224,9 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
                     sum += in[std::size_t(sy) * w + std::size_t(sx)] * weight;
                     weights += weight;
                 }
-                out[std::size_t{y} * w + x] = sum / weights;
+                out[y * w + x] = sum / weights;
             }
-        }
+        });
         return out;
     };
     std::vector<float> sharpLuma(img.size());
@@ -224,9 +235,10 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
     const std::vector<float> macroLuma = blurLuma(blurLuma(sharpLuma, true), false);
 
     std::vector<std::uint32_t> texels(img.size());
-    for (std::uint32_t y = 0; y < h; ++y) {
+    forRows(w, h, [&](std::size_t row) {
+        const auto y = static_cast<std::uint32_t>(row);
         for (std::uint32_t x = 0; x < w; ++x) {
-            const std::size_t i = std::size_t{y} * w + x;
+            const std::size_t i = row * w + x;
             const bool glowing = img[i].glow != 0;
             const float noise =
                 glowing ? 0.f : .62f * grain(x, y) + .38f * grain(x / std::max(1u, scale / 2) + 977u,
@@ -249,7 +261,7 @@ std::vector<std::uint32_t> refineSamples(std::vector<Sample> img, std::uint32_t 
             texels[i] = (glowing ? 0x80000000u : 0u) | static_cast<std::uint32_t>(std::lround(relief * 127.f)) << 24 |
                         toSrgb(cb) << 16 | toSrgb(cg) << 8 | toSrgb(cr);
         }
-    }
+    });
     return texels;
 }
 } // namespace

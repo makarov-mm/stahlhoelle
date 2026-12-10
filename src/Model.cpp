@@ -1,5 +1,6 @@
 #include "Model.h"
 
+#include "Parallel.h"
 #include "Skin.h"
 
 #include <algorithm>
@@ -445,12 +446,14 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
         chain.push_back(subdivideTopology(chain.back()));
 
     // ---- Reconstruct, de-quantize and PN-subdivide each key frame ----
-    model.frames.reserve(rawFrames.size());
-    std::vector<Vec3> areaFaces, unitFaces;
-    std::vector<std::array<Vec3, 3>> cornerNormals;
+    // The key frames share the topology and nothing else, so they are worked out side by side.
+    model.frames.resize(rawFrames.size());
     const float lift = stance == Stance::Standing ? kFeet : 0.f;
 
-    for (const auto &raw : rawFrames) {
+    parallelFor(rawFrames.size(), [&](std::size_t frame) {
+        const auto &raw = rawFrames[frame];
+        std::vector<Vec3> areaFaces, unitFaces;
+        std::vector<std::array<Vec3, 3>> cornerNormals;
         std::vector<Vec3> cPos(canonRep.size());
         for (std::size_t c = 0; c < canonRep.size(); ++c) {
             const PackedVertex pv = raw[canonRep[c]];
@@ -469,7 +472,7 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
         }
 
         const Topology &finalTopo = chain.back();
-        Mesh &mesh = model.frames.emplace_back();
+        Mesh &mesh = model.frames[frame];
         mesh.vertices.reserve(finalTopo.tris.size() * 3);
         mesh.indices.reserve(finalTopo.tris.size() * 3);
         for (std::size_t i = 0; i < finalTopo.tris.size(); ++i) {
@@ -479,6 +482,6 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
                 mesh.vertices.push_back({cPos[wt.canon[k]], cornerNormals[i][k], wt.uv[k].u, wt.uv[k].v});
             }
         }
-    }
+    });
     return model;
 }

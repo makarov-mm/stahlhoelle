@@ -283,12 +283,11 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
 
 void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
     const int playerRoom = sectorAt(player);
-    for (std::size_t i = 0; i < spawns.size(); ++i) {
+    const int level = sectors[playerRoom].level;
+    for (const std::size_t i : levelPatrols[level]) {
         const Spawn &spawn = spawns[i];
         const Breed &breed = breedOf(spawn.kind);
         Enemy &enemy = enemies_[i];
-        if (sectors[playerRoom].level != sectors[spawnRooms[i]].level)
-            continue;
         if (!std::exchange(enemy.placed, true)) {
             const Vec3 along = spawn.beat - spawn.post;
             enemy.position = spawn.post;
@@ -300,20 +299,20 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                                 : breed.first(Act::Stand);
         }
 
+        const Vec3 previousPosition = enemy.position;
+        int enemyRoom = sectorAt(previousPosition);
         if (enemy.mode != Mode::Dead) {
             // The player is seen from the same or the next sector with nothing between the two pairs of eyes,
             // and heard when close by on the same level.
             const Vec3 eyes = enemy.position + Vec3{0, breed.eyes, 0}, line = player + Vec3{0, kPlayerEyes, 0} - eyes;
             const float range = length(line);
-            const bool sees = adjoining(sectorAt(enemy.position), playerRoom) && (range < kSight || enemy.aware) &&
+            const bool sees = adjoining(enemyRoom, playerRoom) && (range < kSight || enemy.aware) &&
                               scene.castRay(eyes, normalize(line), range) >= range;
             const Vec3 toPlayer = player - enemy.position;
             const bool hears = planar(toPlayer) < kHearing && std::abs(toPlayer.y) < kStorey &&
-                               sectorAt(enemy.position) == sectorAt(player);
+                               enemyRoom == playerRoom;
             // Whoever has lost the player to the portal goes back to his post.
-            if (enemy.aware && enemy.mode == Mode::Hunt &&
-                sectors[static_cast<std::size_t>(sectorAt(enemy.position))].level !=
-                    sectors[static_cast<std::size_t>(sectorAt(player))].level) {
+            if (enemy.aware && enemy.mode == Mode::Hunt && sectors[enemyRoom].level != level) {
                 enemy.aware = false;
                 enemy.mode = Mode::Duty;
                 enemy.way.clear();
@@ -382,7 +381,9 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
         box.lo = enemy.position - Vec3{breed.halfWidth, sunk, breed.halfWidth};
         box.hi = enemy.position + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
         const bool dissolved = enemy.mode == Mode::Dead && (spawn.kind == Kind::OldOne || spawn.kind == Kind::Tarspawn);
-        Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = sectorAt(enemy.position)};
+        if (enemy.position.x != previousPosition.x || enemy.position.z != previousPosition.z)
+            enemyRoom = sectorAt(enemy.position);
+        Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = enemyRoom};
         const float hover = spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
         placement.stand(enemy.position + Vec3{0, hover, 0}, enemy.yaw);
 

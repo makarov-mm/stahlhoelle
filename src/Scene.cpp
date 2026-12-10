@@ -8,6 +8,7 @@
 #include "Items.h"
 #include "Model.h"
 #include "Navigation.h"
+#include "Parallel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -102,6 +103,13 @@ class Cast {
             loadModel(models_ / file, palette_, stance, detail, needed, -1, meshSubdiv.value_or(characterSubdiv_));
         Loaded loaded{{}, {static_cast<std::uint32_t>(scene_.texels.size()), model.width, model.height}};
         std::map<std::tuple<unsigned, unsigned, unsigned, unsigned, unsigned>, std::uint32_t> generated;
+        // The pictures are numbered here in order and filled in afterwards, side by side.
+        struct Picture {
+            std::uint32_t mesh;
+            unsigned f0, from, to, f3, sub;
+            bool keyframe;
+        };
+        std::vector<Picture> pending;
         scene_.texels.insert(scene_.texels.end(), model.texels.begin(), model.texels.end());
         for (std::size_t c = 0; c < clips.size(); ++c) {
             const Clip clip = clips[c];
@@ -122,15 +130,21 @@ class Cast {
                         keyframe ? std::tuple{from, from, from, from, 0u} : std::tuple{f0, from, to, f3, sub};
                     const auto [it, inserted] =
                         generated.try_emplace(key, static_cast<std::uint32_t>(scene_.meshes.size()));
-                    if (inserted)
-                        scene_.meshes.push_back(keyframe ? model.frames[from]
-                                                         : blendCubic(model.frames[f0], model.frames[from],
-                                                                      model.frames[to], model.frames[f3],
-                                                                      float(sub) / float(kSubFrames)));
+                    if (inserted) {
+                        scene_.meshes.emplace_back();
+                        pending.push_back({it->second, f0, from, to, f3, sub, keyframe});
+                    }
                     loaded.pictures.push_back(it->second);
                 }
             }
         }
+        parallelFor(pending.size(), [&](std::size_t i) {
+            const Picture &p = pending[i];
+            scene_.meshes[p.mesh] = p.keyframe
+                                        ? model.frames[p.from]
+                                        : blendCubic(model.frames[p.f0], model.frames[p.from], model.frames[p.to],
+                                                     model.frames[p.f3], float(p.sub) / float(kSubFrames));
+        });
         return loaded;
     }
     // A model that does not move within itself.

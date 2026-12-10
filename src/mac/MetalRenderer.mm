@@ -17,8 +17,9 @@ template <typename T> T checked(T object, const char *what) {
     return object;
 }
 
-void finish(id<MTLCommandBuffer> commands) {
-    [commands commit];
+void waitForCompletion(id<MTLCommandBuffer> commands) {
+    if (!commands)
+        return;
     [commands waitUntilCompleted];
     if (commands.status != MTLCommandBufferStatusCompleted)
         throw std::runtime_error(commands.error.localizedDescription.UTF8String ?: "Metal command failed");
@@ -136,7 +137,12 @@ struct MetalRenderer::Impl {
     const Scene &scene;
     RenderScene renderScene;
     BvhScene bvh;
-    id<MTLBuffer> vertices, indices, materials, skins, lamps, waves, hud, bvhNodes, bvhTris, bvhInstances;
+    id<MTLBuffer> vertices, indices, materials, skins, lamps, waves, bvhNodes, bvhTris, bvhInstances;
+    struct Frame {
+        id<MTLBuffer> hud, tlasUpload;
+        id<MTLCommandBuffer> commands;
+    };
+    std::array<Frame, 2> frames{};
     size_t staticBvhNodesBytes = 0;
     size_t maxTlasNodes = 0, maxBvhInstances = 0;
     std::vector<MeshRange> ranges;
@@ -148,6 +154,7 @@ struct MetalRenderer::Impl {
     CameraView previousView{};
     bool hasPreviousView = false;
     bool rtWorldValid = false;
+    uint32_t softwareTlasRoot = 0xFFFFFFFFu;
     Impl(MetalContext::Impl &c, const Scene &s) : context(c), scene(s), renderScene(s) {}
 
     void updateWorld(id<MTLCommandBuffer> cmd, const FrameState &state) {
@@ -202,18 +209,39 @@ struct MetalRenderer::Impl {
         visibleMeshes = children;
     }
 
-    uint32_t updateSoftwareTlas(const FrameState &state) {
-        const auto poses = renderScene.visibleInstances(state);
+    void prepareSoftwareBvh() {
+        bvh = BvhScene{scene.meshes};
+        staticBvhNodesBytes = bvh.blasNodes().size() * sizeof(gpu::BvhNode);
+        maxBvhInstances = std::max<size_t>(scene.instances.size() + 64, 256);
+        maxTlasNodes = maxBvhInstances * 2;
+        auto device = context.device;
+        bvhNodes = upload(device, bvh.blasNodes(), maxTlasNodes * sizeof(gpu::BvhNode));
+        bvhTris = upload(device, bvh.triangles());
+        bvhInstances = checked([device newBufferWithLength:maxBvhInstances * sizeof(gpu::BvhInstance)
+                                                    options:MTLResourceStorageModeShared], "BVH instances");
+    }
+
+    uint32_t updateSoftwareTlas(id<MTLCommandBuffer> cmd, Frame &frame, std::span<const InstancePose> poses) {
         const BvhFrameTlas tlas = bvh.buildTlas(scene, poses);
         if (tlas.root == 0xFFFFFFFFu)
             return 0xFFFFFFFFu;
         const size_t nodeCount = std::min(tlas.nodes.size(), maxTlasNodes);
         const size_t instCount = std::min(tlas.instances.size(), maxBvhInstances);
-        if (nodeCount > 0)
-            std::memcpy(static_cast<std::byte *>(bvhNodes.contents) + staticBvhNodesBytes, tlas.nodes.data(),
-                        nodeCount * sizeof(gpu::BvhNode));
-        if (instCount > 0)
-            std::memcpy(bvhInstances.contents, tlas.instances.data(), instCount * sizeof(gpu::BvhInstance));
+        // Only this frame owns the staging bytes. The queue orders the copies after the previous trace.
+        const size_t nodeBytes = nodeCount * sizeof(gpu::BvhNode);
+        const size_t instanceBytes = instCount * sizeof(gpu::BvhInstance);
+        if (frame.tlasUpload.length < nodeBytes + instanceBytes)
+            frame.tlasUpload = checked([context.device newBufferWithLength:nodeBytes + instanceBytes
+                                                                  options:MTLResourceStorageModeShared], "TLAS upload");
+        auto *dst = static_cast<std::byte *>(frame.tlasUpload.contents);
+        std::memcpy(dst, tlas.nodes.data(), nodeBytes);
+        std::memcpy(dst + nodeBytes, tlas.instances.data(), instanceBytes);
+        auto blit = [cmd blitCommandEncoder];
+        [blit copyFromBuffer:frame.tlasUpload sourceOffset:0 toBuffer:bvhNodes
+           destinationOffset:staticBvhNodesBytes size:nodeBytes];
+        [blit copyFromBuffer:frame.tlasUpload sourceOffset:nodeBytes toBuffer:bvhInstances
+           destinationOffset:0 size:instanceBytes];
+        [blit endEncoding];
         return tlas.root;
     }
 };
@@ -248,7 +276,6 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
         }
         report(.4f);
         RenderGeometry geometry(scene, 256);
-        r.bvh = BvhScene{geometry};
         report(.75f);
         r.ranges = std::move(geometry.meshes);
         r.meshes.resize(r.ranges.size());
@@ -258,20 +285,16 @@ MetalRenderer::MetalRenderer(MetalContext &context, const Scene &scene, const st
         r.skins = upload(c.device, scene.texels);
         r.lamps = upload(c.device, r.renderScene.lamps);
         r.waves = upload(c.device, std::vector<float>(gpu::kWaveX * gpu::kWaveZ * 4, 0));
-        r.staticBvhNodesBytes = r.bvh.blasNodes().size() * sizeof(gpu::BvhNode);
-        r.maxBvhInstances = std::max<size_t>(scene.instances.size() + 64, 256);
-        r.maxTlasNodes = r.maxBvhInstances * 2;
-        r.bvhNodes = upload(c.device, r.bvh.blasNodes(), r.maxTlasNodes * sizeof(gpu::BvhNode));
-        r.bvhTris = upload(c.device, r.bvh.triangles());
-        r.bvhInstances = checked([c.device newBufferWithLength:r.maxBvhInstances * sizeof(gpu::BvhInstance)
-                                                       options:MTLResourceStorageModeShared],
-                                 "BVH instances");
-        r.hud =
-            checked([c.device newBufferWithLength:sizeof(gpu::HudPacket) options:MTLResourceStorageModeShared], "HUD");
+        for (auto &frame : r.frames)
+            frame.hud = checked([c.device newBufferWithLength:sizeof(gpu::HudPacket)
+                                                      options:MTLResourceStorageModeShared], "HUD");
         report(1.f);
     }
 }
-MetalRenderer::~MetalRenderer() = default;
+MetalRenderer::~MetalRenderer() {
+    for (auto &frame : impl_->frames)
+        [frame.commands waitUntilCompleted];
+}
 
 void MetalRenderer::resetHistory() { impl_->hasPreviousView = false; }
 
@@ -287,6 +310,9 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
     @autoreleasepool {
         auto &r = *impl_;
         auto &c = r.context;
+        auto &frame = r.frames[frame_ % r.frames.size()];
+        waitForCompletion(frame.commands);
+        frame.commands = nil;
         const PixelSize traceSize = scaledTraceSize(size, state.renderScale);
         if (!r.output || r.output.width != size.width || r.output.height != size.height) {
             r.output = texture(c.device, MTLPixelFormatBGRA8Unorm, size);
@@ -311,8 +337,12 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         const bool useComputeBvh = !hardwareRtAvailable_ || (state.flags & kComputeBvh) != 0;
         uint32_t tlasRoot = 0xFFFFFFFFu;
         if (useComputeBvh) {
+            if (!r.bvhInstances)
+                r.prepareSoftwareBvh();
             r.rtWorldValid = false;
-            tlasRoot = r.updateSoftwareTlas(state);
+            if (const auto poses = r.renderScene.changedSoftwarePoses(state))
+                r.softwareTlasRoot = r.updateSoftwareTlas(cmd, frame, *poses);
+            tlasRoot = r.softwareTlasRoot;
         } else {
             if (!r.rtWorldValid || !r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
                 state.time != r.previous.time || state.rotorAngle != r.previous.rotorAngle || state.lift != r.previous.lift)
@@ -340,7 +370,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             jy = halton(phase, 3u) - .5f;
         }
         packet.temporal = {jx, jy, static_cast<float>(effectiveAa), !cameraCut && effectiveAa == 2u ? 1.f : 0.f};
-        std::memcpy(r.hud.contents, &packet, sizeof(packet));
+        std::memcpy(frame.hud.contents, &packet, sizeof(packet));
 
         auto constants = r.renderScene.constants(view, state, samples_, frame_, wave_);
         constants.state.w = tlasRoot;
@@ -378,7 +408,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         [enc setBuffer:r.skins offset:0 atIndex:gpu::kBindingSkins];
         [enc setBuffer:r.waves offset:0 atIndex:gpu::kBindingWaves];
         [enc setBuffer:r.lamps offset:0 atIndex:gpu::kBindingLamps];
-        [enc setBuffer:r.hud offset:0 atIndex:gpu::kBindingHud];
+        [enc setBuffer:frame.hud offset:0 atIndex:gpu::kBindingHud];
         [enc setTexture:r.accumulation atIndex:gpu::kBindingAccumulation];
         [enc setTexture:r.guide atIndex:gpu::kBindingGuide];
         dispatch(enc, traceSize.width, traceSize.height);
@@ -392,7 +422,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         [enc setTexture:r.history[ping] atIndex:gpu::kBindingHistoryIn];
         [enc setSamplerState:c.linearClamp atIndex:gpu::kBindingHistoryIn];
         [enc setTexture:r.history[ping ^ 1u] atIndex:gpu::kBindingHistoryOut];
-        [enc setBuffer:r.hud offset:0 atIndex:gpu::kBindingHud];
+        [enc setBuffer:frame.hud offset:0 atIndex:gpu::kBindingHud];
         dispatch(enc, size.width, size.height);
         if (drawable) {
             auto blit = [cmd blitCommandEncoder];
@@ -400,7 +430,8 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             [blit endEncoding];
             [cmd presentDrawable:drawable];
         }
-        finish(cmd);
+        [cmd commit];
+        frame.commands = cmd;
         r.previous = state;
         r.previousView = view;
         r.hasPreviousView = true;
@@ -413,6 +444,8 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
 void MetalRenderer::captureBmp(const std::filesystem::path &path) const {
     @autoreleasepool {
         auto &r = *impl_;
+        for (const auto &frame : r.frames)
+            waitForCompletion(frame.commands);
         auto width = r.output.width, height = r.output.height;
         auto pitch = (width * 4 + 255) / 256 * 256;
         auto buffer = checked([r.context.device newBufferWithLength:pitch * height
@@ -430,7 +463,8 @@ void MetalRenderer::captureBmp(const std::filesystem::path &path) const {
               destinationBytesPerRow:pitch
             destinationBytesPerImage:pitch * height];
         [blit endEncoding];
-        finish(cmd);
+        [cmd commit];
+        waitForCompletion(cmd);
         auto surface = SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_BGRA32,
                                              buffer.contents, static_cast<int>(pitch));
         const bool ok = surface && SDL_SaveBMP(surface, path.c_str());

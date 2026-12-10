@@ -2,6 +2,8 @@
 #include "Level.h"
 #include <filesystem>
 #include <functional>
+#include <memory>
+#include <optional>
 
 class Player;
 class Station;
@@ -29,12 +31,20 @@ public:
 
     // False if the slot is not writable, the state is not finite or the file could not be replaced.
     bool save(Player &, Station &);
+    // At most one write in flight and one more recent snapshot waiting to replace it on disk.
+    bool requestSave(const Player &, const Station &);
+    std::optional<bool> pollSave();
+    bool finishSaves();
     [[nodiscard]] bool writable() const;
 
     // Allows a damaged save to be overwritten.
     void confirmNewGame() { preserveDamaged_ = false; }
 
 private:
+    struct Snapshot;
+    struct Writer;
+    std::unique_ptr<Writer> writer_;
+    bool writeSnapshot(Snapshot &);
     std::filesystem::path file_;
 #ifdef _WIN32
     void *lock_{};

@@ -223,21 +223,24 @@ float hitAabb(const gpu::BvhNode &node, Vec3 o, Vec3 invD, float tMin, float tMa
 
 } // namespace
 
-BvhScene::BvhScene(const RenderGeometry &geometry) {
+BvhScene::BvhScene(std::span<const Mesh> meshes) {
     static_assert(sizeof(gpu::BvhNode) == 32);
     static_assert(sizeof(gpu::BvhTri) == 48);
     static_assert(sizeof(gpu::BvhInstance) == 112);
 
-    meshes_.resize(geometry.meshes.size());
-    blasNodes_.reserve(geometry.indices.size() / 2 + 64);
-    triangles_.reserve(geometry.indices.size() / 3);
+    std::size_t indexCount = 0;
+    for (const Mesh &mesh : meshes)
+        indexCount += mesh.indices.size();
+    meshes_.resize(meshes.size());
+    blasNodes_.reserve(indexCount / 2 + 64);
+    triangles_.reserve(indexCount / 3);
 
     std::vector<BuildItem> items;
     std::vector<gpu::BvhTri> rawTris;
 
-    for (std::size_t m = 0; m < geometry.meshes.size(); ++m) {
-        const MeshRange &mesh = geometry.meshes[m];
-        const std::uint32_t triCount = mesh.indexCount / 3;
+    for (std::size_t m = 0; m < meshes.size(); ++m) {
+        const Mesh &mesh = meshes[m];
+        const auto triCount = static_cast<std::uint32_t>(mesh.indices.size() / 3);
         if (triCount == 0)
             continue;
 
@@ -248,10 +251,10 @@ BvhScene::BvhScene(const RenderGeometry &geometry) {
 
         Aabb meshBox;
         for (std::uint32_t t = 0; t < triCount; ++t) {
-            const std::uint32_t base = mesh.firstIndex + 3u * t;
-            const Vec3 p0 = geometry.vertices[mesh.firstVertex + geometry.indices[base]].position;
-            const Vec3 p1 = geometry.vertices[mesh.firstVertex + geometry.indices[base + 1]].position;
-            const Vec3 p2 = geometry.vertices[mesh.firstVertex + geometry.indices[base + 2]].position;
+            const std::uint32_t base = 3u * t;
+            const Vec3 p0 = mesh.vertices[mesh.indices[base]].position;
+            const Vec3 p1 = mesh.vertices[mesh.indices[base + 1]].position;
+            const Vec3 p2 = mesh.vertices[mesh.indices[base + 2]].position;
 
             Aabb triBox;
             triBox.grow(p0);

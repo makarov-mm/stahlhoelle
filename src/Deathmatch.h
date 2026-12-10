@@ -66,7 +66,12 @@ class Deathmatch {
     void spawn(Station &, int id);
     bool sees(const Scene &, const Fighter &observer, const Fighter &other) const;
     void seekCover(const Scene &, Fighter &);
-    Vec3 searchGoal(const Scene &, int id);
+    struct CandidateRoute {
+        Vec3 goal{};
+        std::vector<Vec3> way;
+        bool find(const Scene &, Vec3 from, Vec3 to);
+    };
+    Vec3 searchGoal(const Scene &, int id, CandidateRoute &);
     Vec3 searchLook(const Scene &, const Fighter &, int id) const;
     void bot(Station &, Scene &, int id, float dt);
     void collect(Station &, Scene &, float dt);

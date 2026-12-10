@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -276,50 +278,46 @@ bool Settings::save(const fs::path &directory) const {
     Settings clean = *this;
     clean.clamp();
 
-    fs::path tmp = path;
-    tmp += L".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out)
-            return false;
-        out << std::format(
-            "mouse_sensitivity {}\n"
-            "invert_y {}\n"
-            "fov {}\n"
-            "sound_volume {}\n"
-            "music_volume {}\n"
-            "fullscreen {}\n"
-            "vsync {}\n"
-            "compute_bvh {}\n"
-            "path_traced {}\n"
-            "anti_aliasing {}\n"
-            "render_scale {}\n"
-            "brightness {}\n"
-            "crosshair {}\n"
-            "show_fps {}\n",
-            clean.mouseSensitivity, clean.invertY ? 1 : 0, clean.fov, clean.soundVolume, clean.musicVolume,
-            clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0, clean.pathTraced ? 1 : 0,
-            static_cast<unsigned>(clean.antiAliasing), clean.renderScale, clean.brightness,
-            static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
-        // Left out while the GPU decides, so that a new GPU gets its own default.
-        if (clean.smoothCharacters)
-            out << std::format("smooth_characters {}\n", *clean.smoothCharacters ? 1 : 0);
-        out.flush();
-        if (!out) {
-            out.close();
-            fs::remove(tmp, ec);
-            return false;
-        }
-    }
-    fs::rename(tmp, path, ec);
-    if (ec) {
-        fs::remove(path, ec);
-        ec.clear();
+    // Reserve a sibling exclusively so two game instances never truncate each other's pending settings.
+    static std::atomic_uint64_t serial{};
+    fs::path tmp;
+    std::ofstream out;
+    do {
+        tmp = path;
+        tmp += std::format(".{}.tmp", serial.fetch_add(1, std::memory_order_relaxed));
+        errno = 0;
+        out.open(tmp, std::ios::binary | std::ios::noreplace);
+    } while (!out && errno == EEXIST);
+    if (!out)
+        return false;
+    out << std::format(
+        "mouse_sensitivity {}\n"
+        "invert_y {}\n"
+        "fov {}\n"
+        "sound_volume {}\n"
+        "music_volume {}\n"
+        "fullscreen {}\n"
+        "vsync {}\n"
+        "compute_bvh {}\n"
+        "path_traced {}\n"
+        "anti_aliasing {}\n"
+        "render_scale {}\n"
+        "brightness {}\n"
+        "crosshair {}\n"
+        "show_fps {}\n",
+        clean.mouseSensitivity, clean.invertY ? 1 : 0, clean.fov, clean.soundVolume, clean.musicVolume,
+        clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0, clean.pathTraced ? 1 : 0,
+        static_cast<unsigned>(clean.antiAliasing), clean.renderScale, clean.brightness,
+        static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
+    // Left out while the GPU decides, so that a new GPU gets its own default.
+    if (clean.smoothCharacters)
+        out << std::format("smooth_characters {}\n", *clean.smoothCharacters ? 1 : 0);
+    out.close();
+    if (out) {
         fs::rename(tmp, path, ec);
-        if (ec) {
-            fs::remove(tmp, ec);
-            return false;
-        }
+        if (!ec)
+            return true;
     }
-    return true;
+    fs::remove(tmp, ec);
+    return false;
 }

@@ -25,7 +25,7 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
     vec3 t,b; basis(n,t,b);
     return normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.,1.-r*r)));
 }
-#if defined(METAL_BACKEND) || defined(SOFTWARE_BVH)
+#if defined(METAL_BACKEND) || defined(SOFTWARE_BVH) || defined(RAY_QUERY_BACKEND)
 #define TRACE_HEIGHT imageSize(accumulation).y
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y

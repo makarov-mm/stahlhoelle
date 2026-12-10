@@ -499,6 +499,6 @@ bool Window::held(HeldKey key) const {
     return (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
 }
 
-void Window::warnSave() const {
-    MessageBoxW(hwnd_, L"Could not write the game save. Check available disk space and folder access.", L"Verhängnis / save", MB_OK | MB_ICONWARNING);
+void Window::warnSave(const char *message) const {
+    MessageBoxW(hwnd_, widen(message).c_str(), L"Verhängnis / save", MB_OK | MB_ICONWARNING);
 }

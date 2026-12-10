@@ -21,16 +21,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <format>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <type_traits>
 #include <utility>
 
@@ -84,40 +87,6 @@ fs::path Checkpoint::userDirectory() {
     fs::path result = fs::path(dir) / L"Verhaengnis";
     CoTaskMemFree(dir);
     return result;
-#endif
-}
-
-Checkpoint::Checkpoint(const fs::path &dir,
-                       std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild)
-    : rebuild_(std::move(rebuild)) {
-    if (dir.empty())
-        return;
-    file_ = dir / L"base.sav";
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ec)
-        return;
-    // Held without sharing for as long as this instance lives: a second copy of the game cannot open it.
-#ifdef _WIN32
-    HANDLE handle = CreateFileW((dir / L"base.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle != INVALID_HANDLE_VALUE)
-        lock_ = handle;
-#else
-    lockFd_ = ::open((dir / "base.lock").c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
-    if (lockFd_ >= 0 && flock(lockFd_, LOCK_EX | LOCK_NB) != 0) {
-        ::close(lockFd_);
-        lockFd_ = -1;
-    }
-#endif
-}
-
-Checkpoint::~Checkpoint() {
-#ifdef _WIN32
-    if (lock_)
-        CloseHandle(lock_);
-#else
-    if (lockFd_ >= 0) ::close(lockFd_);
 #endif
 }
 
@@ -331,9 +300,139 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     return true;
 }
 
-bool Checkpoint::save(Player &p, Station &s) {
-    if (s.match || !writable())
+struct Checkpoint::Snapshot {
+    unsigned seed = campaignSeed;
+    Difficulty skill = difficulty;
+    LayoutVersion format = currentLayout;
+    std::vector<unsigned> rolls = campaignRolls;
+    Player player;
+    Station station;
+    WorldImage world;
+
+    Snapshot(const Player &p, const Station &s) : player(p), station(s) {
+        world.capture(*s.props_.scene_);
+        station.props_.scene_ = nullptr;
+    }
+};
+
+struct Checkpoint::Writer {
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::unique_ptr<Snapshot> current, queued;
+    std::optional<bool> result;
+    bool stopping{};
+    std::thread thread;
+
+    explicit Writer(Checkpoint &slot) : thread([this, &slot] {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            changed.wait(lock, [&] { return current || stopping; });
+            if (!current)
+                return;
+            auto &snapshot = *current;
+            lock.unlock();
+            bool ok = false;
+            try {
+                ok = slot.writeSnapshot(snapshot);
+            } catch (const std::exception &) {
+                // Surface encoding and disk failures through the normal save warning.
+            }
+            lock.lock();
+            result = ok;
+            auto completed = std::move(current);
+            current = std::move(queued);
+            lock.unlock();
+            changed.notify_all();
+            completed.reset();
+            lock.lock();
+        }
+    }) {}
+
+    ~Writer() {
+        {
+            std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        changed.notify_one();
+        thread.join();
+    }
+};
+
+Checkpoint::Checkpoint(const fs::path &dir,
+                       std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild)
+    : rebuild_(std::move(rebuild)) {
+    if (dir.empty())
+        return;
+    file_ = dir / L"base.sav";
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    if (ec)
+        return;
+    // Held without sharing for as long as this instance lives: a second copy of the game cannot open it.
+#ifdef _WIN32
+    HANDLE handle = CreateFileW((dir / L"base.lock").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle != INVALID_HANDLE_VALUE)
+        lock_ = handle;
+#else
+    lockFd_ = ::open((dir / "base.lock").c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+    if (lockFd_ >= 0 && flock(lockFd_, LOCK_EX | LOCK_NB) != 0) {
+        ::close(lockFd_);
+        lockFd_ = -1;
+    }
+#endif
+}
+
+Checkpoint::~Checkpoint() {
+    writer_.reset(); // Drain the writer before releasing the slot lock.
+#ifdef _WIN32
+    if (lock_)
+        CloseHandle(lock_);
+#else
+    if (lockFd_ >= 0) ::close(lockFd_);
+#endif
+}
+
+bool Checkpoint::requestSave(const Player &p, const Station &s) {
+    if (s.match || !writable() || !s.props_.scene_)
         return false;
+    auto snapshot = std::make_unique<Snapshot>(p, s);
+    if (!writer_) {
+        try {
+            writer_ = std::make_unique<Writer>(*this);
+        } catch (const std::system_error &) {
+            return false;
+        }
+    }
+    {
+        std::lock_guard lock(writer_->mutex);
+        auto &target = writer_->current ? writer_->queued : writer_->current;
+        target.swap(snapshot);
+    }
+    writer_->changed.notify_one();
+    return true;
+}
+
+std::optional<bool> Checkpoint::pollSave() {
+    if (!writer_)
+        return {};
+    std::lock_guard lock(writer_->mutex);
+    return std::exchange(writer_->result, std::nullopt);
+}
+
+bool Checkpoint::finishSaves() {
+    if (!writer_)
+        return true;
+    std::unique_lock lock(writer_->mutex);
+    writer_->changed.wait(lock, [&] { return !writer_->current; });
+    return std::exchange(writer_->result, std::nullopt).value_or(true);
+}
+
+bool Checkpoint::save(Player &p, Station &s) {
+    return requestSave(p, s) && finishSaves();
+}
+
+bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     std::ostringstream values;
     values.imbue(std::locale::classic());
     values << std::setprecision(std::numeric_limits<double>::max_digits10);
@@ -349,20 +448,16 @@ bool Checkpoint::save(Player &p, Station &s) {
             values << v << ' ';
     };
     const auto write = [&](auto &...v) { (component(put, v), ...); };
-    write(campaignSeed, difficulty, currentLayout);
-    if (!sequence(write, campaignRolls, 16000, [&](unsigned &n) { write(n); }))
+    write(snapshot.seed, snapshot.skill, snapshot.format);
+    if (!sequence(write, snapshot.rolls, 16000, [&](unsigned &n) { write(n); }))
         return false;
-    fields(write, p, s, currentLayout);
-    WorldImage image;
-    if (!s.props_.scene_)
-        return false;
-    image.capture(*s.props_.scene_);
-    if (!simulation(write, p, s, currentLayout) || !image.fields(write))
+    fields(write, snapshot.player, snapshot.station, snapshot.format);
+    if (!simulation(write, snapshot.player, snapshot.station, snapshot.format) || !snapshot.world.fields(write))
         return false;
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
         return false;
-    const auto data = values.str();
+    const auto data = std::move(values).str();
     const std::string bytes = std::format("VERHAENGNIS {} {}\n{}", kVersion, checksum(data), data);
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
 #ifdef _WIN32
@@ -626,6 +721,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
 }
 
 Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc) {
+    finishSaves();
     if (file_.empty())
         return Resume::fresh;
     if (restore(file_, p, s, sc)) {
