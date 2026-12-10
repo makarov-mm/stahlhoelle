@@ -55,8 +55,8 @@ namespace campaign {
 
     struct Plan {
         int stage, start, foyer, guard, exit, key{}, pool{}, ferry{}, loft{};
-        std::vector<int> interior;
-        std::vector<Door> links;
+        std::vector<int> interior{};
+        std::vector<Door> links{};
 
         const Sector &place(int id, float x, float z, float w, float h, float roof, Chamber style) const {
             styles[id] = style;

@@ -73,6 +73,8 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
             progress_->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
             progress_->layer.framebufferOnly = NO;
         }
+        // The focus arrives some time after the window opens, later still through the full-screen transition.
+        captureOnFocus_ = true;
         processMessages();
     }
 }
@@ -109,9 +111,13 @@ bool Window::held(HeldKey key) const {
     constexpr SDL_Scancode codes[]{SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB};
     return keys[codes[static_cast<int>(key)]];
 }
+// Without the focus the request stays pending: processMessages() and the focus event repeat it.
 void Window::captureMouseIfFocused() {
-    if (window_ && SDL_GetKeyboardFocus() == window_)
+    if (!window_)
+        return;
+    if (SDL_GetKeyboardFocus() == window_)
         SDL_SetWindowRelativeMouseMode(window_, true);
+    captureOnFocus_ = !captured();
 }
 void Window::setFullscreen(bool on) {
     if (window_)
@@ -123,6 +129,10 @@ void Window::event(const SDL_Event &e) {
     case SDL_EVENT_QUIT:
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         close();
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        if (captureOnFocus_)
+            captureMouseIfFocused();
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         SDL_SetWindowRelativeMouseMode(window_, false);
@@ -247,6 +257,8 @@ bool Window::processMessages() {
             width_ = static_cast<unsigned>(w);
             height_ = static_cast<unsigned>(h);
         }
+        if (open_ && captureOnFocus_)
+            captureMouseIfFocused();
     }
     return open_;
 }

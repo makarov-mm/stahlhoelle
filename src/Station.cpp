@@ -559,12 +559,12 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             continue;
         const Vec3 rgb = flash.rgb * (flash.life / flash.span);
         flash.life -= dt;
-        scene.flashes.push_back({{flash.at.x, flash.at.y, flash.at.z, .12f}, {rgb.x, rgb.y, rgb.z, 0}});
+        scene.flashes.push_back({{flash.at.x, flash.at.y, flash.at.z, .12f}, {rgb.x, rgb.y, rgb.z, 0}, {}});
     }
     for (const Missile &missile : missiles_)
         if (missile.life > 0 && !missile.grenade && scene.flashes.size() < gpu::kFlashes)
             scene.flashes.push_back({{missile.position.x, missile.position.y, missile.position.z, .1f},
-                                     {kExhaust.x, kExhaust.y, kExhaust.z, 0}});
+                                     {kExhaust.x, kExhaust.y, kExhaust.z, 0}, {}});
     garrison_.glow(scene.flashes);
     scene.machineTime = elapsed;
     const int room = sectorAt(feet);
@@ -574,7 +574,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         if (machine.room == room) {
             const Vec3 at = machine.lamp(machine.pose(elapsed));
             const Vec3 rgb = machine.kind == Scene::Machine::Kind::SpikeRotor ? Vec3{12, 3.8f, .8f} : Vec3{7, 11, 14};
-            scene.flashes.push_back({{at.x, at.y, at.z, .19f}, {rgb.x, rgb.y, rgb.z, 0}});
+            scene.flashes.push_back({{at.x, at.y, at.z, .19f}, {rgb.x, rgb.y, rgb.z, 0}, {}});
         }
     }
 
