@@ -175,6 +175,11 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             h=traceSurface(o,d,15u);
         }
         for(int depth=0;depth<12;depth++) {
+            if((branch!=0 || depth!=0) && hud.puffCount>0u) {
+                vec4 gas=fireVolume(o,d,h.t);
+                sum+=weight*gas.rgb;
+                weight*=1.-gas.a;
+            }
             if(h.t<0.){sum+=weight*mist;break;}
             vec3 p=o+h.t*d+h.lift;
             dress(h,p-h.materialOffset,d);
@@ -191,11 +196,7 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 compositeTerminal(h,p,sum,weight);
                 o=p+d*(2.*eps);
             } else if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
-            else if(h.material==kFire) {
-                // Fire and smoke hide part of what is behind them; the ray goes on.
-                if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
-                o=p+d*(2.*eps);
-            } else if(h.material==kWater || h.material==kGlass) {
+            else if(h.material==kWater || h.material==kGlass) {
                 bool water=h.material==kWater;
                 bool entering=h.frontFace!=0u;
                 bool topWater=water && abs(n.y)>.99;
@@ -239,6 +240,11 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
     vec3 sum=vec3(0),weight=vec3(1); bool submerged=false;
     int diffuseHits=0;
     for(int bounce=0;bounce<9;bounce++) {
+        if(bounce!=0 && hud.puffCount>0u) {
+            vec4 gas=fireVolume(o,d,h.t);
+            sum+=weight*gas.rgb;
+            weight*=1.-gas.a;
+        }
         if(h.t<0.){sum+=weight*mist;break;}
         vec3 p=o+d*h.t+h.lift;
         dress(h,p-h.materialOffset,d);
@@ -252,10 +258,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             compositeTerminal(h,p,sum,weight);
             o=p+d*(2.*eps);
         } else if(emissive(h.material)){sum+=weight*emission(h,p,d);break;}
-        else if(h.material==kFire) {
-            if(h.frontFace!=0u){vec4 f=fire(h,p,d);sum+=weight*f.rgb;weight*=1.-f.a;}
-            o=p+d*(2.*eps);
-        } else if(h.material==kGlass || h.material==kMirror) {
+        else if(h.material==kGlass || h.material==kMirror) {
             if(h.material==kMirror){sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);d=reflect(d,n);weight*=h.albedo;}
             else {
                 if(h.frontFace==0u)weight*=extinction(h.albedo,h.t);
@@ -328,12 +331,13 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     // it sees the 3rd-person body from outside (mask 15, flag 32) or hides both when inside the head (mask 7, flag 64).
     uint primaryMask=(frame.state.x&32u)!=0u?15u:((frame.state.x&64u)!=0u?7u:23u);
     HitPayload first=traceSurface(o,d,primaryMask);
+    vec4 gas=fireVolume(o,d,first.t);
     vec4 geometry=vec4(0.);
     if(first.t>0.) {
         if(pt) geometry=vec4(first.normal,first.t);
         else {
             bool reactive=first.material==kWater || first.material==kGlass || first.material==kMirror ||
-                          first.material==kPortal || first.material==kFire || first.material==kLava ||
+                          first.material==kPortal || gas.a>.001 || first.material==kLava ||
                           first.material==kCoolant || first.material==kTerminal;
             float nScale=first.motionTag==1u?2.:(first.motionTag==2u?.5:1.);
             geometry=vec4(first.normal*nScale,reactive?-first.t:first.t);
@@ -343,6 +347,7 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
+    color=gas.rgb+(1.-gas.a)*color;
     uint history=pt?min(frame.counters.x,8191u):(dof?min(frame.counters.x,63u):(taa?0u:min(frame.counters.x,4u)));
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));
     imageStore(accumulation,pixel,vec4(color,1));

@@ -48,7 +48,6 @@ constexpr FinishData finishes[]{
     {{1, 1, 1}, 0, kDawn, 4},                    // Dawn
     {{1, 1, 1}, 0, kStarfield, 4},               // Starfield
     {{1, 1, 1}, 0, kPortal, 4},                  // Rift
-    {{1, 1, 1}, 0, kFire, 4},                    // Blaze
     {{2.2f, 5.5f, 11.f}, 0, kEmitter, 4},        // Arc
     {{.55f, .24f, .17f}, .02f, kBrick, 1},       // Brick
     {{.24f, .17f, .15f}, .02f, kBrick, 1},       // Soot

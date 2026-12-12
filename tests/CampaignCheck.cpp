@@ -398,13 +398,25 @@ void checkPhysicsAndEffects(Scene &scene) {
     Effects blast;
     blast.burst(floor + Vec3{0, 1, 0}, radius);
     float peak = 0;
+    float lastStage = 0;
     for (int tick = 0; tick < 55; ++tick) {
         blast.tick(scene, step);
         const auto &core = scene.placements[scene.slots.puffs];
-        if (core.shown)
-            peak = std::max(peak, length(core.x) * .5f);
+        const auto packet = hudPacket({}, {}, scene);
+        require(packet.puffCount == visible(scene.slots.puffs, kPuffs), "Missing or stale fire volumes");
+        if (core.shown) {
+            const auto sphere = packet.puffSphere[0];
+            require(Vec3{sphere.x, sphere.y, sphere.z} == core.origin && sphere.w == length(core.x) * .5f,
+                    "Fire volume does not follow the expanding core");
+            require(packet.puffStage[0] > lastStage && packet.puffStage[0] <= 1, "Fire cooling stalled");
+            lastStage = packet.puffStage[0];
+            peak = std::max(peak, sphere.w);
+        }
     }
     require(peak <= radius + .001f && peak > radius * .98f, "Fireball scale disagrees with physical radius");
+    require(lastStage > .95f, "Core disappeared before fading");
+    blast.tick(scene, 4.f);
+    require(hudPacket({}, {}, scene).puffCount == 0, "Expired smoke still obscures the room");
     std::println("Moving platform, bounded blood decals, footprints and explosion radius: PASS");
 }
 void checkInventory(Scene &scene, const std::filesystem::path &assets) {

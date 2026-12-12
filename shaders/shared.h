@@ -25,7 +25,7 @@ CONSTANT uint kInvalidBvhIndex=0xFFFFFFFFu;
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
-              kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u, kFire=19u,
+              kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u,
               kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
               kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
               kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u, kTerminal=34u;
@@ -57,7 +57,7 @@ CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kA
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
               kMenuRows=17u, kRoundsRow=40u, kKeyRow=48u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
-CONSTANT uint kFlashes=8u;
+CONSTANT uint kFlashes=8u, kPuffs=40u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
 CONSTANT uint kDoorWords = 12u;
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
@@ -83,6 +83,9 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row
     uvec4 text[kTextRows*kTextRowWords];
+    vec4 puffSphere[kPuffs];    // xyz centre, w radius in metres
+    float puffStage[kPuffs];   // white heat (0) to dissipated smoke (1)
+    uint puffCount;
 };
 struct InstanceData {
     vec4 albedo;

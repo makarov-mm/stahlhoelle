@@ -439,20 +439,9 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         cast.show(grenade, slot, 1);
     }
 
-    // ---- Explosions: balls of fire one metre across, one picture for each stage from white heat to thin
-    // smoke (the shader reads the stage from the gloss); sparks along +X; bits of wreckage ----
-    const Cast::Parts puff = cast.make([](Builder &b) { ball(b, Blaze, {}, .5f); });
+    // Keep the placement slots in checkpoint order. Fire and smoke are volumes, not mesh instances.
     scene.slots.puffs = static_cast<unsigned>(scene.placements.size());
-    for (unsigned i = 0; i < kPuffs; ++i) {
-        const unsigned slot = cast.slot();
-        for (unsigned stage = 0; stage < kPuffAges; ++stage) {
-            Instance instance = puff.instances.front();
-            instance.motionIndex = slot;
-            instance.frame = stage;
-            instance.reflectivity = float(stage) / float(kPuffAges - 1);
-            scene.instances.push_back(instance);
-        }
-    }
+    scene.placements.resize(scene.placements.size() + kPuffs);
     scene.slots.sparks =
         cast.slots(cast.make([](Builder &b) { b.tube(Amber, {-.5f, 0, 0}, {.5f, 0, 0}, .012f, 5); }), kSparks);
     scene.slots.debris = cast.slots(cast.make([](Builder &b) {

@@ -51,6 +51,14 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
+    for (unsigned i = 0; i < kPuffs; ++i) {
+        const auto &puff = scene.placements[scene.slots.puffs + i];
+        if (!puff.shown)
+            continue;
+        const auto index = packet.puffCount++;
+        packet.puffSphere[index] = {puff.origin.x, puff.origin.y, puff.origin.z, .5f * length(puff.x)};
+        packet.puffStage[index] = float(std::min(puff.frame, kPuffAges - 1)) / float(kPuffAges - 1);
+    }
     static_assert(doorCapacity <= gpu::kDoorWords * 32);
     for (std::size_t i = 0; i < doors.size(); ++i) {
         packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);

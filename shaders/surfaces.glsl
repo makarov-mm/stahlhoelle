@@ -217,19 +217,43 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     return h.albedo;
 }
 bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
-// A ball of burning gas, seen from outside: what it gives off, and how much of what lies behind it hides.
-// The stage runs from white heat (0) through flame to thin smoke (1) and arrives as the gloss of the instance.
-vec4 fire(HitPayload h,vec3 p,vec3 d) {
-    float stage=h.reflectivity,t=frame.effects.x;
-    float facing=clamp(dot(-d,h.normal),0.,1.); // 1 in the middle of the ball, 0 at its rim
-    vec3 q=p*1.9+vec3(0,-t*2.3,t*.4);
-    float billow=(noise3(q)+.5*noise3(q*2.3+7.1)+.25*noise3(q*5.1+3.3))/1.75;
-    float body=smoothstep(0.,.45,facing+(billow-.5)*1.5-.22); // a ragged rim
-    float heat=pow(1.-stage,1.8)*clamp(.1+1.6*billow,0.,2.)*(.25+.75*facing);
-    vec3 flame=vec3(1.,.30,.04)*heat*heat*9.+vec3(1.,.75,.45)*pow(heat,4.)*22.;
-    float smoke=smoothstep(.1,.45,stage)*(1.-smoothstep(.6,1.,stage))*(.5+.9*billow);
-    float cover=clamp(heat*1.5+smoke,0.,1.)*body;
-    return vec4(flame*body+vec3(.02,.018,.016)*smoke*body,cover);
+// Integrate only the part of each gas cloud between the ray origin and the next surface.
+// A chord can start inside the cloud. No triangle hits, shadow offsets or extra bounces.
+vec4 fireVolume(vec3 o,vec3 d,float surfaceT) {
+    float limit=surfaceT<0.?1e6:surfaceT;
+    float opticalDepth=0.;
+    vec3 radiance=vec3(0);
+    for(uint i=0u;i<hud.puffCount;i++) {
+        vec4 sphere=hud.puffSphere[i];
+        vec3 delta=sphere.xyz-o;
+        float r=sphere.w,along=dot(delta,d);
+        if(along+r<=0. || along-r>=limit)continue;
+        vec3 offset=delta-d*along;
+        float chord2=r*r-dot(offset,offset);
+        if(chord2<=0.)continue;
+        float chord=sqrt(chord2);
+        float start=max(0.,along-chord),end=min(limit,along+chord);
+        if(start>=end)continue;
+
+        // Sample the near half of the chord. Roll the noise upwards with the plume.
+        float age=hud.puffStage[i];
+        vec3 local=(d*mix(start,end,.32)-delta)/r;
+        vec3 q=local*(1.55+.48*r)+vec3(0.,-frame.effects.x*1.6,0.)+sphere.xyz*.43;
+        float turbulence=noise3(q)*.57+noise3(q*2.35+7.1)*.29+noise3(q*5.2+3.3)*.14;
+        float thickness=(end-start)/r;
+        float density=smoothstep(.04,.69,chord/r+(turbulence-.56)*1.95);
+        float depth=thickness*density*(.28+1.25*turbulence)*(1.-smoothstep(.48,1.,age));
+        float hot=clamp(1.13-1.68*age+(turbulence-.5)*1.26-.36*dot(local,local),0.,1.);
+        float glow=hot*hot;
+        vec3 flame=glow*vec3(4.6,.47,.026)+glow*glow*glow*vec3(10.,4.7,1.08);
+        vec3 smoke=vec3(.044,.04,.038)*(.36+1.3*turbulence+.33*local.y);
+
+        // Weight overlapping plumes by optical depth, independent of their ring-buffer order.
+        radiance+=depth*(flame+smoke);
+        opticalDepth+=depth;
+    }
+    float opacity=1.-exp(-opticalDepth);
+    return vec4(radiance*(opacity/max(opticalDepth,1e-5)),opacity);
 }
 // ---- Brick, wood, rusty plate, cobbles and plaster ----
 // These are worked out from the position alone, as a height above the face and a colour; the height gives

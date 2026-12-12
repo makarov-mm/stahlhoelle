@@ -115,9 +115,9 @@ struct Slots {
         body{}, corpses{}, packs{}, stains{}, drops{};
 };
 inline constexpr unsigned kStains = 64, kDrops = 32;
-inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = 40, kSparks = 32, kDebris = 16;
-// A puff of fire is drawn in this many stages from white heat to thin smoke.
-inline constexpr unsigned kPuffAges = 16;
+inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = gpu::kPuffs, kSparks = 32, kDebris = 16;
+// Puff placements encode cooling in the frame number, independently of mesh animation.
+inline constexpr unsigned kPuffAges = 256;
 
 struct Scene {
     // ---- Things that move: written by the game every tick ----

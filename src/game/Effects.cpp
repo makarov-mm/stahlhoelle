@@ -53,14 +53,13 @@ void Effects::sparks(Vec3 at, Vec3 normal, unsigned count) {
 }
 
 void Effects::burst(Vec3 centre, float radius) {
-    // Puff geometry has radius 0.5. The core reaches diameter 2*radius, the damage boundary.
+    // The core reaches the damage boundary, then dissipates into the longer-lived plumes.
     puff({
         .at = centre, 
         .age = 0,
         .life = .38f, 
         .size = radius * .35f,
-        .growth = radius * 1.65f,
-        .to = .55f
+        .growth = radius * 1.65f
     });
 
     for (int i = 0; i < 6; ++i) {

@@ -47,7 +47,6 @@ enum Finish {
     Dawn,
     Starfield,
     Rift,
-    Blaze,
     Arc,
     Brick,
     Soot,
