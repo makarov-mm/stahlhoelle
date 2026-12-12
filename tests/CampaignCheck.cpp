@@ -1,26 +1,33 @@
-#include "CampaignCheck.h"
-#include "../src/Builder.h"
-#include "../src/Bvh.h"
-#include "../src/Checkpoint.h"
-#include "../src/GpuHealth.h"
-#include "../src/Model.h"
-#include "../src/Navigation.h"
-#include "../src/Player.h"
-#include "../src/RoomArchitecture.h"
-#include "../src/Scene.h"
-#include "../src/Settings.h"
-#include "../src/Skin.h"
-#include "../src/Station.h"
+#include "tests/CampaignCheck.h"
+#include "app/CommandLine.h"
+#include "app/GpuHealth.h"
+#include "app/Menu.h"
+#include "app/PhotoMode.h"
+#include "app/Settings.h"
+#include "assets/Model.h"
+#include "assets/Skin.h"
+#include "game/Player.h"
+#include "game/Simulation.h"
+#include "game/Station.h"
+#include "game/ai/Navigation.h"
+#include "levels/BuildLevel.h"
+#include "levels/Objectives.h"
+#include "levels/authored/FloorPlan.h"
+#include "levels/rooms/RoomArchitecture.h"
+#include "render/Bvh.h"
+#include "render/Hud.h"
+#include "storage/Checkpoint.h"
+#include "world/Builder.h"
+#include "world/Scene.h"
+
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <map>
-
-#include "../src/Hud.h"
-#include <algorithm>
-#include <format>
 #include <print>
 #include <ranges>
 #include <stdexcept>
@@ -31,6 +38,69 @@ void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
+void checkSceneryAudio(const Scene &scene, const std::filesystem::path &assets) {
+    SceneryAudio audio;
+    audio.load(assets / "sounds" / "scenery");
+    std::array<Stereo, 882> block{};
+    std::array<bool, kSceneLoops> heard{};
+    for (const auto &source : scene.emitters) {
+        const float range = source.halfDistance;
+        require(range > 0 && source.attenuation(0) == 1 && source.attenuation(range) == .5f &&
+                    source.attenuation(2 * range) < .5f && source.attenuation(3 * range) == 0,
+                "Incorrect scenery falloff");
+        SceneryMix mix{};
+        mix.add(source.loop, source.attenuation(range), 1);
+        audio.render(mix, block, 44100);
+        float left = 0, right = 0;
+        for (auto sample : block) {
+            left += std::abs(sample.left);
+            right += std::abs(sample.right);
+        }
+        require(right > left && left > 0, "Missing or incorrectly panned scenery loop");
+        heard[static_cast<std::size_t>(source.loop)] = true;
+        audio.render({}, block, 44100);
+        require(block.back().left == 0 && block.back().right == 0, "Scenery did not fade out on pause");
+    }
+    require(std::ranges::all_of(heard, [](bool value) { return value; }), "Missing scenery sound source");
+}
+
+void checkDecorations(const Scene &scene, RenderScene &renderer) {
+    const auto revision = scene.revision;
+    for (int room : {sector::intake, sector::cellar, sector::antechamber, sector::landing, sector::airlock,
+                     sector::threshold, sector::spillway, sector::receiving, sector::breach}) {
+        FrameState state{};
+        state.room = room;
+        const auto start = renderer.visibleInstances(state);
+        state.time = .13f;
+        const auto next = renderer.visibleInstances(state);
+        require(start.size() == next.size(), "Animation changed the instance count");
+        bool moved = false;
+        for (std::size_t i = 0; i < start.size(); ++i) {
+            require(start[i].index == next[i].index, "Animation reordered the TLAS");
+            if (scene.instances[start[i].index].motion == Motion::Decoration && start[i] != next[i])
+                moved = true;
+        }
+        require(moved, "Missing entrance animation");
+        require(next == renderer.visibleInstances(state), "Decoration changed while the clock was stopped");
+    }
+    for (const auto &part : scene.decorations) {
+        for (int i = 0; i < 120; ++i) {
+            const auto pose = part.pose(i * .067f, part.frame.origin);
+            const float det = dot(cross(pose.x, pose.y), pose.z);
+            require(std::isfinite(dot(pose.origin, pose.origin)) && std::isfinite(det) && det > 0,
+                    "Invalid decoration transform");
+        }
+    }
+    FrameState gaze{};
+    gaze.room = sector::intake;
+    gaze.playerEye = {0, 3, -2};
+    renderer.changedSoftwarePoses(gaze);
+    gaze.playerEye.z = 5;
+    require(renderer.changedSoftwarePoses(gaze).has_value(), "Observer ignored a moving player");
+    require(!renderer.changedSoftwarePoses(gaze), "Observer drifted while the player stood still");
+    require(scene.revision == revision, "Decorations invalidated gameplay state");
+}
+
 struct TestSlot {
     std::filesystem::path dir =
         std::filesystem::temp_directory_path() /
@@ -236,7 +306,7 @@ void checkNearMiss(Scene &scene) {
 }
 
 void checkPhysicsAndEffects(Scene &scene) {
-    constexpr float step = 1.f / 120;
+    constexpr float step = kPhysicsStep;
     const auto &platform = *std::ranges::find_if(scene.lifts, [](const auto &l) { return l.slide == 0; });
     Station station;
     Player rider;
@@ -267,7 +337,7 @@ void checkPhysicsAndEffects(Scene &scene) {
     station.tick(scene, rider.position(), 0);
     require(std::abs(platform.offset - 2.95f) < .005f && platform.delta == 0,
             "Lift failed to dwell at the upper landing");
-    for (int tick = 0; tick < 120 && rider.position().x > top.lo.x - .6f; ++tick)
+    for (int tick = 0; tick < kPhysicsHz && rider.position().x > top.lo.x - .6f; ++tick)
         rider.move(scene, {.strafe = -1}, step);
     require(rider.position().x < top.lo.x - .3f && std::abs(rider.position().y - top.hi.y) < .04f,
             "Cannot walk off raised lift");
@@ -279,10 +349,10 @@ void checkPhysicsAndEffects(Scene &scene) {
     const auto c = sectors[sectorAt({ferry.startX, floorY, raft.lo.z})].centre();
     rider.arrive(c + Vec3{-7, floorY, -3.3f}, 0);
     const auto raftCentre = (raft.lo + raft.hi) * .5f;
-    for (int tick = 0; tick < 240 && rider.position().z > raftCentre.z; ++tick)
+    for (int tick = 0; tick < 2 * kPhysicsHz && rider.position().z > raftCentre.z; ++tick)
         rider.move(scene, {.advance = 1}, step);
     require(rider.position().y > floorY + 3.f, "Transfer dock ladder failed");
-    for (int tick = 0; tick < 120 && rider.position().x < raftCentre.x; ++tick)
+    for (int tick = 0; tick < kPhysicsHz && rider.position().x < raftCentre.x; ++tick)
         rider.move(scene, {.strafe = 1}, step);
     if (rider.position().x <= raft.lo.x || rider.position().x >= raft.hi.x)
         throw std::runtime_error(std::format(
@@ -294,7 +364,7 @@ void checkPhysicsAndEffects(Scene &scene) {
         station.tick(scene, rider.position(), step);
         rider.move(scene, {}, step);
     }
-    for (int tick = 0; tick < 120 && rider.position().x < c.x + 7.f; ++tick)
+    for (int tick = 0; tick < kPhysicsHz && rider.position().x < c.x + 7.f; ++tick)
         rider.move(scene, {.strafe = 1}, step);
     require(rider.position().x > c.x + 6 && rider.position().y > floorY + 3, "Cannot reach reward deck on ferry");
 
@@ -376,7 +446,7 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     game.loadout.keys |= 1u << 7;
     // Save mid-encounter with active AI, recoil, transient effects and a moving lift.
     for (int tick = 0; tick < 36; ++tick)
-        game.tick(scene, player.position(), 1.f / 120);
+        game.tick(scene, player.position(), kPhysicsStep);
     const auto camera = player.view(1);
     require(game.fire(scene, camera), "Cannot fire before snapshot");
     game.loadout.health = 73;
@@ -462,7 +532,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     Player player;
     Station game;
     player.arrive(kArrivals[4].feet, kArrivals[4].yaw);
-    game.tick(scene, player.position(), 1.f / 120);
+    game.tick(scene, player.position(), kPhysicsStep);
     const auto oldActors = scene.placements;
     // Earlier builds stored unbroken minerals as visible. Loading must retire them
     // without shifting the slots of any subsequent prop, projectile or particle.
@@ -569,6 +639,38 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     require(steppedOrientations.all(), "Missing stepped outlines across the seed sample");
     generateCampaign(seed, Difficulty::Normal);
     auto scene = buildBase(assets);
+    checkSceneryAudio(scene, assets);
+    {
+        // The three observation bays must stay behind the old west wall collision plane.
+        for (float z : {12.f, 6.f, 0.f}) {
+            const Vec3 eye{-8, floorY + kEyeHeight, z};
+            require(std::abs(scene.castRay(eye, {-1, 0, 0}, 6) - 2.825f) < .001f,
+                    "Laboratory changes the intake gallery clearance");
+        }
+        // Every arrival hall keeps its exterior collision plane, with fixed scenery visible beyond it.
+        for (const int room : {sector::cellar, sector::antechamber, sector::landing, sector::airlock,
+                               sector::threshold, sector::spillway, sector::receiving, sector::breach}) {
+            const auto face = wallFrame(room, room == sector::cellar || room == sector::breach ? Side::xLo : Side::zLo);
+            const Vec3 eye = face.at(0, floorY + kEyeHeight, .5f);
+            require(std::abs(scene.castRay(eye, -face.n, 2) - .5f) < .001f, "Opening in arrival hall collision");
+            require(std::ranges::any_of(scene.instances, [&](const Instance &part) {
+                        if (part.firstRoom != room || part.motion != Motion::Fixed)
+                            return false;
+                        return std::ranges::any_of(scene.meshes[part.mesh].vertices, [&](const Vertex &v) {
+                            return dot(v.position - face.origin, face.n) < -1.f;
+                        });
+                    }),
+                    "Missing scenery beyond arrival hall wall");
+        }
+        constexpr const wchar_t *args[]{L"game", L"--capture", L"lab.bmp",
+                                       L"--camera", L"-7", L"3", L"12", L"-90", L"0", L"84",
+                                       L"--camera", L"-8", L"4", L"6", L"-90", L"-12", L"60"};
+        const auto shots = parseOptions(args);
+        require(shots.cameras.size() == 2 && shots.capturePath(0) == "lab-01.bmp" &&
+                    shots.capturePath(1) == "lab-02.bmp" && std::abs(shots.cameras[0].yaw + tau / 4) < .0001f &&
+                    shots.cameras[1].fov == 60,
+                "Scripted camera positions or output names changed");
+    }
     {
         const auto &hall = scene.pump;
         require(hall.room >= 0, "Missing campaign pump");
@@ -631,7 +733,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         const Vec3 crossing{bed.farStair.x, floorY, bed.control.z + 2.f};
         walker.arrive(crossing, towardsPortal);
         for (int i = 0; i < 200; ++i)
-            walker.move(scene, {0, 1}, 1.f / 120);
+            walker.move(scene, {0, 1}, kPhysicsStep);
         require(std::abs(walker.position().x - (bed.closed.lo.x + bed.closed.hi.x) * .5f) < .8f,
                 "Hot floor crossing still open");
         const float health = game.loadout.health + game.loadout.armour;
@@ -640,17 +742,17 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Casting bed failed to burn");
         walker.arrive(bed.farStair, bed.ascent.z>0 ? tau/2 : 0);
         for (int i = 0; i < 87; ++i)
-            walker.move(scene, {0, 1}, 1.f / 120);
+            walker.move(scene, {0, 1}, kPhysicsStep);
         require(std::abs(walker.position().y - floorY - 2.2f) < .1f, "Casting gallery stairs blocked");
         walker.arrive(walker.position(), towardsPortal);
         for (int i = 0; i < 171; ++i)
-            walker.move(scene, {0, 1}, 1.f / 120);
+            walker.move(scene, {0, 1}, kPhysicsStep);
         require(std::abs(walker.position().x - bed.nearStair.x) < .45f &&
                     std::abs(walker.position().y - floorY - 2.2f) < .1f,
                 "Cannot cross gallery over molten metal");
         walker.arrive(walker.position(),bed.ascent.z>0 ? 0 : tau/2);
         for (int i = 0; i < 100; ++i)
-            walker.move(scene, {0, 1}, 1.f / 120);
+            walker.move(scene, {0, 1}, kPhysicsStep);
         require(std::abs(walker.position().y - floorY) < .15f, "Cannot descend to the portal bank");
         scene.setPour(0);
         std::println("Foundry pour, checkpoint, hot floor, closed crossing and gallery escape: PASS");
@@ -678,7 +780,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 Player walker;
                 walker.arrive(g.at(-.65f, 0, lane), g.hand * tau / 4.f);
                 for (int tick = 0; tick < 165; ++tick)
-                    walker.move(scene, {0, 1}, 1.f / 120.f);
+                    walker.move(scene, {0, 1}, kPhysicsStep);
                 if (std::abs(walker.position().y - (floorY + g.steps * g.rise)) < .06f &&
                     (walker.position().x - g.origin.x) * g.hand > g.steps * g.tread + .5f) {
                     arrived = true;
@@ -798,7 +900,21 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     checkPhysicsAndEffects(scene);
     {
         TestSlot slot;
+        const MainMenu startMenu{false, false, false};
+        const MainMenu pauseMenu{false, true, true};
+        const MainMenu matchMenu{true, true, false};
+        require(startMenu.action(0) == MenuAction::NewGame && pauseMenu.action(0) == MenuAction::Resume &&
+                    pauseMenu.action(1) == MenuAction::Photo && pauseMenu.rowOf(MenuAction::Settings) == 5 &&
+                    matchMenu.action(2) == MenuAction::EndMatch && matchMenu.labels().back() == "QUIT",
+                "Main menu actions lost their rows");
         Settings cfg;
+        Settings limits;
+        limits.renderScale = std::numeric_limits<int>::min();
+        limits.clamp();
+        require(limits.renderScale == 50 && limits.change(Settings::Upscaling, -1) && limits.renderScale == 100,
+                "Invalid render scale or preset wraparound");
+        require(limits.change(Settings::FieldOfView, std::numeric_limits<int>::max()) && limits.fov == 120,
+                "Large FOV adjustment overflowed");
         require(cfg.tanHalfVerticalFov() == kTanHalfFov && cfg.mouseScale() == 1.f, "Default settings mismatch");
         require(cfg.change(Settings::MouseSensitivity, 3) && cfg.mouseSensitivity == 115, "Sensitivity step failed");
         require(cfg.change(Settings::InvertY, 0, true) && cfg.invertY, "Invert Y toggle failed");
@@ -921,9 +1037,10 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
         // Software BVH ray tracer: check tree depth bounds, ray masks, floor hits and shadow occlusion.
         const BvhScene bvh(scene.meshes);
-        require(!bvh.blasNodes().empty() && !bvh.triangles().empty() && bvh.blasMaxDepth() < kBvhStackSize,
+        require(!bvh.blasNodes().empty() && !bvh.triangles().empty() && bvh.blasMaxDepth() < gpu::kBvhStackSize,
                 "Invalid BLAS BVH");
         RenderScene renderScene(scene);
+        checkDecorations(scene, renderScene);
         // The shader sums the room's own lamps first, then neighbours in sector order.
         std::size_t nextLamp = 0;
         std::vector<std::size_t> firstLamp{0};
@@ -974,7 +1091,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(renderScene.changedSoftwarePoses(bvhState).has_value(), "Opening a door kept a stale TLAS");
         bvhState.lift[openDoor] = 0.f;
         require(renderScene.changedSoftwarePoses(bvhState).has_value(), "Closing a door kept a stale TLAS");
-        require(tlas.root != 0xFFFFFFFFu && tlas.maxDepth < kBvhStackSize, "Invalid TLAS BVH");
+        require(tlas.root != gpu::kInvalidBvhIndex && tlas.maxDepth < gpu::kBvhStackSize, "Invalid TLAS BVH");
         const BvhTraceHit downHit = bvh.traceClosest(tlas, cam.eye, {0, -1, 0}, 23u);
         require(downHit.t > 1.f && std::abs(downHit.t - (cam.eye.y - bvhPlayer.position().y)) < .06f,
                 "BVH downward ray missed arrival floor");
@@ -1028,7 +1145,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         feelStation.hold(scene, restView, true);
         const Vec3 restOrigin = scene.placements[scene.slots.weapon].origin;
         require(scene.placements[scene.slots.weapon].shown, "Held weapon should be visible in gameplay");
-        feelStation.sway(140.f, -80.f, 1.f / 120.f, true, 0.f);
+        feelStation.sway(140.f, -80.f, kPhysicsStep, true, 0.f);
         feelStation.hold(scene, restView, true);
         const Vec3 swayedOrigin = scene.placements[scene.slots.weapon].origin;
         require(length(swayedOrigin - restOrigin) > .005f && feelStation.viewmodelMoving(),
@@ -1060,16 +1177,20 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Rocket blast did not record directional damageFrom");
 
         // Photo Mode & directional hit HUD packet packing and glyph safety.
+        PhotoMode camera;
+        require(camera.zoom(-1) && camera.changeAperture(1), "Photo camera controls did not adjust the lens");
+        camera.focus = 4.7f;
+        require(camera.lensLabel() == "FOV 85   DOF F/2.8   FOCUS 4.7 M", "Photo lens label mismatch");
         FrameState photoState{};
         photoState.room = sectorAt(restView.eye);
         photoState.flags = kPathTraced | kPhotoHud | kPhotoBodyShown;
         photoState.hurt = .8f;
         photoState.hurtX = .6f;
         photoState.hurtY = -.8f;
-        photoState.dofAperture = .024f;
-        photoState.dofFocus = 4.7f;
+        photoState.dofAperture = camera.aperture();
+        photoState.dofFocus = camera.focus;
         photoState.photoSamples = 128;
-        photoState.photoLens = "FOV 85   DOF F/2.8   FOCUS 4.7 M";
+        photoState.photoLens = camera.lensLabel();
         photoState.prompt = "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT";
         const auto photoPacket = hudPacket(restView, photoState, scene);
         require(std::abs(photoPacket.cameraFx.x - .6f) < 1e-5f && std::abs(photoPacket.cameraFx.y + .8f) < 1e-5f &&
@@ -1199,7 +1320,7 @@ struct DeathmatchCheck {
         const auto &hall = scene.pump;
         for (bool quiet : {true, false}) {
             Station game;
-            game.match.emplace(scene, 6, seed);
+            game.match.emplace(scene, levels::Reservoir, seed);
             auto &m = *game.match;
             game.tick(scene, hall.overlook, 0);
             m.playerSpawn.reset();
@@ -1245,7 +1366,7 @@ struct DeathmatchCheck {
         }
         // Keep the target and sight line identical and change only motion and facing.
         Station game;
-        game.match.emplace(scene, 6, seed);
+        game.match.emplace(scene, levels::Reservoir, seed);
         auto &m = *game.match;
         auto &watch = m.fighters_[1], &target = m.fighters_[0];
         watch.feet = hall.overlook;
@@ -1297,7 +1418,7 @@ struct DeathmatchCheck {
     static void pumpCover(Scene &scene, unsigned seed) {
         for (bool flank : {false, true}) {
             Station game;
-            game.match.emplace(scene, 6, seed);
+            game.match.emplace(scene, levels::Reservoir, seed);
             auto &m = *game.match;
             const Vec3 bank = scene.pump.centre;
             const Vec3 start = bank + Vec3{10.4f, 0, 5.f};
@@ -1370,7 +1491,7 @@ struct DeathmatchCheck {
                 "Door acoustics");
         for (bool run : {false, true}) {
             Station game;
-            game.match.emplace(scene, 6, seed);
+            game.match.emplace(scene, levels::Reservoir, seed);
             auto &m = *game.match;
             game.tick(scene, hall.overlook, 0);
             m.playerSpawn.reset();
@@ -1429,7 +1550,7 @@ void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int lev
     game.match.emplace(scene, level, seed);
     auto &match = *game.match;
     game.tick(scene, kArrivals[level].feet, 0);
-    if (level == 6) {
+    if (level == levels::Reservoir) {
         const auto &hall = scene.pump;
         require(hall.room >= 0 && scene.arenaRooms.count() == 8 && scene.arenaRooms[hall.room],
                 "Bad reservoir circuit");
@@ -1441,7 +1562,7 @@ void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int lev
             Player walker;
             walker.arrive(landing, landing.z > hall.centre.z ? 0.f : tau / 2);
             for (int i = 0; i < 110; ++i)
-                walker.move(scene, {0, 1}, 1.f / 120);
+                walker.move(scene, {0, 1}, kPhysicsStep);
             require(std::abs(walker.position().y - hall.overlook.y) < .06f, "Unreachable reservoir bridge");
             require(!scene.navigation->route(landing, hall.overlook, .32f).empty(), "Bots cannot reach bridge");
         }
@@ -1449,7 +1570,7 @@ void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int lev
         swimmer.arrive(hall.centre + Vec3{-10, 0, 0}, tau / 4);
         bool crossedWater = false;
         for (int i = 0; i < 750 && swimmer.position().x < hall.centre.x + 9.5f; ++i) {
-            swimmer.move(scene, {0, 1}, 1.f / 120);
+            swimmer.move(scene, {0, 1}, kPhysicsStep);
             crossedWater |= swimmer.wading();
         }
         require(crossedWater && swimmer.position().x > hall.centre.x + 9.f, "Underpass is obstructed");

@@ -20,6 +20,8 @@ CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBin
               kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u,
               kBindingBvhNodes=12u, kBindingBvhTris=13u, kBindingBvhInstances=14u,
               kBindingHistoryIn=15u, kBindingHistoryOut=16u;
+CONSTANT int kBvhStackSize=32;
+CONSTANT uint kInvalidBvhIndex=0xFFFFFFFFu;
 CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,

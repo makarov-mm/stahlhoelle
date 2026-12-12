@@ -38,14 +38,14 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
     HitPayload miss;
     miss.t=-1.;
     uint root=frame.state.w;
-    if(root==0xFFFFFFFFu) return miss;
+    if(root==kInvalidBvhIndex) return miss;
 
     float closestT=140.;
-    uint bestInst=0xFFFFFFFFu,bestPrim=0u;
+    uint bestInst=kInvalidBvhIndex,bestPrim=0u;
     vec2 bestBary=vec2(0.);
 
     vec3 worldInvD=safeInvDir(d);
-    uint tlasStack[32];
+    uint tlasStack[kBvhStackSize];
     int tlasTop=0;
     uint tlasCur=root;
     if(hitAabb(bvhNodes[tlasCur],o,worldInvD,eps,closestT)<0.) return miss;
@@ -68,7 +68,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                 uint bCur=inst.info.x;
                 if(hitAabb(bvhNodes[bCur],oObj,objInvD,eps,closestT)<0.) continue;
 
-                uint blasStack[32];
+                uint blasStack[kBvhStackSize];
                 int blasTop=0;
                 for(;;) {
                     BvhNode bnode=bvhNodes[bCur];
@@ -102,7 +102,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                         float tR=hitAabb(bvhNodes[right],oObj,objInvD,eps,closestT);
                         if(tL>=0.&&tR>=0.) {
                             bool leftFirst=tL<=tR;
-                            if(blasTop<32) blasStack[blasTop++]=leftFirst?right:left;
+                            if(blasTop<kBvhStackSize) blasStack[blasTop++]=leftFirst?right:left;
                             bCur=leftFirst?left:right;
                             continue;
                         }
@@ -128,7 +128,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
             float tR=hitAabb(bvhNodes[right],o,worldInvD,eps,closestT);
             if(tL>=0.&&tR>=0.) {
                 bool leftFirst=tL<=tR;
-                if(tlasTop<32) tlasStack[tlasTop++]=leftFirst?right:left;
+                if(tlasTop<kBvhStackSize) tlasStack[tlasTop++]=leftFirst?right:left;
                 tlasCur=leftFirst?left:right;
                 continue;
             }
@@ -148,7 +148,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
         if(!popped) break;
     }
 
-    if(bestInst==0xFFFFFFFFu) return miss;
+    if(bestInst==kInvalidBvhIndex) return miss;
     BvhInstance hitInst=bvhInstances[bestInst];
     return surfaceHit(hitInst.info.y,bestPrim,bestBary,
                       rowsToMat4x3(hitInst.worldToObj0,hitInst.worldToObj1,hitInst.worldToObj2),
@@ -158,10 +158,10 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
 
 bool visible(vec3 o,vec3 d,float distance) {
     uint root=frame.state.w;
-    if(root==0xFFFFFFFFu) return true;
+    if(root==kInvalidBvhIndex) return true;
     float tMax=max(eps,distance-.02);
     vec3 worldInvD=safeInvDir(d);
-    uint tlasStack[32];
+    uint tlasStack[kBvhStackSize];
     int tlasTop=0;
     uint tlasCur=root;
     if(hitAabb(bvhNodes[tlasCur],o,worldInvD,eps,tMax)<0.) return true;
@@ -184,7 +184,7 @@ bool visible(vec3 o,vec3 d,float distance) {
                 uint bCur=inst.info.x;
                 if(hitAabb(bvhNodes[bCur],oObj,objInvD,eps,tMax)<0.) continue;
 
-                uint blasStack[32];
+                uint blasStack[kBvhStackSize];
                 int blasTop=0;
                 for(;;) {
                     BvhNode bnode=bvhNodes[bCur];
@@ -213,7 +213,7 @@ bool visible(vec3 o,vec3 d,float distance) {
                         float tR=hitAabb(bvhNodes[right],oObj,objInvD,eps,tMax);
                         if(tL>=0.&&tR>=0.) {
                             bool leftFirst=tL<=tR;
-                            if(blasTop<32) blasStack[blasTop++]=leftFirst?right:left;
+                            if(blasTop<kBvhStackSize) blasStack[blasTop++]=leftFirst?right:left;
                             bCur=leftFirst?left:right;
                             continue;
                         }
@@ -232,7 +232,7 @@ bool visible(vec3 o,vec3 d,float distance) {
             float tR=hitAabb(bvhNodes[right],o,worldInvD,eps,tMax);
             if(tL>=0.&&tR>=0.) {
                 bool leftFirst=tL<=tR;
-                if(tlasTop<32) tlasStack[tlasTop++]=leftFirst?right:left;
+                if(tlasTop<kBvhStackSize) tlasStack[tlasTop++]=leftFirst?right:left;
                 tlasCur=leftFirst?left:right;
                 continue;
             }
