@@ -425,6 +425,12 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 
+# macOS Finder metadata
+.DS_Store
+
 # Stahlhoelle local builds and compiled Vulkan shaders
+/build/
+/build-*/
+/cmake-build-*/
 /bin/
 *.spv
