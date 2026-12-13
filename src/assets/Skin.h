@@ -11,7 +11,7 @@
 //  - palette banding is smoothed with an edge-stopping bilateral filter while isolating glowing fullbright accents;
 //  - multi-scale normal relief and fine surface micro-grain are synthesized into the height channel.
 // A texel is 0xHHBBGGRR in sRGB; of HH the top bit marks a colour that glows by itself (the last 32 of the
-// Quake palette) and the other seven are the height.
+// Stahlhölle palette) and the other seven are the height.
 [[nodiscard]] std::vector<std::uint32_t> refineSkin(std::span<const std::uint8_t> indices, std::uint32_t width,
                                                     std::uint32_t height, std::span<const std::uint8_t> palette,
                                                     unsigned scale);

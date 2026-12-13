@@ -151,6 +151,7 @@
     <ClInclude Include="src\render\vulkan\Vulkan.h"><Filter>src\render\vulkan</Filter></ClInclude>
     <ClInclude Include="src\render\vulkan\VulkanContext.h"><Filter>src\render\vulkan</Filter></ClInclude>
     <ClInclude Include="src\storage\Checkpoint.h"><Filter>src\storage</Filter></ClInclude>
+    <ClInclude Include="src\storage\Profile.h"><Filter>src\storage</Filter></ClInclude>
     <ClInclude Include="src\world\Builder.h"><Filter>src\world</Filter></ClInclude>
     <ClInclude Include="src\world\DetailFrame.h"><Filter>src\world</Filter></ClInclude>
     <ClInclude Include="src\world\Scene.h"><Filter>src\world</Filter></ClInclude>

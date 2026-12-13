@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.26)
-project(Verhaengnis LANGUAGES C CXX)
+project(Stahlhoelle LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,41 +7,41 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 
 file(GLOB_RECURSE game_sources CONFIGURE_DEPENDS src/*.cpp)
 list(FILTER game_sources EXCLUDE REGEX "/src/(platform/windows|render/vulkan)/")
-add_executable(Verhaengnis ${game_sources} tests/CampaignCheck.cpp third_party/stb_vorbis.c)
-target_include_directories(Verhaengnis PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}")
+add_executable(Stahlhoelle ${game_sources} tests/CampaignCheck.cpp third_party/stb_vorbis.c)
+target_include_directories(Stahlhoelle PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}")
 set(resource_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
 file(GLOB shader_headers CONFIGURE_DEPENDS shaders/*.h shaders/*.glsl)
 
 if(APPLE)
     enable_language(OBJCXX)
-    set_target_properties(Verhaengnis PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED YES
-        MACOSX_BUNDLE TRUE MACOSX_BUNDLE_GUI_IDENTIFIER "com.makarov.verhaengnis"
-        MACOSX_BUNDLE_BUNDLE_NAME "Verhängnis")
-    set(resource_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Verhaengnis.app/Contents/Resources")
+    set_target_properties(Stahlhoelle PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED YES
+        MACOSX_BUNDLE TRUE MACOSX_BUNDLE_GUI_IDENTIFIER "com.makarov.stahlhoelle"
+        MACOSX_BUNDLE_BUNDLE_NAME "Stahlhölle")
+    set(resource_dir "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/Stahlhoelle.app/Contents/Resources")
     set(shader_args -DMETAL_BACKEND=1)
     find_package(SDL3 CONFIG REQUIRED)
     find_package(PNG REQUIRED)
     find_program(GLSLANG NAMES glslangValidator glslang REQUIRED)
     find_program(SPIRV_CROSS spirv-cross REQUIRED)
-    target_sources(Verhaengnis PRIVATE src/platform/macos/Window.mm src/render/metal/MetalRenderer.mm)
-    target_compile_options(Verhaengnis PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
-    target_link_libraries(Verhaengnis PRIVATE SDL3::SDL3 PNG::PNG "-framework Foundation" "-framework Metal" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreText")
+    target_sources(Stahlhoelle PRIVATE src/platform/macos/Window.mm src/render/metal/MetalRenderer.mm)
+    target_compile_options(Stahlhoelle PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+    target_link_libraries(Stahlhoelle PRIVATE SDL3::SDL3 PNG::PNG "-framework Foundation" "-framework Metal" "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreText")
     set(stages trace.comp bvh.comp water.comp display.comp)
 elseif(WIN32)
     find_package(Vulkan REQUIRED COMPONENTS glslangValidator)
     set(GLSLANG Vulkan::glslangValidator)
-    target_sources(Verhaengnis PRIVATE src/platform/windows/Window.cpp
+    target_sources(Stahlhoelle PRIVATE src/platform/windows/Window.cpp
         src/render/vulkan/Renderer.cpp src/render/vulkan/Swapchain.cpp
         src/render/vulkan/Vulkan.cpp src/render/vulkan/VulkanContext.cpp)
-    target_link_libraries(Verhaengnis PRIVATE Vulkan::Vulkan windowscodecs winmm shell32 ole32 uuid)
-    target_compile_definitions(Verhaengnis PRIVATE UNICODE _UNICODE)
-    set_target_properties(Verhaengnis PROPERTIES WIN32_EXECUTABLE ON)
+    target_link_libraries(Stahlhoelle PRIVATE Vulkan::Vulkan windowscodecs winmm shell32 ole32 uuid)
+    target_compile_definitions(Stahlhoelle PRIVATE UNICODE _UNICODE)
+    set_target_properties(Stahlhoelle PROPERTIES WIN32_EXECUTABLE ON)
     if(MSVC)
-        target_compile_options(Verhaengnis PRIVATE /utf-8 "$<$<COMPILE_LANGUAGE:CXX>:/std:c++latest;/W4>")
+        target_compile_options(Stahlhoelle PRIVATE /utf-8 "$<$<COMPILE_LANGUAGE:CXX>:/std:c++latest;/W4>")
         if(CMAKE_GENERATOR MATCHES "^Visual Studio")
             # Keep the resource projects on one MSBuild node. Sandboxed workers can
             # stall connecting to its named pipe. Use the requested parallelism in cl.exe.
-            set_target_properties(Verhaengnis PROPERTIES
+            set_target_properties(Stahlhoelle PROPERTIES
                 VS_GLOBAL_BuildInParallel false
                 VS_GLOBAL_CL_MP true
                 VS_GLOBAL_CL_MPCount "$(MSBuildNodeCount)")
@@ -52,20 +52,20 @@ elseif(WIN32)
             endif()
         endif()
     elseif(MINGW)
-        target_compile_definitions(Verhaengnis PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000003)
-        target_link_options(Verhaengnis PRIVATE -municode)
+        target_compile_definitions(Stahlhoelle PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000003)
+        target_link_options(Stahlhoelle PRIVATE -municode)
     endif()
     set(stages raygen.rgen closesthit.rchit miss.rmiss shadow.rmiss bvh.comp water.comp display.comp)
 else()
     message(FATAL_ERROR "Choose macOS (Metal) or Windows (Vulkan)")
 endif()
 
-get_target_property(game_files Verhaengnis SOURCES)
+get_target_property(game_files Stahlhoelle SOURCES)
 source_group(TREE "${CMAKE_CURRENT_SOURCE_DIR}" FILES ${game_files})
 
 # Warnings for the game's own sources; the bundled decoder is third-party C.
 if(NOT MSVC)
-    target_compile_options(Verhaengnis PRIVATE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Wall;-Wextra>")
+    target_compile_options(Stahlhoelle PRIVATE "$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Wall;-Wextra>")
 endif()
 set_source_files_properties(third_party/stb_vorbis.c PROPERTIES COMPILE_OPTIONS "$<IF:$<C_COMPILER_ID:MSVC>,/w,-w>")
 
@@ -99,9 +99,19 @@ endforeach()
 add_custom_target(game_shaders DEPENDS ${shaders})
 add_custom_target(game_assets COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
     "${CMAKE_CURRENT_SOURCE_DIR}/assets" "${resource_dir}/assets")
-add_dependencies(Verhaengnis game_shaders game_assets)
+if(APPLE)
+    add_custom_command(TARGET game_assets POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/docs/licenses/macos" "${resource_dir}/licenses" VERBATIM)
+endif()
+add_dependencies(Stahlhoelle game_shaders game_assets)
 include(CTest)
 if(BUILD_TESTING)
-    add_test(NAME campaign COMMAND Verhaengnis --check-campaign)
-    add_test(NAME deathmatch COMMAND Verhaengnis --check-deathmatch)
+    add_test(NAME campaign COMMAND Stahlhoelle --check-campaign)
+    add_test(NAME deathmatch COMMAND Stahlhoelle --check-deathmatch)
+    find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME asset_inventory COMMAND Python3::Interpreter -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/release.py" --assets "${resource_dir}/assets")
+    endif()
 endif()

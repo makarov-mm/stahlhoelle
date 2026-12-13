@@ -1,0 +1,3 @@
+# The release inventory fingerprints the exact bytes distributed on every platform.
+assets/** -text
+docs/asset-sources.csv text eol=lf

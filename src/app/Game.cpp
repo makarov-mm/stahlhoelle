@@ -80,7 +80,7 @@ void run(const Options &opt) {
         settings.load(saveDir);
     if (capture && opt.pt)
         settings.pathTraced = true;
-    Window window{L"Verhängnis", kInitialWindow.width, kInitialWindow.height, capture, settings.fullscreen};
+    Window window{L"Stahlhölle", kInitialWindow.width, kInitialWindow.height, capture, settings.fullscreen};
     // Remembers per GPU and driver whether hardware ray tracing worked; a crash in a previous launch shows up here.
     GpuHealth health(saveDir);
     const bool crashedLastTime = health.recoverFromCrash();
@@ -534,11 +534,11 @@ void run(const Options &opt) {
                 saveGame();
             }
         } else if (mode == Mode::About) {
-            lines = {"ABOUT VERHÄNGNIS",
-                     "A FIRST-PERSON SHOOTER IN C++",
-                     "WITH HARDWARE RAY TRACING",
-                     "",
-                     "MODELS: LIBREQUAKE, BSD LICENCE",
+            lines = {"ABOUT STAHLHÖLLE",
+                     "MODELS / PANELS / SFX - LIBREQUAKE",
+                     "SFX - FREEDOOM AND BLASPHEMER",
+                     "MUSIC DECODER - STB VORBIS",
+                     "LICENCES IN ASSETS/NOTICES.TXT",
                      "",
                      "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept) {
@@ -1075,7 +1075,7 @@ void run(const Options &opt) {
                 (pathTraced ? std::format(L"PT / {} spp", render->samplesPerPixel()) : std::wstring{L"Live RT"}) +
                 aaSuffix + (computeTracer ? L" (compute)" : L"");
             framesPerSecond = static_cast<int>(std::lround(float(displayFrames) / elapsed));
-            window.setTitle(std::format(L"Verhängnis  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
+            window.setTitle(std::format(L"Stahlhölle  |  {}  |  {} FPS  |  {}", renderMode, framesPerSecond,
                                         widen(context->deviceName())));
             displayFrames = 0;
             report = now;

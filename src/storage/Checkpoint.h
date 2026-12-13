@@ -25,7 +25,7 @@ public:
     Checkpoint(const Checkpoint &) = delete;
     Checkpoint &operator=(const Checkpoint &) = delete;
 
-    // The user's application-data folder, or VERHAENGNIS_SAVE_DIR if set.
+    // The user's application-data folder, or STAHLHOELLE_SAVE_DIR if set.
     [[nodiscard]] static std::filesystem::path userDirectory();
     [[nodiscard]] Resume load(Player &, Station &, Scene &);
 

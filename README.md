@@ -1,6 +1,6 @@
-# Verhängnis
+# Stahlhölle
 
-[![license MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE) [Asset licences](docs/rights.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
 ![Vulkan](https://img.shields.io/badge/Vulkan-AC162C?logo=vulkan&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-0078D6)
@@ -10,7 +10,7 @@
 [![Threads](https://img.shields.io/badge/Threads-000000?logo=threads&logoColor=white)](https://www.threads.net/@m.m.makarov)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/m.m.makarov/)
 
-Verhängnis is a first-person shooter written in C++ with Vulkan ray tracing on Windows and native Metal ray tracing on macOS. The campaign has nine levels, 308 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. Every level has six or seven independent loops. Each floor rolls one to five merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+Stahlhölle is a first-person shooter written in C++ with Vulkan ray tracing on Windows and native Metal ray tracing on macOS. The campaign has nine levels, 308 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Game offers Easy, Normal, Hard and Hell. New Game generates the floor plan of every level. Familiar entrances lead into a new network of rooms, branches and shortcuts. Every level has six or seven independent loops. Each floor rolls one to five merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
 
 ## Building and running
 
@@ -18,14 +18,14 @@ Verhängnis is a first-person shooter written in C++ with Vulkan ray tracing on 
 
 Install Visual Studio 2026 with Desktop development with C++, the v145 toolset and the Windows SDK. Install the Vulkan SDK and set `VULKAN_SDK` to its root. The project selects the latest C++ language mode supported by the installed compiler.
 
-Open `Verhaengnis.slnx` and select **Release | x64**, or use Developer PowerShell:
+Open `Stahlhoelle.slnx` and select **Release | x64**, or use Developer PowerShell:
 
 ```powershell
-msbuild .\Verhaengnis.slnx /m /p:Configuration=Release /p:Platform=x64
-.\bin\Release\Verhaengnis.exe
+msbuild .\Stahlhoelle.slnx /m /p:Configuration=Release /p:Platform=x64
+.\bin\Release\Stahlhoelle.exe
 ```
 
-The build compiles and validates seven SPIR-V shaders and copies the assets. To distribute the game, copy the complete Release folder including its asset licences. Running the game requires Windows x64 and a Vulkan 1.1+ GPU; GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer.
+The build compiles and validates seven SPIR-V shaders and copies the assets. Use the [release check](#release-check) to package a verified set of files including the asset licences. Running the game requires Windows x64 and a Vulkan 1.1+ GPU; GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer.
 
 ### macOS
 
@@ -36,16 +36,16 @@ brew install cmake ninja sdl3 libpng glslang spirv-cross
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ctest --test-dir build --output-on-failure
-open build/bin/Release/Verhaengnis.app
+open build/bin/Release/Stahlhoelle.app
 ```
 
 For a reproducible offscreen frame, run the bundle executable directly:
 
 ```sh
-build/bin/Release/Verhaengnis.app/Contents/MacOS/Verhaengnis --capture frame.bmp --seed 173 --level 1 --frames 1
+build/bin/Release/Stahlhoelle.app/Contents/MacOS/Stahlhoelle --capture frame.bmp --seed 173 --level 1 --frames 1
 ```
 
-The two CTest checks exercise the campaign and deathmatch without a window or GPU. Both offscreen capture and interactive play require a Metal device. macOS stores saves in `~/Library/Application Support/Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to select another slot directory.
+CTest exercises the campaign and deathmatch without a window or GPU. When Python 3.9+ is available, CTest also checks the deployed asset inventory. Both offscreen capture and interactive play require a Metal device. macOS stores saves in `~/Library/Application Support/Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to select another slot directory.
 
 ## Playing
 
@@ -76,16 +76,16 @@ In a newly generated Reservoir campaign, face the pump panel and press **E** to 
 
 ## Checkpoints
 
-The game saves on sector changes, at 15-second intervals and on normal exit. The version 19 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Verhaengnis`. Set `VERHAENGNIS_SAVE_DIR` to use a separate profile. Version 18 saves resume with the updated combat AI. Version 17 saves keep their original 510 enemies and single-storey hall interiors. Version 16 saves retain the original merged-hall furnishings and patrols. Version 15 saves keep their original three merged halls. Version 14 saves retain their floor plans and supplies. Version 13 saves retain their compact room footprints. Version 12 saves retain the original dimensions of their furnished rooms. Version 11 saves retain their original compound-room interiors. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
+The game saves on sector changes, at 15-second intervals and on normal exit. The version 21 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to use a separate profile. On first use of the default profile, the game copies the previous installation’s save, backup and preferences if available. It leaves the original files intact. A custom directory bypasses this import. Versions 19 and 20 keep their generator layouts. Version 18 saves resume with the updated combat AI. Version 17 saves keep their original 510 enemies and single-storey hall interiors. Version 16 saves retain the original merged-hall furnishings and patrols. Version 15 saves keep their original three merged halls. Version 14 saves retain their floor plans and supplies. Version 13 saves retain their compact room footprints. Version 12 saves retain the original dimensions of their furnished rooms. Version 11 saves retain their original compound-room interiors. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
 
 ## Checking a build
 
 ```powershell
-.\bin\Release\Verhaengnis.exe --check-campaign --seed 173
-.\bin\Release\Verhaengnis.exe --check-deathmatch --level 7 --seed 47
-.\bin\Release\Verhaengnis.exe --capture archive.bmp --level 8 --frames 8
-.\bin\Release\Verhaengnis.exe --capture citadel.bmp --level 9 --pt --clean --frames 32
-.\bin\Release\Verhaengnis.exe --capture intake.bmp --clean --frames 8 --camera -6.7 3.08 12.63 -83 2 88
+.\bin\Release\Stahlhoelle.exe --check-campaign --seed 173
+.\bin\Release\Stahlhoelle.exe --check-deathmatch --level 7 --seed 47
+.\bin\Release\Stahlhoelle.exe --capture archive.bmp --level 8 --frames 8
+.\bin\Release\Stahlhoelle.exe --capture citadel.bmp --level 9 --pt --clean --frames 32
+.\bin\Release\Stahlhoelle.exe --capture intake.bmp --clean --frames 8 --camera -6.7 3.08 12.63 -83 2 88
 ```
 
 The west gallery of the first hall has three observation bays. From the starting bridge, turn left for the incubators, then follow the gallery towards the turbine to see the autopsy room and the Observer.
@@ -108,4 +108,14 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 - [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) contains enemy behaviour and navigation. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
 - [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling for Windows and macOS.
 - [src/render/](src/render/) shares scene preparation, software BVH and HUD code between [Vulkan](src/render/vulkan/) and [Metal](src/render/metal/). Both backends use [shaders/](shaders/) for Live RT and accumulating Path Trace. Animation frames share meshes across actors and blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).
-- Models, recorded sounds, all ten music tracks and selected wall textures come from LibreQuake. The imported panels retain the original PNG files. The sources include all fifteen base-game enemy models, including Rotfish in the intake channel and the two large guardians in the Archive and Citadel. The game also includes all eight standard player weapons. See [asset credits](assets/LibreQuake-CREDITS.txt) and [licence](assets/LibreQuake-COPYING.txt).
+- The indexed model palette, ten music tracks and thirteen scenery loops have [generators](tools/). LibreQuake supplies the models, six wall panels and 111 recorded effects. The [licence notices](assets/NOTICES.txt) and [asset inventory](docs/asset-sources.csv) identify the sources and terms.
+
+## Release check
+
+Use Python 3.9 or later. No extra Python packages are needed for verification.
+
+```powershell
+python tools/release.py --build bin/Release --zip bin/Stahlhoelle-Windows-x64.zip
+```
+
+The check compares source and deployed files to the inventory, then writes a new archive containing the executable, seven shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.

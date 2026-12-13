@@ -17,6 +17,7 @@
 #include "render/Bvh.h"
 #include "render/Hud.h"
 #include "storage/Checkpoint.h"
+#include "storage/Profile.h"
 #include "world/Builder.h"
 #include "world/Scene.h"
 
@@ -104,7 +105,7 @@ void checkDecorations(const Scene &scene, RenderScene &renderer) {
 struct TestSlot {
     std::filesystem::path dir =
         std::filesystem::temp_directory_path() /
-        std::format("Verhaengnis-check-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+        std::format("Stahlhoelle-check-{}", std::chrono::steady_clock::now().time_since_epoch().count());
     TestSlot() { require(std::filesystem::create_directory(dir), "Cannot create isolated test slot"); }
     ~TestSlot() {
         std::error_code ec;
@@ -114,6 +115,35 @@ struct TestSlot {
         std::filesystem::remove(dir, ec);
     }
 };
+
+void checkProfileImport() {
+    namespace fs = std::filesystem;
+    TestSlot root;
+    const auto previous = root.dir / profile::kPreviousFolder;
+    fs::create_directory(previous);
+    for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg", "base.lock"})
+        std::ofstream(previous / name) << "original";
+    const auto current = profile::directory(root.dir);
+    require(current == root.dir / "Stahlhoelle" && !fs::exists(current / "base.lock"),
+            "Imported a stale lock or used the wrong profile");
+    for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg"}) {
+        std::string value;
+        std::ifstream(current / name) >> value;
+        require(value == "original", "Profile import lost a file");
+    }
+    std::ofstream(current / "base.sav") << "new";
+    std::string value;
+    std::ifstream(profile::directory(root.dir) / "base.sav") >> value;
+    require(value == "new", "Profile import overwrote progress");
+    std::ifstream(previous / "base.sav") >> value;
+    require(value == "original", "Profile import altered its source");
+    for (const auto &folder : {previous, current}) {
+        for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg", "base.lock"})
+            fs::remove(folder / name);
+        fs::remove(folder);
+    }
+}
+
 // Count reachable rooms on the generated graph, including all optional branches.
 SectorSet explore(int from, const DoorSet &closed) {
     SectorSet seen;
@@ -559,6 +589,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     std::ifstream input(path, std::ios::binary);
     std::string bytes(std::istreambuf_iterator<char>(input), {});
     input.close();
+    require(bytes.starts_with("STAHLHOELLE "), "Save header uses an unexpected game identifier");
     auto data = bytes.substr(bytes.find('\n') + 1);
     const auto format = data.find(' ', data.find(' ') + 1) + 1;
     if (layout == LayoutVersion::Wings) {
@@ -570,11 +601,11 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
         hash = (hash ^ c) * 16777619u;
     const unsigned version = layout == LayoutVersion::Pumpworks ? 20u : static_cast<unsigned>(layout);
     std::ofstream(path, std::ios::binary | std::ios::trunc)
-        << std::format("VERHAENGNIS {} {}\n{}", version, hash, data);
+        << std::format("{} {} {}\n{}", profile::kPreviousSignature, version, hash, data);
     if (layout == LayoutVersion::Strongholds) {
-        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("VERHAENGNIS 19 {}\n{}", hash, data);
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("STAHLHOELLE 19 {}\n{}", hash, data);
         require(slot.load(player, game, scene) == Checkpoint::Resume::loaded, "Version 19 migration failed");
-        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("VERHAENGNIS 18 {}\n{}", hash, data);
+        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("STAHLHOELLE 18 {}\n{}", hash, data);
     }
     for (int pass : {0, 1}) {
         generateCampaign(seed, Difficulty::Hard);
@@ -652,6 +683,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     generateCampaign(seed, Difficulty::Normal);
     auto scene = buildBase(assets);
     checkSceneryAudio(scene, assets);
+    checkProfileImport();
     {
         // The three observation bays must stay behind the old west wall collision plane.
         for (float z : {12.f, 6.f, 0.f}) {
@@ -1034,6 +1066,9 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         for (const auto &row : hudState.lines)
             require(row.size() <= gpu::kTextRowWords * 4, "Settings row overflows HUD text width");
         const auto packet = hudPacket(Player{}.view(16.f / 9.f), hudState, scene);
+        const auto &title = packet.text[gpu::kTitleRow * gpu::kTextRowWords + 1];
+        require(title.x == 'L' && title.y == 'H' && title.z == 91 && title.w == 'L',
+                "The title must encode Ö as a single glyph");
         require(packet.screen.y == float(Screen::Settings) && packet.screen.w == float(Settings::kRowCount) &&
                     packet.lengths[0].y == 8u,
                 "Settings HUD packet header mismatch");

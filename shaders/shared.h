@@ -1,5 +1,5 @@
-#ifndef VERHAENGNIS_SHARED_H
-#define VERHAENGNIS_SHARED_H
+#ifndef STAHLHOELLE_SHARED_H
+#define STAHLHOELLE_SHARED_H
 #ifdef __cplusplus
 #include <cstdint>
 namespace gpu {

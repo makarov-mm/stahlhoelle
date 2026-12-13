@@ -144,7 +144,7 @@ std::filesystem::path nextPhotoScreenshotPath(const std::filesystem::path &saveD
 #ifdef __APPLE__
     fs::path dir = saveDir / "screenshots";
     if (const char *home = std::getenv("HOME"); home && *home)
-        dir = fs::path(home) / "Pictures/Verhaengnis";
+        dir = fs::path(home) / "Pictures/Stahlhoelle";
 #else
     fs::path dir = resourceDirectory() / "screenshots";
 #endif

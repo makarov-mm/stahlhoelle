@@ -1,0 +1,39 @@
+# Stahlhölle distribution notes
+
+The [MIT licence](../LICENSE) covers the project code. Imported works retain their own terms. The [notices](../assets/NOTICES.txt) ship with both builds. Keep them and all four upstream licence and credit files in the assets directory.
+
+## What goes into the build
+
+| Material | Origin and evidence |
+| --- | --- |
+| Code | Project MIT notice, including the Promzona contact solver and the shader adaptations named in the notices. |
+| Vorbis decoder | [stb_vorbis.c](../third_party/stb_vorbis.c), distributed under its MIT option. |
+| 40 MDL models and 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. The loader applies our indexed palette to the model skins. |
+| 111 recorded effects | LibreQuake, BSD 3-Clause. The original metadata identifies at least 24 Freedoom contributions and 5 Blasphemer contributions. Both projects' notices and credits are included. |
+| Model palette | [Palette generator](../tools/palette.py) with authored RGB stops. The 256 entries preserve skin indices and the 32 emissive slots. |
+| 10 music loops and 13 scenery loops | [Score](../tools/score.py) and [scenery generator](../tools/scenery.py). Both synthesize sound offline from oscillators and noise. No external samples or third-party soundtrack are used by these generators. |
+
+The [inventory](asset-sources.csv) records a SHA-256 digest for every distributed asset. For an upstream row, use the LibreQuake repository at the commit in `Ref` and the path in `Source`. The Git blob ID is in `SourceBlob`. The two snapshots are [b8a85ba](https://github.com/lavenderdotpet/LibreQuake/tree/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f) and [5266d1b](https://github.com/lavenderdotpet/LibreQuake/tree/5266d1b26302047f4c4c0f9a65150e21c8b5c416). The entries marked `exact` or `exact older` match the source bytes. Of the 111 effects, 29 match exactly and 82 marked `PCM` have identical samples, rate, channels and bit depth in a different WAV container.
+
+See the upstream [licence summary](https://github.com/lavenderdotpet/LibreQuake/blob/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f/docs/README-IMPORTANT-LICENCE-INFO), [BSD terms](../assets/LibreQuake-COPYING.txt), [LibreQuake](../assets/LibreQuake-CREDITS.txt), [Freedoom](../assets/Freedoom-CREDITS.txt) and [Blasphemer](../assets/Blasphemer-CREDITS.txt) credits. The credit lists cover the upstream projects as a whole. Do not imply endorsement. The package excludes QuakeC, progs.dat, pop.lmp, PAK archives, the upstream palette and soundtrack. A match establishes the immediate source. Independent ownership of every underlying contribution has not been verified.
+
+## Reproducibility
+
+The game runs without Python. To regenerate local media, install NumPy and SoundFile in a development environment. The reference render used Python 3.12, NumPy 2.3.5, SoundFile 0.14.0 and libsndfile 1.2.2.
+
+```sh
+python tools/palette.py
+python tools/score.py obj/audio/music
+python tools/scenery.py obj/audio/scenery
+```
+
+The palette command writes the tracked table. The other two commands render to staging folders. Ogg stream IDs and encoder versions may change the encoded bytes. Compare decoded sound before replacing a master. Review changed sources, permissions, credits and digests before updating the inventory. See the [release check](../README.md#release-check).
+
+## Release checklist
+
+- **Windows** — start with a clean Release build. Use the packaging tool to avoid including development tools, stale executables, SDK files, screenshots or a local profile. Check runtime prerequisites on a clean Windows machine.
+- **macOS** — the bundle includes [reference notices](licenses/macos/) for [SDL3](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt), [libpng](https://github.com/pnggroup/libpng/blob/libpng16/LICENSE) and [zlib](https://github.com/madler/zlib/blob/develop/LICENSE). Before distribution, inspect the actual bundle with `otool -L`, check transitive dependencies and match notices to the versions shipped. The build script uses local dependencies.
+- **Name and store materials** — the preliminary public search found no clear exact game-title match. Check earlier titles and similar marks in each intended market, including Stahlhölle, Stahlhoelle, Stahlholle and spaced variants. See [DPMA and TMview](https://www.dpma.de/recherchieren/schutzrechte-recherchieren/marken-recherchieren) and [USPTO](https://www.uspto.gov/trademarks/search/comprehensive-clearance-search-similar-trademarks). There is no formal trademark clearance. Review the logo, screenshots, store copy, trailer and any separate soundtrack release independently.
+- **Steam** — confirm the [distribution rights](https://partner.steamgames.com/doc/gettingstarted/onboarding) for the final depot. Complete the [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) for violence, dismemberment, horror and AI-assisted content. Check [age ratings for Germany](https://partner.steamgames.com/doc/gettingstarted/contentsurvey/germany). The following draft covers the reviewed work. Update it if additional content is added.
+
+> AI tools assisted development of the environmental scenes, animated effects, model colour palette and the code used to synthesize music and ambient sound effects. Music and ambient loops are rendered before release. The game uses procedural animation and rendering at runtime without a generative AI model.

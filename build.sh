@@ -17,7 +17,7 @@ usage() {
     cat <<'EOF'
 Usage: ./build.sh [options] [-- <executable args...>]
 
-Build Verhängnis (Metal backend) on macOS.
+Build Stahlhölle (Metal backend) on macOS.
 
 Options:
   --release            Build Release configuration (default)
@@ -27,7 +27,7 @@ Options:
   -j, --jobs N         Parallel build jobs (default: hw.ncpu)
   -c, --clean          Remove build directory before configuring
   -t, --test           Run CTest suite (campaign & deathmatch checks)
-  -r, --run, --open    Launch Verhaengnis.app after building
+  -r, --run, --open    Launch Stahlhoelle.app after building
       --no-deps        Do not auto-install missing Homebrew dependencies
   -h, --help           Show this help message
 
@@ -170,14 +170,14 @@ if [[ -n "$BREW_PREFIX" ]]; then
     CMAKE_ARGS+=(-DCMAKE_PREFIX_PATH="$BREW_PREFIX")
 fi
 
-echo "==> Configuring Verhängnis ($BUILD_TYPE) in $BUILD_DIR"
+echo "==> Configuring Stahlhölle ($BUILD_TYPE) in $BUILD_DIR"
 cmake "${CMAKE_ARGS[@]}"
 
-echo "==> Building Verhängnis ($BUILD_TYPE, $JOBS jobs)"
+echo "==> Building Stahlhölle ($BUILD_TYPE, $JOBS jobs)"
 cmake --build "$BUILD_DIR" --config "$BUILD_TYPE" --parallel "$JOBS"
 
-APP_BUNDLE="$BUILD_DIR/bin/$BUILD_TYPE/Verhaengnis.app"
-APP_EXEC="$APP_BUNDLE/Contents/MacOS/Verhaengnis"
+APP_BUNDLE="$BUILD_DIR/bin/$BUILD_TYPE/Stahlhoelle.app"
+APP_EXEC="$APP_BUNDLE/Contents/MacOS/Stahlhoelle"
 
 echo "==> Built: $APP_BUNDLE"
 

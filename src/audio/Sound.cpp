@@ -1,4 +1,5 @@
 #include "audio/Sound.h"
+#include "levels/LevelId.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -43,13 +44,10 @@ constexpr std::size_t kMaxPending = 32, kMaxVoices = 32;
 constexpr float kVoiceLife = 1.8f; // seconds; every synthesized effect has died away by then
 constexpr double kRecorded = .5;   // volume of a recording at full scale
 constexpr double kMusic = .3;      // and of the music
-// The music, by piece: the menu, then the campaign levels. The gain evens out how loud they were recorded.
-struct Piece {
-    const char *file; // in the folder of the music, without ".ogg"
-    float gain;
-};
-constexpr Piece kPieces[]{{"track02", .7f},  {"track03", .9f},  {"track04", 1.3f}, {"track05", 1.f}, {"track06", .65f},
-                          {"track07", 2.3f}, {"track08", 2.3f}, {"track09", 1.f},  {"track10", 1.f}, {"track11", 1.f}};
+// Menu, then campaign order. The score is level-matched at export.
+constexpr std::array kPieces{"track02.ogg", "track03.ogg", "track04.ogg", "track05.ogg", "track06.ogg",
+                             "track07.ogg", "track08.ogg", "track09.ogg", "track10.ogg", "track11.ogg"};
+static_assert(kPieces.size() == kLevels + 1);
 constexpr double kTau = 2 * std::numbers::pi;
 constexpr double kChordSeconds = 12;
 // The background drifts through four open fifths with an added ninth.
@@ -202,8 +200,8 @@ void SceneryAudio::load(const std::filesystem::path &directory) {
 Sound::Sound(bool live, const std::filesystem::path &assets) {
     if (!live)
         return;
-    for (const Piece &piece : kPieces)
-        pieces.push_back(readFile(assets / "music" / (std::string{piece.file} + ".ogg")));
+    for (const auto *file : kPieces)
+        pieces.push_back(readFile(assets / "music" / file));
     for (const Recording &recording : kRecordings) {
         Clip clip;
         if (auto samples = readWave(assets / "sounds" / (std::string{recording.file} + ".wav"), clip.rate)) {
@@ -290,7 +288,7 @@ void Sound::mix(std::stop_token stop) {
     std::array<float, kBlockFrames * channels> bars{};
     std::array<Stereo, kBlockFrames> scenery{};
     int piece = -1;
-    float swellIn = 0, loudness = 1;
+    float swellIn = 0;
 
     std::vector<Voice> voices;
     unsigned seed = 27843;
@@ -335,7 +333,6 @@ void Sound::mix(std::stop_token stop) {
                 swellIn = 0;
                 if (piece >= 0 && static_cast<std::size_t>(piece) < pieces.size()) {
                     const std::string &packed = pieces[static_cast<std::size_t>(piece)];
-                    loudness = kPieces[piece].gain;
                     tune.reset(stb_vorbis_open_memory(reinterpret_cast<const unsigned char *>(packed.data()),
                                                       static_cast<int>(packed.size()), nullptr, nullptr));
                     if (tune && stb_vorbis_get_info(tune.get()).sample_rate != kRate)
@@ -359,8 +356,8 @@ void Sound::mix(std::stop_token stop) {
                 musicLevel += (targetMusic - musicLevel) * .0005f;
                 if (tune) {
                     swellIn += (1 - swellIn) * .0001f;
-                    l += bars[2 * i] * kMusic * loudness * swellIn * musicLevel;
-                    r += bars[2 * i + 1] * kMusic * loudness * swellIn * musicLevel;
+                    l += bars[2 * i] * kMusic * swellIn * musicLevel;
+                    r += bars[2 * i + 1] * kMusic * swellIn * musicLevel;
                 } else {
                     // Without music: a chord in the background, swelling and fading once per chord.
                     const int chord = int(t / kChordSeconds) % 4;

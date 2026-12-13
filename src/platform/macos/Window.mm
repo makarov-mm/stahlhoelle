@@ -369,7 +369,7 @@ void Window::paintProgress() {
             CFRelease(font);
         };
 
-        write(L"VERHÄNGNIS", height / 10.5, height * 36 / 100, 255, 204, 107);
+        write(L"STAHLHÖLLE", height / 10.5, height * 36 / 100, 255, 204, 107);
         write(loadingText_, std::max(14.0 * scale, height / 52.0), top + barHeight + height / 40, 150, 112, 70);
 
         CGContextRelease(ctx);
@@ -412,13 +412,13 @@ void Window::endProgress() {
 }
 
 void Window::warnSave(const char *message) const {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Verhängnis", message, window_);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Stahlhölle", message, window_);
 }
 bool Window::confirmRestart() {
     const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
                                                 {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart"}};
     const SDL_MessageBoxData dialog{
-        SDL_MESSAGEBOX_WARNING, window_, "Verhängnis", "Restart the game?", 2, buttons, nullptr};
+        SDL_MESSAGEBOX_WARNING, window_, "Stahlhölle", "Restart the game?", 2, buttons, nullptr};
     int id = 0;
     return SDL_ShowMessageBox(&dialog, &id) && id == 1;
 }

@@ -97,10 +97,10 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     // ---- Text, four characters to a word; the typeface has capitals, digits and a little punctuation ----
     constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
     const auto line = [&](std::size_t row, std::string_view text) {
-        // Ä is two bytes in UTF-8 and one glyph, which the typeface keeps at 91.
+        // Ö is two bytes in UTF-8 and one glyph, which the typeface keeps at 91.
         std::size_t count = 0;
         for (std::size_t i = 0; i < text.size() && count < rowChars; i++, count++) {
-            const bool umlaut = text.substr(i, 2) == "Ä";
+            const bool umlaut = text.substr(i, 2) == "Ö";
             gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + count / 4];
             const std::uint32_t code = umlaut ? 91u : static_cast<std::uint8_t>(text[i]);
             (count % 4 == 0 ? word.x : count % 4 == 1 ? word.y : count % 4 == 2 ? word.z : word.w) = code;
@@ -113,7 +113,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                         : lengths.w) = static_cast<std::uint32_t>(count);
     };
     const bool photoHud = (state.flags & kPhotoHud) != 0;
-    line(gpu::kTitleRow, photoHud && state.screen == Screen::Game ? "PHOTO MODE" : "VERHÄNGNIS");
+    line(gpu::kTitleRow, photoHud && state.screen == Screen::Game ? "PHOTO MODE" : "STAHLHÖLLE");
     if (state.screen == Screen::Game) {
         if (photoHud) {
             line(gpu::kSectorRow, state.photoLens);

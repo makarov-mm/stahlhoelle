@@ -98,7 +98,7 @@ struct MetalContext::Impl {
 };
 
 MetalContext::MetalContext(Window &window, bool allowHardwareRt) : impl_(std::make_unique<Impl>()) {
-    if (const char *force = std::getenv("VERHAENGNIS_FORCE_COMPUTE");
+    if (const char *force = std::getenv("STAHLHOELLE_FORCE_COMPUTE");
         force && (force[0] == '1' || force[0] == 'y' || force[0] == 'Y'))
         allowHardwareRt = false;
     @autoreleasepool {

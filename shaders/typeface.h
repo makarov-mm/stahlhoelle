@@ -71,7 +71,7 @@ const uvec2 heavy[60] = uvec2[](
     PAIR(0xc66c3838u,0x386cc600u), // X
     PAIR(0xcccc7830u,0x30303000u), // Y
     PAIR(0xfe0c1830u,0x60c0fe00u), // Z
-    PAIR(0x6c007cc6u,0xfec6c600u) // Ä, which takes the place of [
+    PAIR(0x6c007cc6u,0xc6c67c00u) // Ö, which takes the place of [
 #ifdef __cplusplus
 };
 }

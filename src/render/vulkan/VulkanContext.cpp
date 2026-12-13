@@ -116,7 +116,7 @@ template <typename Function> void load(VkDevice device, Function &function, cons
 
 bool forceComputeEnv() {
     wchar_t value[8]{};
-    const DWORD len = GetEnvironmentVariableW(L"VERHAENGNIS_FORCE_COMPUTE", value, 8);
+    const DWORD len = GetEnvironmentVariableW(L"STAHLHOELLE_FORCE_COMPUTE", value, 8);
     return len > 0 && (value[0] == L'1' || value[0] == L'y' || value[0] == L'Y' || value[0] == L't' || value[0] == L'T');
 }
 
@@ -152,8 +152,8 @@ VulkanContext::VulkanContext(HINSTANCE instance, HWND window, bool allowHardware
 }
 
 void VulkanContext::createInstance() {
-    // Debug builds validate; a release build does if VERHAENGNIS_VALIDATE is set to anything.
-    const bool requested = kWantValidation || GetEnvironmentVariableW(L"VERHAENGNIS_VALIDATE", nullptr, 0) > 0;
+    // Debug builds validate; a release build does if STAHLHOELLE_VALIDATE is set to anything.
+    const bool requested = kWantValidation || GetEnvironmentVariableW(L"STAHLHOELLE_VALIDATE", nullptr, 0) > 0;
     const bool validation = requested && hasInstanceLayer(kValidationLayer);
     if (requested && !validation) {
         std::println(stderr, "{} is not installed; running without validation.", kValidationLayer);
@@ -172,7 +172,7 @@ void VulkanContext::createInstance() {
         .pfnUserCallback = debugCallback,
     };
     const VkApplicationInfo appInfo{
-        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Verhängnis", .apiVersion = VK_API_VERSION_1_3};
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO, .pApplicationName = "Stahlhölle", .apiVersion = VK_API_VERSION_1_3};
     const VkInstanceCreateInfo info{
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
         .pNext = validation ? &messengerInfo : nullptr,
@@ -232,7 +232,7 @@ void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
     }
     if (physicalDevice_ == VK_NULL_HANDLE) {
         throw std::runtime_error(
-            "Verhängnis needs a graphics card with Vulkan 1.1 or newer, and none was found.\n\n"
+            "Stahlhölle needs a graphics card with Vulkan 1.1 or newer, and none was found.\n\n"
             "Please install the latest graphics driver for your GPU.");
     }
 

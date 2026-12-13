@@ -1,6 +1,7 @@
 // The save slot: a checksummed text file that is replaced atomically, with the previous autosave kept as a backup.
 #include "levels/Objectives.h"
 #include "storage/Checkpoint.h"
+#include "storage/Profile.h"
 
 #include "game/Player.h"
 #include "world/Scene.h"
@@ -21,6 +22,7 @@
 #endif
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <condition_variable>
 #include <cstdint>
@@ -42,6 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 constexpr int kVersion = 21; // of the field list in Checkpoint::fields
+static_assert(kVersion == static_cast<int>(kLatestLayout) + 1);
 constexpr std::size_t kMaxSaveBytes = 8 * 1024 * 1024;
 
 // FNV-1a.
@@ -62,17 +65,33 @@ fs::path suffix(fs::path file, const wchar_t *ending) {
 }
 } // namespace
 
+fs::path profile::directory(const fs::path &root) {
+    const auto target = root / kFolder;
+    const auto previous = root / kPreviousFolder;
+    std::error_code ec;
+    if (!fs::is_directory(previous, ec) || !fs::create_directory(target, ec))
+        return target;
+
+    // Only the process that created the new profile may seed it. Never overwrite either slot.
+    for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg"}) {
+        const auto source = previous / name;
+        if (fs::is_regular_file(fs::symlink_status(source, ec)) && fs::file_size(source, ec) <= kMaxSaveBytes)
+            fs::copy_file(source, target / name, fs::copy_options::skip_existing, ec);
+    }
+    return target;
+}
+
 fs::path Checkpoint::userDirectory() {
 #ifndef _WIN32
-    if (const char *overrideDir = std::getenv("VERHAENGNIS_SAVE_DIR"); overrideDir && *overrideDir)
+    if (const char *overrideDir = std::getenv("STAHLHOELLE_SAVE_DIR"); overrideDir && *overrideDir)
         return overrideDir;
     if (const char *home = std::getenv("HOME"); home && *home)
-        return fs::path(home) / "Library/Application Support/Verhaengnis";
+        return profile::directory(fs::path(home) / "Library/Application Support");
     return {};
 #else
-    if (const DWORD size = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", nullptr, 0)) {
+    if (const DWORD size = GetEnvironmentVariableW(L"STAHLHOELLE_SAVE_DIR", nullptr, 0)) {
         std::wstring path(size, L'\0');
-        DWORD n = GetEnvironmentVariableW(L"VERHAENGNIS_SAVE_DIR", path.data(), size);
+        DWORD n = GetEnvironmentVariableW(L"STAHLHOELLE_SAVE_DIR", path.data(), size);
 
         if (n && n < size) {
             path.resize(n);
@@ -85,9 +104,9 @@ fs::path Checkpoint::userDirectory() {
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &dir)))
         return {};
 
-    fs::path result = fs::path(dir) / L"Verhaengnis";
+    const fs::path root(dir);
     CoTaskMemFree(dir);
-    return result;
+    return profile::directory(root);
 #endif
 }
 
@@ -459,7 +478,7 @@ bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     if (!finite)
         return false;
     const auto data = std::move(values).str();
-    const std::string bytes = std::format("VERHAENGNIS {} {}\n{}", kVersion, checksum(data), data);
+    const std::string bytes = std::format("{} {} {}\n{}", profile::kSignature, kVersion, checksum(data), data);
     auto tmp = suffix(file_, L".tmp"), backup = suffix(file_, L".bak");
 #ifdef _WIN32
     HANDLE out = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -519,27 +538,19 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     auto split = bytes.find('\n');
     if (split == bytes.npos)
         return false;
-    // Header: "VERHAENGNIS <version> <checksum of the rest>".
     const std::string payload = bytes.substr(split + 1);
     const auto header = std::string_view{bytes}.substr(0, split);
-    const auto sum = checksum(payload);
-    const bool legacy = header == std::format("VERHAENGNIS 7 {}", sum);
-    const bool version8 = header == std::format("VERHAENGNIS 8 {}", sum);
-    const bool version9 = header == std::format("VERHAENGNIS 9 {}", sum);
-    const bool version10 = header == std::format("VERHAENGNIS 10 {}", sum);
-    const bool version11 = header == std::format("VERHAENGNIS 11 {}", sum);
-    const bool version12 = header == std::format("VERHAENGNIS 12 {}", sum);
-    const bool version13 = header == std::format("VERHAENGNIS 13 {}", sum);
-    const bool version14 = header == std::format("VERHAENGNIS 14 {}", sum);
-    const bool version15 = header == std::format("VERHAENGNIS 15 {}", sum);
-    const bool version16 = header == std::format("VERHAENGNIS 16 {}", sum);
-    const bool version17 = header == std::format("VERHAENGNIS 17 {}", sum);
-    const bool version18 = header == std::format("VERHAENGNIS 18 {}", sum);
-    const bool version19 = header == std::format("VERHAENGNIS 19 {}", sum);
-    const bool version20 = header == std::format("VERHAENGNIS 20 {}", sum);
-    if (!legacy && !version20 && !version19 && !version18 && !version17 && !version16 && !version15 && !version14 && !version13 && !version8 && !version9 && !version10 &&
-        !version11 && !version12 && header != std::format("VERHAENGNIS {} {}", kVersion, sum))
+    const auto signature = header.substr(0, header.find(' '));
+    if ((signature != profile::kSignature && signature != profile::kPreviousSignature) || header.size() <= signature.size())
         return false;
+    const auto fieldsText = header.substr(signature.size() + 1);
+    int version = 0;
+    const auto parsed = std::from_chars(fieldsText.data(), fieldsText.data() + fieldsText.size(), version);
+    if (parsed.ec != std::errc{} || version < 7 || version > kVersion ||
+        fieldsText != std::format("{} {}", version, checksum(payload)))
+        return false;
+    const bool legacy = version == 7;
+    const bool version8 = version == 8;
     std::istringstream values(payload);
     values.imbue(std::locale::classic());
     // Everything is read and checked on copies: a rejected file leaves the running game untouched.
@@ -563,19 +574,10 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     LayoutVersion format = LayoutVersion::Wings;
     if (full) {
         read(savedSeed, savedSkill);
-        if (!version9)
+        if (version > 9)
             read(format);
-        const auto newestFormat = version9    ? LayoutVersion::Wings
-                                  : version10 ? LayoutVersion::WholeLevel
-                                  : version11 ? LayoutVersion::Compound
-                                  : version12 ? LayoutVersion::Furnished
-                                  : version13 ? LayoutVersion::Compact
-                                  : version14 ? LayoutVersion::Shaped
-                                  : version15 ? LayoutVersion::Branched
-                                  : version16 ? LayoutVersion::VariableHalls
-                                              : version17 ? LayoutVersion::HallInteriors
-                                              : version18 || version19 ? LayoutVersion::Strongholds
-                                                                      : version20 ? LayoutVersion::Pumpworks : LayoutVersion::CastHouse;
+        // Save v19 kept the v18 generator. Later save versions lead the layout by one.
+        const auto newestFormat = static_cast<LayoutVersion>(version >= 19 ? version - 1 : version);
         if (format < LayoutVersion::Wings || format > newestFormat)
             return false;
         if (savedSkill > Difficulty::Hell || !sequence(read, layout, 16000, [&](unsigned &n) { read(n); }) ||

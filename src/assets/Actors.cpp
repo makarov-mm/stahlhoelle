@@ -232,7 +232,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     scene.slots.enemies = static_cast<unsigned>(scene.placements.size());
     if (scene.arenaLevel >= 0) {
         auto body = cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size());
-        constexpr std::array colours{208, 96, 176, 192, 144};
+        constexpr std::array colours{208, 96, 48, 192, 144}; // cobalt, rust, jade, gold, violet
         static_assert(colours.size() == Deathmatch::botCount);
         std::array<Skin, Deathmatch::participants> uniforms{body.skin};
         int id = 0;

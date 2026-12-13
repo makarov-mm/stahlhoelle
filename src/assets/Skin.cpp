@@ -9,7 +9,7 @@
 #include <utility>
 
 namespace {
-constexpr std::uint8_t kFirstGlowing = 224; // of the Quake palette
+constexpr std::uint8_t kFirstGlowing = 224; // emissive ramps in tools/palette.py
 constexpr float kGrain = .038f;             // strength of added tactile micro-grain
 
 struct Sample {

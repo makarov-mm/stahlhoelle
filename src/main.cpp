@@ -57,7 +57,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             OutputDebugStringA(e.what());
             std::println(stderr, "{}", e.what());
         } else {
-            MessageBoxW(nullptr, widen(e.what()).c_str(), L"Verhängnis", MB_OK | MB_ICONERROR);
+            MessageBoxW(nullptr, widen(e.what()).c_str(), L"Stahlhölle", MB_OK | MB_ICONERROR);
         }
 
         return 1;
@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
     } catch (const std::exception &error) {
         std::println(stderr, "{}", error.what());
         if (argc == 1)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Verhängnis", error.what(), nullptr);
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Stahlhölle", error.what(), nullptr);
         return 1;
     }
 }

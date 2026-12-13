@@ -6,7 +6,7 @@
 #include <utility>
 
 namespace {
-    constexpr wchar_t kClassName[] = L"VerhaengnisStationWindow";
+    constexpr wchar_t kClassName[] = L"StahlhoelleStationWindow";
     constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW;
     constexpr LONG kMinTrackSize = 160;            // keeps the swapchain from degenerating
     constexpr LPARAM kKeyRepeat = LPARAM{1} << 30; // WM_KEYDOWN: the key was already down
@@ -126,7 +126,7 @@ UINT Window::height() const {
 bool Window::confirmRestart() {
     const bool captured = grabbed_;
     grabMouse(false);
-    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?", L"Restart Verhängnis", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?", L"Restart Stahlhölle", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
 
     if (captured && GetForegroundWindow() == hwnd_)
         grabMouse(true);
@@ -345,7 +345,7 @@ void Window::paintProgress(HDC dc) const {
         SelectObject(dc, previous);
         DeleteObject(font);
     };
-    write(L"VERHÄNGNIS", height / 9, height * 36 / 100, RGB(255, 204, 107));
+    write(L"STAHLHÖLLE", height / 9, height * 36 / 100, RGB(255, 204, 107));
     write(loadingText_, std::max(14, height / 45), top + barHeight + height / 40, RGB(150, 112, 70));
 }
 
@@ -500,5 +500,5 @@ bool Window::held(HeldKey key) const {
 }
 
 void Window::warnSave(const char *message) const {
-    MessageBoxW(hwnd_, widen(message).c_str(), L"Verhängnis / save", MB_OK | MB_ICONWARNING);
+    MessageBoxW(hwnd_, widen(message).c_str(), L"Stahlhölle / save", MB_OK | MB_ICONWARNING);
 }
