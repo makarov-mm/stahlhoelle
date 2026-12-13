@@ -15,8 +15,8 @@ void Effects::bleed(Vec3 wound, Vec3 direction) {
         };
 }
 
-void Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, int prop, std::size_t collider) {
-    const unsigned i = stainHead_++ % kStains;
+unsigned Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, int prop, std::size_t collider) {
+    const unsigned i = scene.decalSlot(scene.slots.stains, kStains, stainHead_, at);
     Stain &s = stains_[i];
 
     s = {
@@ -36,6 +36,7 @@ void Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, i
         s.surfaceOrigin = scene.collision[collider].lo;
 
     showStain(scene, i);
+    return i;
 }
 
 void Effects::showStain(Scene &scene, unsigned i) const {
@@ -134,8 +135,7 @@ void Effects::track(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     if (distance >= .22f || normal.y < .8f)
         return;
 
-    mark(scene, origin - Vec3{0, distance, 0}, normal, tread_, true, -1, box);
-    const unsigned index = (stainHead_ - 1) % kStains;
+    const unsigned index = mark(scene, origin - Vec3{0, distance, 0}, normal, tread_, true, -1, box);
 
     stains_[index].heading = {
         .x = velocity.x / speed, 

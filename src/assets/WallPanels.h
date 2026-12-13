@@ -2,4 +2,5 @@
 #include <filesystem>
 
 struct Scene;
-void addWallPanels(Scene &scene, const std::filesystem::path &assets);
+struct AssetCache;
+void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache);

@@ -38,7 +38,7 @@ struct TlasCapacity {
 class BvhScene {
   public:
     BvhScene() = default;
-    explicit BvhScene(std::span<const Mesh> meshes);
+    explicit BvhScene(std::span<const SharedMesh> meshes);
 
     [[nodiscard]] const std::vector<gpu::BvhNode> &blasNodes() const { return blasNodes_; }
     [[nodiscard]] const std::vector<gpu::BvhTri> &triangles() const { return triangles_; }

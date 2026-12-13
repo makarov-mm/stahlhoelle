@@ -112,6 +112,7 @@ using UniqueCommandPool = Unique<VkDevice, VkCommandPool, vkDestroyCommandPool>;
 using UniqueDescriptorSetLayout = Unique<VkDevice, VkDescriptorSetLayout, vkDestroyDescriptorSetLayout>;
 using UniqueDescriptorPool = Unique<VkDevice, VkDescriptorPool, vkDestroyDescriptorPool>;
 using UniquePipelineLayout = Unique<VkDevice, VkPipelineLayout, vkDestroyPipelineLayout>;
+using UniquePipelineCache = Unique<VkDevice, VkPipelineCache, vkDestroyPipelineCache>;
 using UniquePipeline = Unique<VkDevice, VkPipeline, vkDestroyPipeline>;
 using UniqueShaderModule = Unique<VkDevice, VkShaderModule, vkDestroyShaderModule>;
 using UniqueAccelerationStructure = Unique<VkDevice, VkAccelerationStructureKHR, destroyAccelerationStructure>;

@@ -1,4 +1,5 @@
 #include "world/Scene.h"
+#include <span>
 
 #include <algorithm>
 #include <cmath>
@@ -111,4 +112,27 @@ Scene::Hit Scene::strike(Vec3 origin, Vec3 direction, float limit) const {
     hit.normal = normals[static_cast<std::size_t>(
         std::ranges::min_element(gaps, {}, [](float g) { return std::abs(g); }) - gaps.begin())];
     return hit;
+}
+
+// Keep a small sample per visited level. All other slots still rotate in FIFO order.
+unsigned Scene::decalSlot(unsigned base, unsigned capacity, unsigned &cursor, Vec3 at) const {
+    const unsigned start = cursor++ % capacity;
+    const auto pool = std::span(placements).subspan(base, capacity);
+    const auto level = sectors[sectorAt(at)].level;
+    auto owner = [](const Placement &p) { return sectors[p.room].level; };
+    if (!pool[start].shown || pool[start].room < 0 || owner(pool[start]) == level)
+        return start;
+    std::array<unsigned, kLevels> count{};
+    for (const auto &p : pool)
+        if (p.shown && p.room >= 0)
+            ++count[owner(p)];
+    for (unsigned n = 0; n < capacity; ++n) {
+        const unsigned i = (start + n) % capacity;
+        const auto &p = pool[i];
+        if (!p.shown || p.room < 0 || owner(p) == level || count[owner(p)] > capacity / (2 * kLevels)) {
+            cursor += n;
+            return i;
+        }
+    }
+    return start;
 }

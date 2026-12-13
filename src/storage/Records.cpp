@@ -1,5 +1,6 @@
 #include "storage/Records.h"
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <fstream>
 
@@ -15,6 +16,20 @@ void Records::load(const std::filesystem::path &directory) {
     for (auto &value : data.best)
         if (!(file >> value))
             return;
+    unsigned date, score, attempts, wins;
+    if (data.day)
+        data.history[data.day % data.history.size()] = {data.day, data.dailyBest, 1, 0};
+    while (file >> date >> score >> attempts >> wins) {
+        // Date zero is reserved for per-mode totals. Older readers ignore these rows.
+        if (wins > attempts)
+            continue;
+        if (!date) {
+            if (score < data.totals.size())
+                data.totals[score] = {attempts, wins};
+            continue;
+        }
+        data.history[date % data.history.size()] = {date, score, attempts, wins};
+    }
     *this = data;
 }
 
@@ -34,6 +49,11 @@ bool Records::save(const std::filesystem::path &directory) {
     for (unsigned value : best)
         out << ' ' << value;
     out << '\n';
+    for (const auto &d : history)
+        if (d.date)
+            out << d.date << ' ' << d.score << ' ' << d.attempts << ' ' << d.wins << '\n';
+    for (std::size_t i = 0; i < totals.size(); ++i)
+        out << 0 << ' ' << i << ' ' << totals[i].completed << ' ' << totals[i].won << '\n';
     out.close();
     if (!out)
         return false;
@@ -44,22 +64,33 @@ bool Records::save(const std::filesystem::path &directory) {
     return true;
 }
 
-void Records::record(const Challenge &run, unsigned score, bool won) {
+void Records::record(const Challenge &run, unsigned score, bool won, bool finalResult) {
     if (!run.active())
         return;
     if (run.type == GameType::Survival)
         waves = std::max(waves, run.cleared);
     if (run.type == GameType::Expedition)
         floors = std::max(floors, run.cleared);
-    if (run.type == GameType::Daily) {
-        if (day != run.seed)
-            dailyBest = 0;
-        day = run.seed;
-        dailyBest = std::max(dailyBest, score);
+    if (finalResult) {
+        auto &total = totals[static_cast<unsigned>(run.type)];
+        ++total.completed;
+        total.won += won;
+        victories += won;
+    }
+    if (finalResult && run.type == GameType::Daily) {
+        auto &entry = history[run.seed % history.size()];
+        if (entry.date != run.seed)
+            entry = {run.seed};
+        ++entry.attempts;
+        entry.wins += won;
+        entry.score = std::max(entry.score, score);
+        if (run.seed >= day) {
+            day = run.seed;
+            dailyBest = entry.score;
+        }
     }
     auto &high = best[static_cast<unsigned>(run.type)];
     high = std::max(high, score);
-    victories += won;
     dirty = true;
 }
 
@@ -92,8 +123,39 @@ std::vector<std::string> Records::lines() const {
     rows.push_back(std::format("KILLS {}   WINS {}", kills, victories));
     rows.push_back(std::format("WAVES {}   FLOORS {}", waves, floors));
     rows.emplace_back("ACHIEVEMENTS / MODIFIERS");
-    const std::array goals{"25 KILLS", "3 WAVES", "2 FLOORS"};
+    const std::array goals{"KILLS 25", "WAVES 3", "FLOORS 2"};
     for (int i = 1; i < int(kModifiers.size()); ++i)
         rows.push_back(std::format("{:<14} {:>12}", kModifiers[i], unlocked(Modifier(i)) ? "UNLOCKED" : goals[i - 1]));
+    return rows;
+}
+
+std::vector<std::string> Records::calendar() const {
+    using namespace std::chrono;
+    std::vector<std::string> rows;
+    const unsigned today = Challenge::today();
+    for (unsigned i = 0; i < 14; ++i) {
+        const unsigned date = today - i;
+        const year_month_day ymd{sys_days{days{date}}};
+        const auto &d = history[date % history.size()];
+        rows.push_back(std::format("{:02}.{:02}   L{}   {:>6}   {}", unsigned(ymd.day()), unsigned(ymd.month()),
+                                   Challenge::dailyLevel(date) + 1, d.date == date ? std::to_string(d.score) : "-",
+                                   d.date == date ? std::format("{}/{}", d.wins, d.attempts) : "-"));
+    }
+    return rows;
+}
+
+std::vector<std::string> Records::statistics() const {
+    std::vector<std::string> rows{"STATISTICS    COMPLETED / WINS"};
+    for (std::size_t i = 0; i < totals.size(); ++i)
+        rows.push_back(std::format("{:<18}{:>5} / {:<5}", kModes[i], totals[i].completed, totals[i].won));
+    rows.emplace_back("ACHIEVEMENTS");
+    auto badge = [&](std::string_view name, bool achieved) {
+        rows.push_back(std::format("{:<21} {}", name, achieved ? "UNLOCKED" : "LOCKED"));
+    };
+    badge("FIRST VICTORY", victories > 0);
+    badge("VETERAN - KILLS 100", kills >= 100);
+    badge("DAILY VICTORY", totals[unsigned(GameType::Daily)].won != 0);
+    badge("BOSS HUNTER", totals[unsigned(GameType::BossRush)].won != 0);
+    badge("ALL MODES", std::ranges::all_of(totals, [](const Summary &r) { return r.completed > 0; }));
     return rows;
 }

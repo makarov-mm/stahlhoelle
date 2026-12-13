@@ -26,7 +26,7 @@ class MetalRenderer {
                   std::function<void(float)> progress);
     ~MetalRenderer();
     bool render(const CameraView &, PixelSize, const FrameState &);
-    void captureBmp(const std::filesystem::path &) const;
+    void captureBmp(const std::filesystem::path &path, Thumbnail *preview = nullptr) const;
     void resetAccumulation() { samples_ = 0; }
     void resetHistory();
     void setVsync(bool on);

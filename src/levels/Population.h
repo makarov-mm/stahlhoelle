@@ -32,6 +32,7 @@ constexpr std::size_t rosterSize(LayoutVersion version) {
     return originalRosterSize * (version >= LayoutVersion::Strongholds ? 2 : 1);
 }
 inline std::vector<Spawn> spawns(originalRosterSize);
+inline std::array<std::vector<Vec3>, sector::count> plannedPickupSites;
 inline std::vector<Spawn> plannedPatrols; // pre-furnishing positions for repeatable scene builds
 inline constexpr int suppliesPerRoom = 4;
 inline constexpr auto pickupCapacity = authoredPickups.size() + (suppliesPerRoom + 2) * sector::authoredCount;

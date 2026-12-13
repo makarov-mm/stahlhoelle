@@ -1,8 +1,16 @@
 #pragma once
+#include <bitset>
 
 // One-shot actions and relative mouse motion since the previous frame.
 struct Input {
     float dx{}, dy{};
+    int key{};
+    std::bitset<128> pressed;
+    void press(int code) {
+        key = code;
+        pressed.set(code);
+    }
+    bool quickSave{}, quickLoad{};
     bool audio{}, jump{}, path{}, help{}, hud{}, rate{}, reset{}, fire{}, use{};
     bool quickSwap{}, photo{}, snapshot{}, focusPick{};
     int weapon{};          // 1 to 8 if that key was pressed

@@ -51,11 +51,11 @@ struct FrameConstants {
 };
 CONSTANT uint kMapRooms=48u, kMapDoors=64u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
-CONSTANT uint kTextRows=56u, kTextRowWords=12u;
+CONSTANT uint kTextRows=64u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
 CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kArmourLabel=16u, kAmmoLabel=17u,
               kWeaponRow=18u, kMessageRow=19u, kBannerRow=20u, kSummaryRow=21u, kPromptRow=22u, kMenuRow=23u,
-              kMenuRows=17u, kRoundsRow=40u, kKeyRow=48u; // of each weapon: its rounds, and its key
+              kMenuRows=25u, kRoundsRow=48u, kKeyRow=56u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u, kPuffs=40u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
@@ -78,6 +78,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 portal; // xyz centre, w active
     vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
     vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid
+    vec4 shaft, vent; // xyz origin, w intensity or animation clock
     vec4 cameraFx; // xy: screen-space incoming hit direction; z: thin-lens aperture radius (m); w: focus distance (m)
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
@@ -86,6 +87,9 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 puffSphere[kPuffs];    // xyz centre, w radius in metres
     float puffStage[kPuffs];   // white heat (0) to dissipated smoke (1)
     uint puffCount;
+    uint preview[3600];
+    uint showPreview;
+    float uiScale;
 };
 struct InstanceData {
     vec4 albedo;

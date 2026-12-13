@@ -26,6 +26,23 @@ Navigation::Navigation(const Scene &scene) {
         x1 = std::max(x1, s.x1);
         z1 = std::max(z1, s.z1);
     }
+    if (scene.loadedLevel >= 0) {
+        // Crop on the original cell lattice so an old checkpoint still samples the same floor.
+        float left = x1, nearZ = z1, right = x0_, farZ = z0_;
+        for (const auto &room : sectors) {
+            if (room.level != scene.loadedLevel)
+                continue;
+            left = std::min(left, room.x0);
+            right = std::max(right, room.x1);
+            nearZ = std::min(nearZ, room.z0);
+            farZ = std::max(farZ, room.z1);
+        }
+        constexpr float margin = 2.f;
+        x0_ += kCell * std::floor(std::max(0.f, left - margin - x0_) / kCell);
+        z0_ += kCell * std::floor(std::max(0.f, nearZ - margin - z0_) / kCell);
+        x1 = std::min(x1, right + margin);
+        z1 = std::min(z1, farZ + margin);
+    }
     nx_ = static_cast<int>(std::ceil((x1 - x0_) / kCell));
     nz_ = static_cast<int>(std::ceil((z1 - z0_) / kCell));
     const auto cells = static_cast<std::size_t>(nx_) * static_cast<std::size_t>(nz_);
@@ -49,11 +66,12 @@ Navigation::Navigation(const Scene &scene) {
                 near[static_cast<std::size_t>(z * nx_ + x)].push_back(static_cast<std::uint32_t>(i));
     }
 
+    std::vector<float> floors;
     for (int z = 0; z < nz_; ++z)
         for (int x = 0; x < nx_; ++x) {
             const auto cell = static_cast<std::size_t>(z * nx_ + x);
             const float cx = x0_ + (float(x) + .5f) * kCell, cz = z0_ + (float(z) + .5f) * kCell;
-            std::vector<float> floors;
+            floors.clear();
             for (const std::uint32_t id : near[cell]) {
                 // The top of a box under the middle of the cell is a floor if nothing stands on it.
                 const Box &b = scene.collision[id];

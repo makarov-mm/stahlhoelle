@@ -1,6 +1,7 @@
 #include "render/metal/MetalRenderer.h"
-#include "render/Bvh.h"
 #include "platform/macos/Window.h"
+#include "render/Bvh.h"
+#include "storage/SaveSlots.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <SDL3/SDL_metal.h>
@@ -441,7 +442,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
     }
 }
 
-void MetalRenderer::captureBmp(const std::filesystem::path &path) const {
+void MetalRenderer::captureBmp(const std::filesystem::path &path, Thumbnail *preview) const {
     @autoreleasepool {
         auto &r = *impl_;
         for (const auto &frame : r.frames)
@@ -465,6 +466,10 @@ void MetalRenderer::captureBmp(const std::filesystem::path &path) const {
         [blit endEncoding];
         [cmd commit];
         waitForCompletion(cmd);
+        if (preview) {
+            preview->sample(buffer.contents, unsigned(width), unsigned(height), unsigned(pitch), true);
+            return;
+        }
         auto surface = SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_BGRA32,
                                              buffer.contents, static_cast<int>(pitch));
         const bool ok = surface && SDL_SaveBMP(surface, path.c_str());

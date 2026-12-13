@@ -1,9 +1,11 @@
 #include "tests/CampaignCheck.h"
 #include "app/CommandLine.h"
+#include "app/Controls.h"
 #include "app/GpuHealth.h"
 #include "app/Menu.h"
 #include "app/PhotoMode.h"
 #include "app/Settings.h"
+#include "assets/AssetCache.h"
 #include "assets/Model.h"
 #include "assets/Skin.h"
 #include "game/Player.h"
@@ -19,6 +21,7 @@
 #include "storage/Checkpoint.h"
 #include "storage/Profile.h"
 #include "storage/Records.h"
+#include "storage/SaveSlots.h"
 #include "world/Builder.h"
 #include "world/Scene.h"
 
@@ -496,7 +499,7 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     TestSlot temp;
     bool rebuilt = false;
     Checkpoint slot(temp.dir,
-                    [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls, LayoutVersion format) {
+                    [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls, LayoutVersion format, Vec3) {
                         generateCampaign(seed, skill, rolls, format);
                         scene = Scene{};
                         scene = buildBase(assets);
@@ -504,6 +507,24 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                     });
     require(slot.load(player, game, scene) == Checkpoint::Resume::fresh && !rebuilt && game.loadout.health == 73,
             "An empty slot changed the active game");
+    SaveSlots slots;
+    slots.refresh(temp.dir);
+    constexpr unsigned pixel = 0xff558899;
+    slots.current.sample(&pixel, 1, 1, 4, false);
+    require(slots.write(2, player, game) && slots.write(1, player, game), "Manual and quick saves");
+    slots.refresh(temp.dir);
+    require(!slots.occupied(0) && slots.occupied(1) && slots.preview(2) && slots.preview(2)->pixels.back() == pixel,
+            "Slot preview");
+    Controls keys;
+    require(keys.assign(Controls::Forward, 'S') && !keys.assign(Controls::Jump, 'R') && keys.save(temp.dir),
+            "Key bindings");
+    Controls loadedKeys;
+    loadedKeys.load(temp.dir);
+    require(keys.lines() == loadedKeys.lines() && keys.lines()[1].back() == 'W', "Rebind conflict swap");
+    std::string use = "E - OPEN SHOP";
+    require(loadedKeys.assign(Controls::Use, 'G'), "Interaction binding");
+    loadedKeys.useHint(use);
+    require(use == "G - OPEN SHOP" && loadedKeys.manual().back().starts_with("G - USE"), "Rebound hint");
     require(slot.requestSave(player, game), "Checkpoint save");
     game.loadout.health = 88;
     require(slot.requestSave(player, game), "Checkpoint rotation");
@@ -562,12 +583,58 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
             "An incompatible snapshot changed the active campaign");
     std::println("Weapon introductions, repeat caches, ammunition, ward and checkpoint recovery: PASS");
 }
-void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed, LayoutVersion layout) {
-    auto rebuild = [&](unsigned worldSeed, Difficulty skill, std::span<const unsigned> decisions,
-                       LayoutVersion format) {
+void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCache &cache, unsigned seed) {
+    scene = {};
+    generateCampaign(seed, Difficulty::Normal);
+    scene = buildBase(assets, {}, -1, true, {0, &cache});
+    const auto originalMeshCount = scene.meshes.size();
+    const auto originalInstances = scene.instances.size();
+    const auto originalRolls = campaignRolls;
+    const auto &weapon = cache.models.begin()->second;
+    const auto sharedFrame = weapon.meshes.front();
+    Station station;
+    Player player;
+    station.tick(scene, player.position(), 0);
+    for (int level = 0; level < kLevels; ++level) {
+        if (level) {
+            station.advance();
+            const auto &arrival = kArrivals[level];
+            player.arrive(arrival.feet, arrival.yaw);
+        }
+        const auto placements = scene.placements;
+        const auto started = std::chrono::steady_clock::now();
+        loadLevelView(scene, assets, {}, true, {level, &cache});
+        const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
+        require(scene.loadedLevel == level && campaignRolls == originalRolls && scene.placements == placements,
+                "Loading another floor overwrote the running campaign");
+        require(std::ranges::all_of(scene.instances,
+                                    [&](const Instance &part) {
+                                        return part.mesh < scene.meshes.size() &&
+                                               (part.motion == Motion::Placed || part.motion == Motion::Mission ||
+                                                scene.includes(part.firstRoom) || scene.includes(part.lastRoom));
+                                    }),
+                "Level contains foreign or missing geometry");
+        station.tick(scene, player.position(), kPhysicsStep);
+        FrameState state{};
+        state.room = sectorAt(player.position());
+        require(station.level() == level && !RenderScene(scene).visibleInstances(state).empty(), "Empty arrival hall");
+        std::println("Level {} view: {:.1f} ms, {} instances", level + 1, elapsed.count(), scene.instances.size());
+    }
+    loadLevelView(scene, assets, {}, true, {0, &cache});
+    require(scene.meshes.size() == originalMeshCount && scene.instances.size() == originalInstances &&
+                std::ranges::find(scene.meshes, sharedFrame) != scene.meshes.end(),
+            "Revisiting the first level did not reuse the original meshes");
+    std::println("All campaign views and shared animation cache: PASS");
+}
+
+void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed, LayoutVersion layout,
+                          AssetCache &cache) {
+    auto rebuild = [&](unsigned worldSeed, Difficulty skill, std::span<const unsigned> decisions, LayoutVersion format,
+                       Vec3 feet = {}) {
         generateCampaign(worldSeed, skill, decisions, format);
         scene = Scene{};
-        scene = buildBase(assets);
+        const int level = feet == Vec3{} ? -1 : sectors[sectorAt(feet)].level;
+        scene = buildBase(assets, {}, -1, true, {level, &cache});
     };
     rebuild(seed, Difficulty::Hard, {}, layout);
     const auto oldRoomCount = sectors.size();
@@ -611,7 +678,8 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     for (int pass : {0, 1}) {
         generateCampaign(seed, Difficulty::Hard);
         require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == layout &&
-                    sectors.size() == oldRoomCount && kGoals[4] == oldGoal && scene.placements == oldActors,
+                    scene.loadedLevel == 4 && sectors.size() == oldRoomCount && kGoals[4] == oldGoal &&
+                    scene.placements == oldActors,
                 "Old wing checkpoint changed layout or actors");
         if (pass == 0)
             require(slot.save(player, game), "Cannot upgrade old wing checkpoint");
@@ -620,6 +688,18 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
 }
 } // namespace
 void checkChallenges(Scene &scene) {
+    {
+        Scene blocked;
+        const Vec3 feet = kArrivals[0].feet;
+        blocked.collision.push_back({feet + Vec3{.9f, 0, -.5f}, feet + Vec3{1.1f, 3, .5f}});
+        blocked.firstMovingBox = 1;
+        blocked.solids[sectorAt(feet)].push_back(0);
+        Challenge mission;
+        mission.type = GameType::Blackout;
+        mission.targets.push_back(feet + Vec3{2, 0, 0});
+        require(!mission.interact(blocked, feet) && !mission.relay && mission.light,
+                "A wall did not block relay activation");
+    }
     for (int level = 0; level < kLevels; ++level) {
         const auto start = kArrivals[level].feet;
         for (auto type : {GameType::Survival, GameType::BossRush, GameType::Blackout, GameType::Extraction}) {
@@ -638,14 +718,26 @@ void checkChallenges(Scene &scene) {
                 s.tick(scene, start, .01f);
                 run.between = true;
                 if (type == GameType::Survival) {
+                    run.environment(s, scene, start, .01f);
+                    require(!run.rewardReady() && scene.exhibits[0].shown && run.openShop(scene, start) &&
+                                run.rewardReady(),
+                            "Unreachable survival kiosk");
                     require(!run.choose(1, s, scene, start), "Shop allowed debt");
                     run.credits = 100;
+                    const auto ammo = s.loadout.ammo;
+                    for (std::size_t i = 0; i < supplies.size(); ++i)
+                        s.loadout.ammo[i] = supplies[i].most;
+                    require(!run.choose(1, s, scene, start) && run.credits == 100, "Full inventory charged for ammo");
+                    s.loadout.ammo = ammo;
                     require(run.choose(3, s, scene, start) && !run.credits && run.between, "Supply purchase failed");
                 }
                 require(run.choose(type == GameType::Survival ? 4 : 1, s, scene, start) && run.wave == 2 &&
                             !run.between,
                         "Cannot start next wave");
             } else {
+                run.environment(s, scene, start, .01f);
+                require(scene.exhibits[0].shown && length(scene.exhibits[0].origin - run.targets.front()) < .01f,
+                        "Missing mission prop");
                 require(run.targets.size() >= 3 && !s.portalReady(), "Missing field objectives");
                 if (type == GameType::Blackout) {
                     run.update(s, 64);
@@ -654,8 +746,8 @@ void checkChallenges(Scene &scene) {
                     require(run.charge > 0, "Battery did not recover");
                 }
                 for (auto point : run.targets)
-                    require(run.interact(point), "Objective could not be activated");
-                require(run.interact(start) && run.victory, "Evacuation failed");
+                    require(run.interact(scene, point), "Objective could not be activated");
+                require(run.interact(scene, start) && run.victory, "Evacuation failed");
             }
         }
     }
@@ -670,23 +762,45 @@ void checkChallenges(Scene &scene) {
     require(expedition.between && offers[0] != offers[1] && offers[1] != offers[2] && offers[0] != offers[2],
             "Perks must be distinct");
     require(expedition.choose(0, s, scene, {}) && expedition.stage == 1 && expedition.floor == 2, "Floor lost");
+    for (int i = 0; i < 4; ++i) {
+        expedition.between = true;
+        expedition.choices[0] = Perk::Reload;
+        expedition.choose(0, s, scene, {});
+    }
+    expedition.update(s, .01f);
+    require(std::ranges::find(expedition.choices, Perk::Reload) == expedition.choices.end(), "Capped perk offered");
     Challenge daily;
     daily.type = GameType::Daily;
     daily.seed = 20000;
     daily.begin(s, scene, Modifier::Leech);
     require(s.noMedkits && daily.stage == Challenge::dailyLevel(20000), "Daily challenge rules changed");
+    s.complete = false;
+    daily.catchUp(s, 1.25);
+    require(daily.seconds == 1.25, "Long frame lost challenge time");
     TestSlot dir;
     Records progress;
     progress.kills = 25;
+    auto firstFloor = expedition;
+    firstFloor.cleared = 1;
+    progress.record(firstFloor, 50, false, false);
     progress.record(daily, 100, true);
     require(progress.save(dir.dir), "Cannot save records");
     progress.record(daily, 60, false);
     require(progress.save(dir.dir), "Cannot update records");
     Records loaded;
     loaded.load(dir.dir);
+    const auto &dailyTotals = loaded.totals[unsigned(GameType::Daily)];
+    require(dailyTotals.completed == 2 && dailyTotals.won == 1 &&
+                loaded.totals[unsigned(GameType::Expedition)].completed == 0 &&
+                loaded.history[daily.seed % loaded.history.size()].attempts == 2 &&
+                loaded.statistics().size() <= gpu::kMenuRows,
+            "Mode history lost or intermediate reward counted twice");
     require(loaded.dailyBest == 100 && loaded.victories == 1 && loaded.unlocked(Modifier::Leech) &&
                 loaded.cycle(Modifier::Standard, -1) == Modifier::Leech,
             "Records or unlocks lost");
+    loaded.record(expedition, 100, false, false);
+    require(loaded.unlocked(Modifier::IronSkin) && loaded.cycle(Modifier::Standard, -1) == Modifier::IronSkin,
+            "Expedition milestones did not unlock");
     std::filesystem::remove(dir.dir / "records.cfg");
     require(loaded.lines().size() <= gpu::kMenuRows && kModes.size() <= gpu::kMenuRows,
             "Menu rows truncated by HUD packet");
@@ -775,20 +889,26 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
             require(std::ranges::any_of(scene.instances, [&](const Instance &part) {
                         if (part.firstRoom != room || part.motion != Motion::Fixed)
                             return false;
-                        return std::ranges::any_of(scene.meshes[part.mesh].vertices, [&](const Vertex &v) {
+                        return std::ranges::any_of(scene.meshes[part.mesh]->vertices, [&](const Vertex &v) {
                             return dot(v.position - face.origin, face.n) < -1.f;
                         });
                     }),
                     "Missing scenery beyond arrival hall wall");
         }
-        constexpr const wchar_t *args[]{L"game", L"--capture", L"lab.bmp",
-                                       L"--camera", L"-7", L"3", L"12", L"-90", L"0", L"84",
-                                       L"--camera", L"-8", L"4", L"6", L"-90", L"-12", L"60"};
+        constexpr const wchar_t *args[]{L"game", L"--benchmark", L"--capture", L"lab.bmp", L"--camera", L"-7",
+                                        L"3",    L"12",          L"-90",       L"0",       L"84",       L"--camera",
+                                        L"-8",   L"4",           L"6",         L"-90",     L"-12",      L"60"};
         const auto shots = parseOptions(args);
-        require(shots.cameras.size() == 2 && shots.capturePath(0) == "lab-01.bmp" &&
+        require(shots.benchmark && shots.cameras.size() == 2 && shots.capturePath(0) == "lab-01.bmp" &&
                     shots.capturePath(1) == "lab-02.bmp" && std::abs(shots.cameras[0].yaw + tau / 4) < .0001f &&
                     shots.cameras[1].fov == 60,
                 "Scripted camera positions or output names changed");
+        constexpr const wchar_t *tour[]{L"game",    L"--capture", L"tour.bmp", L"--level", L"1",
+                                        L"--level", L"9",         L"--level",  L"1",       L"--benchmark"};
+        const auto benchmark = parseOptions(tour);
+        require(benchmark.benchmarkLevels == std::vector<int>{0, 8, 0} && benchmark.captureLevel == 0 &&
+                    benchmark.capturePath(2) == "tour-03.bmp",
+                "Benchmark did not preserve the requested order of levels");
     }
     {
         const auto &hall = scene.pump;
@@ -1073,6 +1193,9 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(cfg.change(Settings::CharacterDetail, 1, false, smallGpu) && cfg.smoothCharacters == true &&
                     cfg.menuLines(0, smallGpu)[Settings::CharacterDetail].find("HIGH (RESTART)") != std::string::npos,
                 "Character detail toggle failed");
+        require(cfg.change(Settings::InterfaceLanguage, 1) && cfg.language == Language::Russian &&
+                    cfg.change(Settings::UiScale, 1) && cfg.uiScale == 105,
+                "UI preferences ignored");
         require(cfg.save(slot.dir), "Settings save failed");
 
         Settings restored;
@@ -1156,6 +1279,12 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(packet.screen.y == float(Screen::Settings) && packet.screen.w == float(Settings::kRowCount) &&
                     packet.lengths[0].y == 8u,
                 "Settings HUD packet header mismatch");
+        hudState.language = Language::Russian;
+        hudState.uiScale = 1.35f;
+        const auto russian = hudPacket(Player{}.view(1.f), hudState, scene);
+        require(russian.uiScale == 1.35f && russian.text[gpu::kSectorRow * gpu::kTextRowWords].x == 105u &&
+                    russian.lengths[0].y == 9u && translate("GAME MODES", Language::German) == "SPIELMODI",
+                "Localized HUD glyphs");
         Player looker;
         looker.arrive({0, 1.2f, 0}, 0);
         const float basePitch = looker.view(1.f).forward.y;
@@ -1385,7 +1514,8 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         ball(shapeBuilder, Crimson, {2, 0, 0}, .4f);
         const Scene shapeScene = shapeBuilder.finish();
         bool foundSmoothTubeQuad = false, foundSmoothSphereTri = false;
-        for (const Mesh &m : shapeScene.meshes) {
+        for (const auto &mesh : shapeScene.meshes) {
+            const Mesh &m = *mesh;
             for (std::size_t idx = 0; idx + 2 < m.indices.size(); idx += 3) {
                 const Vec3 n0 = m.vertices[m.indices[idx]].normal;
                 const Vec3 n1 = m.vertices[m.indices[idx + 1]].normal;
@@ -1431,17 +1561,45 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                      bvh.triangles().size());
     }
     checkChallenges(scene);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Furnished);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compact);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Shaped);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Branched);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Pumpworks);
+    {
+        Station station;
+        const auto start = kArrivals[0].feet;
+        station.tick(scene, start, 0);
+        const auto lamp = scene.rigs[0].lamp;
+        CameraView view = Player{}.view(1.f);
+        view.eye = lamp - Vec3{0, 1.1f, 1.1f};
+        view.forward = normalize(lamp - view.eye);
+        require(station.fire(scene, view) && (scene.brokenLights & 1u), "Suspended light cannot break");
+        station.protection = 30;
+        const auto guards = station.guardsLeft();
+        for (int i = 0; i < 11 * kPhysicsHz && !scene.openPods; ++i)
+            station.tick(scene, start, kPhysicsStep);
+        require(scene.openPods == 1 && guards == station.guardsLeft(), "Incubator release changed guards or failed");
+        TestSlot dir;
+        Checkpoint store(dir.dir);
+        Player player;
+        player.arrive(start, kArrivals[0].yaw);
+        require(store.save(player, station), "Cannot store damaged environment");
+        station = Station{};
+        station.tick(scene, start, 0);
+        require(!scene.brokenLights && !scene.openPods, "Damage leaked into a new game");
+        require(store.load(player, station, scene) == Checkpoint::Resume::loaded && scene.openPods == 1 &&
+                    scene.brokenLights == 1,
+                "Damaged environment did not survive load");
+    }
+    AssetCache cache;
+    checkLevelViews(scene, assets, cache, seed);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Furnished, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compact, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Shaped, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Branched, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Pumpworks, cache);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }
@@ -1450,6 +1608,12 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 struct DeathmatchCheck {
     static void infection(Scene &scene, int level, unsigned seed) {
         Station game;
+        game.match.emplace(scene, level, seed);
+        game.match->remaining = 0;
+        game.match->fighters_[1].deaths = 1;
+        require(game.match->playerWon(), "Tie break ignored the player");
+        game.match->fighters_[0].deaths = 2;
+        require(!game.match->playerWon(), "Tie break ignored fewer deaths");
         game.match.emplace(scene, level, seed, true);
         auto &m = *game.match;
         game.tick(scene, kArrivals[level].feet, 0);
@@ -1704,8 +1868,10 @@ struct DeathmatchCheck {
 
 void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
     generateCampaign(seed, Difficulty::Normal);
-    Scene scene = buildBase(assets, {}, level);
+    Scene scene = buildBase(assets, {}, level, true, {level});
     DeathmatchCheck::infection(scene, level, seed);
+    const Deathmatch small(scene, level, seed, false, {1, 2, 0});
+    require(small.size() == 3 && small.remaining == 60, "Custom match settings ignored");
     if (level==6) {
         DeathmatchCheck::bridgeAmbush(scene,seed);
         DeathmatchCheck::bridgePursuit(scene,seed);

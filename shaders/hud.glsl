@@ -19,7 +19,7 @@ bool inked(ivec2 g,int row) {
     if(g.x<0||g.y<0||g.y>6||g.x>=rowLength(row)*8||g.x%8>6)return false;
     int j=g.x/8;
     uint ch=hud.text[row*int(kTextRowWords)+j/4][j%4];
-    if(ch<32u||ch>91u)return false;
+    if(ch<32u||ch>126u)return false;
     uvec2 bits=heavy[ch-32u];
     uint word=g.y<4?bits.x:bits.y;
     return ((word>>uint(24-8*(g.y%4)+7-g.x%8))&1u)!=0u;
@@ -63,8 +63,9 @@ bool armDot(int weapon,ivec2 g) {
     uint rows=arms[weapon][g.y/2];
     return ((rows>>uint((g.y%2==0?16:0)+15-g.x))&1u)!=0u;
 }
+const vec2 arsenalSlot=vec2(56.,36.);
 vec3 arsenal(vec3 c,vec2 p,float middle) {
-    const vec2 slot=vec2(56.,36.);
+    const vec2 slot=arsenalSlot;
     vec2 origin=vec2(middle-slot.x*float(kWeapons)*.5,8.);
     if(!rect(p,origin,vec2(slot.x*float(kWeapons),slot.y)))return c;
     int i=int((p.x-origin.x)/slot.x);
@@ -178,9 +179,14 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
 
 vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     vec2 centre=pixel/size-.5;
-    float scale=max(1.,floor(size.y/500.));
+    float scale=min(max(1.,floor(size.y/500.))*max(.75,hud.uiScale),min(size.x/480.,size.y/320.));
     vec2 p=pixel/scale,res=size/scale;
     float middle=floor(res.x*.5);
+    if((frame.state.x&2048u)!=0u){
+        float luminance=dot(c,vec3(.3,.6,.1));
+        c=mix(c,vec3(.12,.95,.56)*sqrt(max(luminance,0.)),.66);
+        if((frame.state.x&4096u)!=0u)c+=vec3(.45,.02,.08)*smoothstep(.1,.55,length(centre));
+    }
     float hurt=frame.effects.w;
     if(hurt>0. && (frame.state.x&128u)==0u) {
         vec2 hdir=vec2(hud.cameraFx.x,hud.cameraFx.y);
@@ -215,7 +221,7 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         // Fit the whole page, including selection markers and the footer, in the viewport.
         int rows=int(hud.screen.w),chosen=int(hud.screen.z);
         bool settings=mode>3.5,selectable=mode<1.5||settings;
-        float unit=min(res.y/540.,res.x/760.);
+        float unit=min(1.,min(res.y/540.,res.x/760.));
         float titleScale=min(settings?5.:8.,floor(8.*unit));
         titleScale=max(min(1.,8.*unit),titleScale);
         float top=floor(res.y*(settings?.045:.075));
@@ -227,6 +233,16 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         if(rect(p,vec2(middle-170.*unit,rule),vec2(340.*unit,max(1.,2.*unit))))c=vec3(.47,.23,.07);
         float first=rule+(settings?9.:17.)*unit;
         float footer=res.y-25.*unit;
+        if(hud.showPreview!=0u){
+            vec2 box=vec2(224.,126.)*unit, origin=vec2(middle-box.x*.5,first);
+            vec2 uv=(p-origin)/box;
+            if(rect(p,origin-vec2(2.),box+vec2(4.)))c=vec3(.58,.29,.12);
+            if(all(greaterThanEqual(uv,vec2(0.))) && all(lessThan(uv,vec2(1.)))){
+                ivec2 texel=ivec2(uv*vec2(80.,45.));
+                c=unpackUnorm4x8(hud.preview[texel.y*80+texel.x]).rgb;
+            }
+            first+=box.y+10.*unit;
+        }
         float space=footer-first-10.*unit;
         float stepY=min((mode<1.5?45.:settings?23.:28.)*unit,space/max(float(rows),1.));
         float longest=1.;
@@ -247,7 +263,7 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
             int style=highlighted?0:mode<1.5?4:(!selectable&&i==0)||(settings&&i>=rows-2)?1:2;
             c=centred(c,p,middle,y,int(kMenuRow)+i,font,style);
         }
-        return centred(c,p,middle,footer,int(kPromptRow),min(1.5,min(unit*1.35,res.x/400.)),4);
+        return centred(c,p,middle,footer,int(kPromptRow),min(1.5,min(unit*1.35,(res.x-16.)/(8.*max(1.,float(rowLength(int(kPromptRow))))))),4);
     }
     // ---- The end of the level, or of the player: the picture goes dark (red, if he has died) and the
     // result is written across it ----
@@ -286,7 +302,12 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
         float along=dot(q,dir),side=abs(dot(q,vec2(dir.y,-dir.x)));
         if(side<7. && abs(along+side-49.)<2.) c=vec3(.14,1.,.85);
     }
-    c=text(c,p,vec2(14.,12.),int(kTitleRow),3.,1);
+    // Keep the title clear of the first inventory slot on narrow displays.
+    float titleSpace=middle-arsenalSlot.x*float(kWeapons)*.5-14.;
+    float titleWidth=8.*max(1.,float(rowLength(int(kTitleRow))));
+    float gameTitleScale=min(3.,floor(titleSpace/titleWidth));
+    if(gameTitleScale>=1.)
+        c=text(c,p,vec2(14.,12.),int(kTitleRow),gameTitleScale,1);
     c=text(c,p,vec2(15.,42.),int(kSectorRow),1.,3);
     c=text(c,p,vec2(res.x-14.-float(rowLength(int(kModeRow)))*8.,12.),int(kModeRow),1.,3);
     c=text(c,p,vec2(res.x-14.-float(rowLength(int(kHintRow)))*8.,res.y-20.),int(kHintRow),1.,4);

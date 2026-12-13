@@ -4,9 +4,12 @@
 #include "render/vulkan/Vulkan.h"
 
 #include <concepts>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <utility>
+
+struct VulkanPipelines;
 
 class VulkanContext {
   public:
@@ -32,6 +35,10 @@ class VulkanContext {
     [[nodiscard]] const VkPhysicalDeviceAccelerationStructurePropertiesKHR &accelerationStructureProperties() const {
         return accelerationStructureProperties_;
     }
+
+    void openPipelineCache(const std::filesystem::path &file);
+    [[nodiscard]] VkPipelineCache pipelineCache() const { return pipelineCache_.get(); }
+    void savePipelineCache() const;
 
     // Device addresses are requested only when hardware ray tracing is active.
     [[nodiscard]] Buffer createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
@@ -69,6 +76,11 @@ class VulkanContext {
     VkPhysicalDeviceAccelerationStructurePropertiesKHR accelerationStructureProperties_{};
     std::uint32_t queueFamily_ = 0;
     UniqueDevice device_;
+    UniquePipelineCache pipelineCache_;
+    std::filesystem::path cacheFile_;
+    // Compiled once per device. Destroy the pipelines before their Vulkan device.
+    friend class Renderer;
+    std::shared_ptr<VulkanPipelines> programs_;
     VkQueue queue_ = VK_NULL_HANDLE;
     UniqueCommandPool commandPool_;
     VkCommandBuffer commandBuffer_ = VK_NULL_HANDLE; // for submitAndWait()

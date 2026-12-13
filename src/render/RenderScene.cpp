@@ -8,7 +8,23 @@ gpu::vec4 toVec4(Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
 } // namespace
 
 RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
-    for (const Mesh &mesh : scene.meshes) {
+    // Reserve the packed buffers once, including any padding required by Metal.
+    const auto padded = [bufferAlignment](std::size_t count, std::size_t stride) {
+        const auto quantum = bufferAlignment / std::gcd(bufferAlignment, stride);
+        return (count + quantum - 1) / quantum * quantum;
+    };
+    std::size_t vertexCount = 0, indexCount = 0;
+    for (const auto &data : scene.meshes) {
+        const Mesh &mesh = *data;
+        vertexCount += padded(mesh.vertices.size(), sizeof(Vertex));
+        indexCount += padded(mesh.indices.size(), sizeof(std::uint32_t));
+    }
+    vertices.reserve(vertexCount);
+    indices.reserve(indexCount);
+    meshes.reserve(scene.meshes.size());
+    instanceData.reserve(scene.instances.size());
+    for (const auto &data : scene.meshes) {
+        const Mesh &mesh = *data;
         // Metal geometry descriptors require aligned byte offsets into the combined buffers.
         while ((vertices.size() * sizeof(Vertex)) % bufferAlignment)
             vertices.emplace_back();
@@ -88,8 +104,8 @@ RenderScene::RenderScene(const Scene &scene) : level_(scene) {
 std::array<bool, sector::count> RenderScene::sectorsInView(const FrameState &state) {
     std::array<bool, sector::count> inView{};
     inView[static_cast<std::size_t>(state.room)] = true;
-    for (std::size_t i = 0; i < doors.size(); ++i)
-        if (state.lift[i] > 0 && (doors[i].a == state.room || doors[i].b == state.room))
+    for (const auto i : roomDoors[state.room])
+        if (state.lift[i] > 0)
             inView[static_cast<std::size_t>(doors[i].a)] = inView[static_cast<std::size_t>(doors[i].b)] = true;
     return inView;
 }
@@ -102,7 +118,7 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
     for (const unsigned i : scenery_) {
         const Instance &part = level_.instances[i];
         InstancePose e{i};
-        if (!seen(part.firstRoom) && !seen(part.lastRoom))
+        if (part.motion != Motion::Mission && !seen(part.firstRoom) && !seen(part.lastRoom))
             continue;
         const Vec3 p = part.pivot;
         switch (part.motion) {
@@ -135,8 +151,33 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
         case Motion::PumpGate:
             e.transform.matrix[1][3] = -3.3f * level_.pump.depth;
             break;
+        case Motion::Capsule:
+            if (level_.openPods & (1u << part.motionIndex))
+                continue;
+            break;
+        case Motion::Pendant:
+            if (level_.brokenLights & (1u << part.motionIndex))
+                continue;
+            break;
+        case Motion::Cable: {
+            const float a = .04f * std::sin(state.time * 1.65f) + level_.cableAngle;
+            const float c = std::cos(a), s = std::sin(a);
+            e.transform = {{{c, -s, 0, p.x}, {s, c, 0, p.y}, {0, 0, 1, p.z}}};
+            break;
+        }
+        case Motion::Mission: {
+            const auto &pose = level_.exhibits[part.motionIndex];
+            if (!pose.shown || pose.frame != part.frame || pose.room < 0 || !seen(pose.room))
+                continue;
+            e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
+                            {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
+                            {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
+            break;
+        }
         case Motion::Machine:
         case Motion::Decoration: {
+            if (part.motion == Motion::Decoration && (level_.decorations[part.motionIndex].podMask & level_.openPods))
+                continue;
             const auto pose = part.motion == Motion::Decoration
                                   ? level_.decorations[part.motionIndex].pose(state.time, state.playerEye)
                                   : level_.machines[part.motionIndex].pose(level_.machineTime);

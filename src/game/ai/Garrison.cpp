@@ -288,6 +288,28 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     }
 }
 
+// Reassign an unseen patrol. Portal guards, kill counts and the saved roster stay intact.
+bool Garrison::releaseSpecimen(const Scene &scene, Vec3 at, Combat &combat) {
+    for (auto i : levelPatrols[0]) {
+        const auto &spawn = spawns[i];
+        auto &enemy = enemies_[i];
+        if (spawn.portalGuard || spawn.kind == Kind::Rotfish || !enemy.placed || enemy.aware ||
+            enemy.mode != Mode::Duty || length(enemy.position - at) < 22.f)
+            continue;
+        if (!scene.navigation->walkable(at, at + Vec3{.5f, 0, 0}, breedOf(spawn.kind).halfWidth))
+            continue;
+        enemy.position = at;
+        enemy.aware = true;
+        enemy.mode = Mode::Hunt;
+        enemy.cooldown = .85f;
+        enemy.way.clear();
+        enemy.replan = enemy.clock = enemy.rest = 0;
+        combat.heard.push_back({Noise::Alert, at, spawn.kind});
+        return true;
+    }
+    return false;
+}
+
 void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
     noiseTime = std::max(0.f, noiseTime - dt);
     const int playerRoom = sectorAt(player);
@@ -533,7 +555,8 @@ void Garrison::blast(Vec3 centre, float radius, float damage, Combat &combat) {
 }
 
 bool Garrison::hunting(const Door &door, float distance) const {
-    return std::ranges::any_of(enemies_, [&](const Enemy &enemy) {
+    return std::ranges::any_of(levelPatrols[sectors[door.a].level], [&](std::size_t i) {
+        const auto &enemy = enemies_[i];
         return enemy.aware && alive(enemy.mode) && std::abs(enemy.position.y - floorY) < 3 &&
                door.distance(enemy.position) < distance;
     });
@@ -550,13 +573,10 @@ void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
             lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}, {}});
 }
 
-std::vector<Garrison::Body> Garrison::standing(int level) const {
-    std::vector<Body> bodies;
-    for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (spawns[i].kind != Kind::Rotfish && enemies_[i].placed && alive(enemies_[i].mode) &&
-            sectors[spawnRooms[i]].level == level)
+void Garrison::appendStanding(int level, std::vector<Body> &bodies) const {
+    for (const auto i : levelPatrols[level])
+        if (spawns[i].kind != Kind::Rotfish && enemies_[i].placed && alive(enemies_[i].mode))
             bodies.push_back({enemies_[i].position, breedOf(spawns[i].kind).halfWidth, breedOf(spawns[i].kind).height});
-    return bodies;
 }
 
 unsigned Garrison::guardsLeft(int stage) const {
@@ -567,11 +587,10 @@ unsigned Garrison::guardsLeft(int stage) const {
 
 Garrison::Tally Garrison::tally(int level) const {
     Tally tally{};
-    for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (sectors[static_cast<std::size_t>(spawnRooms[i])].level == level) {
-            ++tally.all;
-            tally.fallen += !alive(enemies_[i].mode);
-        }
+    for (const auto i : levelPatrols[level]) {
+        ++tally.all;
+        tally.fallen += !alive(enemies_[i].mode);
+    }
     return tally;
 }
 

@@ -15,15 +15,17 @@
 
 namespace {
 constexpr long kMaxCaptureFrames = 8192;
-const std::string kUsage = std::format(
-    "Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
-    "N] [--clean] [--menu main|pause|modes|records] [--size W H] [--camera X Y Z YAW PITCH FOV] or --check-campaign or "
-    "--check-deathmatch",
-    kLevels);
+const std::string kUsage =
+    std::format("Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
+                "N] [--benchmark] [--clean] [--menu main|pause|modes|records|settings|calendar|controls] [--language "
+                "en|ru|de] [--size W H] "
+                "[--camera X Y Z YAW PITCH FOV] or --check-campaign or "
+                "--check-deathmatch",
+                kLevels);
 } // namespace
 
 std::filesystem::path Options::capturePath(std::size_t shot) const {
-    if (cameras.size() <= 1 && menus.size() <= 1)
+    if (cameras.size() <= 1 && menus.size() <= 1 && benchmarkLevels.size() <= 1)
         return capture;
     auto file = capture.stem();
     file += std::format("-{:02}", shot + 1);
@@ -41,6 +43,16 @@ Options parseOptions(std::span<const wchar_t *const> args) {
             opts.capture = args[++i];
             if (opts.capture.empty())
                 throw std::runtime_error(kUsage);
+        } else if (arg == L"--language" && hasValue) {
+            const std::wstring_view value = args[++i];
+            if (value == L"ru")
+                opts.language = Language::Russian;
+            else if (value == L"de")
+                opts.language = Language::German;
+            else if (value == L"en")
+                opts.language = Language::English;
+            else
+                throw std::runtime_error(kUsage);
         } else if (arg == L"--menu" && hasValue) {
             const std::wstring_view page = args[++i];
             if (page == L"main")
@@ -49,6 +61,12 @@ Options parseOptions(std::span<const wchar_t *const> args) {
                 opts.menus.push_back(Options::MenuPage::Pause);
             else if (page == L"modes")
                 opts.menus.push_back(Options::MenuPage::Modes);
+            else if (page == L"settings")
+                opts.menus.push_back(Options::MenuPage::Settings);
+            else if (page == L"calendar")
+                opts.menus.push_back(Options::MenuPage::Calendar);
+            else if (page == L"controls")
+                opts.menus.push_back(Options::MenuPage::Controls);
             else if (page == L"records")
                 opts.menus.push_back(Options::MenuPage::Records);
             else
@@ -85,6 +103,7 @@ Options parseOptions(std::span<const wchar_t *const> args) {
             if (*end || n < 1 || n > kLevels)
                 throw std::runtime_error(kUsage);
             opts.captureLevel = static_cast<int>(n - 1);
+            opts.benchmarkLevels.push_back(opts.captureLevel);
         } else if (arg == L"--seed" && hasValue) {
             wchar_t *end = nullptr;
             const auto digits = args[++i];
@@ -102,7 +121,9 @@ Options parseOptions(std::span<const wchar_t *const> args) {
             if (end == text || *end != L'\0' || errno == ERANGE)
                 throw std::runtime_error(kUsage);
             opts.frames = static_cast<int>(std::clamp(frames, 1L, kMaxCaptureFrames));
-        } else if (arg == L"--check-campaign")
+        } else if (arg == L"--benchmark")
+            opts.benchmark = true;
+        else if (arg == L"--check-campaign")
             opts.checkCampaign = true;
         else if (arg == L"--check-deathmatch")
             opts.checkDeathmatch = true;
@@ -115,9 +136,16 @@ Options parseOptions(std::span<const wchar_t *const> args) {
         else
             throw std::runtime_error(kUsage);
     }
+    if (!opts.benchmark)
+        opts.benchmarkLevels.clear();
+    else if (!opts.benchmarkLevels.empty()) {
+        opts.captureLevel = opts.benchmarkLevels.front();
+        if (opts.benchmarkLevels.size() > 1 && (!opts.menus.empty() || !opts.cameras.empty()))
+            throw std::runtime_error(kUsage);
+    }
     if (!opts.menus.empty() && (!opts.cameras.empty() || opts.clean))
         throw std::runtime_error(kUsage);
-    if (opts.capture.empty() && (sized || !opts.menus.empty() || !opts.cameras.empty() ||
+    if (opts.capture.empty() && (opts.benchmark || sized || !opts.menus.empty() || !opts.cameras.empty() ||
                                  (opts.captureLevel && !opts.checkDeathmatch)))
         throw std::runtime_error(kUsage);
     return opts;

@@ -225,7 +225,15 @@ void Window::grabMouse(bool on) {
 }
 
 void Window::onKeyDown(WPARAM key) {
+    if ((key >= 'A' && key <= 'Z') || key == VK_SPACE || key == VK_SHIFT || key == VK_TAB)
+        input_.press(static_cast<int>(key));
     switch (key) {
+    case VK_F6:
+        input_.quickSave = true;
+        break;
+    case VK_F9:
+        input_.quickLoad = true;
+        break;
     case VK_ESCAPE:
         // Gives the mouse back and opens the menu, or leaves a page of it.
         grabMouse(false);
@@ -490,13 +498,8 @@ std::filesystem::path resourceDirectory() {
     }
 }
 
-bool Window::held(HeldKey key) const {
-    if (GetForegroundWindow() != hwnd_)
-        return false;
-    if (key == HeldKey::Descend)
-        return ((GetAsyncKeyState('C') | GetAsyncKeyState(VK_CONTROL)) & 0x8000) != 0;
-    constexpr int codes[]{'W', 'S', 'A', 'D', VK_TAB, VK_LBUTTON, VK_SHIFT, VK_SPACE, 'C'};
-    return (GetAsyncKeyState(codes[static_cast<int>(key)]) & 0x8000) != 0;
+bool Window::keyHeld(int code) const {
+    return GetForegroundWindow() == hwnd_ && (GetAsyncKeyState(code) & 0x8000) != 0;
 }
 
 void Window::warnSave(const char *message) const {

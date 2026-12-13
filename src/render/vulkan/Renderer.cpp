@@ -1,4 +1,5 @@
 #include "render/vulkan/Renderer.h"
+#include "storage/SaveSlots.h"
 
 #include "world/Scene.h"
 #include "render/vulkan/VulkanContext.h"
@@ -156,17 +157,49 @@ class UploadBatch {
 
 } // namespace
 
-Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
+// Descriptor sets, binding tables and scene buffers remain local to each renderer.
+struct VulkanPipelines {
+    std::filesystem::path directory;
+    VkPipelineCache cache{};
+    UniqueSampler historySampler;
+    UniqueDescriptorSetLayout setLayout;
+    UniquePipelineLayout layout;
+    UniquePipeline rayTracing, bvh, wave, display;
+
+    UniquePipeline compute(VkDevice device, const char *file) const {
+        auto shader = loadShader(device, directory / file);
+        VkComputePipelineCreateInfo ci{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+                                                 .module = shader,
+                                                 .pName = "main"},
+                                       .layout = layout};
+        VkPipeline result{};
+        check(vkCreateComputePipelines(device, cache, 1, &ci, nullptr, &result));
+        return UniquePipeline{device, result};
+    }
+};
+
+Renderer::Renderer(VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
                    std::function<void(float)> progress)
-    : context_{context},
-      level_{scene},
-      renderScene_{scene},
-      progress_{progress ? std::move(progress) : [](float) {}},
-      hardwareRtAvailable_{context.hasHardwareRayTracing()},
-      fellBackToCompute_{context.fellBackToCompute()},
+    : context_{context}, level_{scene}, renderScene_{scene}, progress_{progress ? std::move(progress) : [](float) {}},
+      hardwareRtAvailable_{context.hasHardwareRayTracing()}, fellBackToCompute_{context.fellBackToCompute()},
       swapchain_{context} {
     progress_(0);
-    createPipeline(shaderDirectory);
+    if (context.programs_ && context.programs_->directory == shaderDirectory) {
+        programs_ = context.programs_;
+        if (hardwareRtAvailable_ && !programs_->rayTracing.get()) {
+            hardwareRtAvailable_ = false;
+            fellBackToCompute_ = true;
+        }
+    } else {
+        programs_ = std::make_shared<VulkanPipelines>();
+        programs_->directory = shaderDirectory;
+        programs_->cache = context.pipelineCache();
+        createPipeline(shaderDirectory);
+        context.savePipelineCache();
+        context.programs_ = programs_;
+    }
     progress_(.15f);
     createSceneResources(scene);
     if (!hardwareRtAvailable_)
@@ -181,7 +214,6 @@ Renderer::Renderer(const VulkanContext &context, const Scene &scene, const std::
 Renderer::~Renderer() { vkDeviceWaitIdle(context_.device()); }
 
 void Renderer::releaseHardwareRt() noexcept {
-    pipeline_.reset();
     shaderBindingTable_ = {};
     tlas_.reset();
     tlasStorage_ = {};
@@ -210,7 +242,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
     };
     VkSampler sampler = VK_NULL_HANDLE;
     check(vkCreateSampler(device, &samplerInfo, nullptr, &sampler));
-    historySampler_ = {device, sampler};
+    programs_->historySampler = {device, sampler};
 
     const bool deviceHasRt = context_.hasHardwareRayTracing();
     const VkShaderStageFlags traceStages =
@@ -246,7 +278,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
                                                         .pBindings = bindings.data()};
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     check(vkCreateDescriptorSetLayout(device, &setLayoutInfo, nullptr, &setLayout));
-    descriptorSetLayout_ = {device, setLayout};
+    programs_->setLayout = {device, setLayout};
 
     const VkPushConstantRange pushConstants{traceStages, 0, sizeof(gpu::FrameConstants)};
     const VkPipelineLayoutCreateInfo layoutInfo{.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
@@ -256,23 +288,10 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
                                                 .pPushConstantRanges = &pushConstants};
     VkPipelineLayout layout = VK_NULL_HANDLE;
     check(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout));
-    pipelineLayout_ = {device, layout};
+    programs_->layout = {device, layout};
 
-    auto compute = [&](const char *file) {
-        auto shader = loadShader(device, shaderDirectory / file);
-        VkComputePipelineCreateInfo ci{.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                                       .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                 .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-                                                 .module = shader,
-                                                 .pName = "main"},
-                                       .layout = layout};
-        VkPipeline result{};
-        check(vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, &result));
-        return UniquePipeline{device, result};
-    };
-    wavePipeline_ = compute("water.comp.spv");
-    displayPipeline_ = compute("display.comp.spv");
-    bvhPipeline_ = compute("bvh.comp.spv");
+    programs_->wave = programs_->compute(device, "water.comp.spv");
+    programs_->display = programs_->compute(device, "display.comp.spv");
 
     if (!hardwareRtAvailable_)
         return;
@@ -324,12 +343,12 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
             .layout = layout,
         };
         VkPipeline pipeline = VK_NULL_HANDLE;
-        check(vkrt.createRayTracingPipelines(device, VK_NULL_HANDLE, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr,
+        check(vkrt.createRayTracingPipelines(device, VK_NULL_HANDLE, programs_->cache, 1, &pipelineInfo, nullptr,
                                              &pipeline));
-        pipeline_ = {device, pipeline};
+        programs_->rayTracing = {device, pipeline};
     } catch (const std::exception &e) {
         std::println(stderr, "[Vulkan] Hardware RT pipeline failed ({}); falling back to compute BVH.", e.what());
-        pipeline_.reset();
+        programs_->rayTracing.reset();
         hardwareRtAvailable_ = false;
         fellBackToCompute_ = true;
     }
@@ -398,6 +417,11 @@ void Renderer::createSceneResources(const Scene &scene) {
 
 // The device must be idle: the placeholders that this replaces may be bound by a frame in flight.
 void Renderer::uploadSoftwareBvh() {
+    // The fallback shader is expensive to compile. It is not used by hardware tracing.
+    if (!programs_->bvh.get()) {
+        programs_->bvh = programs_->compute(context_.device(), "bvh.comp.spv");
+        context_.savePipelineCache();
+    }
     bvh_ = BvhScene{level_.meshes};
     UploadBatch upload{context_};
     const auto &blasNodes = bvh_.blasNodes();
@@ -447,14 +471,14 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     const auto &[vertices, indices, meshes, instanceData] = geometry;
     UploadBatch rtUpload{context_};
 
-    const auto createStructure = [&](VkAccelerationStructureTypeKHR type, VkDeviceSize size, Buffer &storage) {
-        storage = context_.createBuffer(size, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        const VkAccelerationStructureCreateInfoKHR info{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-            .buffer = storage.buffer,
-            .size = size,
-            .type = type};
+    const auto createStructure = [&](VkAccelerationStructureTypeKHR type, VkDeviceSize size, const Buffer &storage,
+                                     VkDeviceSize offset = 0) {
+        const VkAccelerationStructureCreateInfoKHR info{.sType =
+                                                            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+                                                        .buffer = storage.buffer,
+                                                        .offset = offset,
+                                                        .size = size,
+                                                        .type = type};
         VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
         check(vkrt.createAccelerationStructure(device, &info, nullptr, &handle));
         return UniqueAccelerationStructure{device, handle};
@@ -479,7 +503,11 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     std::vector<VkAccelerationStructureBuildGeometryInfoKHR> blasBuilds(meshes.size());
     std::vector<VkAccelerationStructureBuildRangeInfoKHR> blasRanges(meshes.size());
     std::vector<VkDeviceAddress> blasAddresses(meshes.size());
-    blasStorage_.resize(meshes.size());
+    // Thousands of small meshes share backing allocations. Each BLAS starts on
+    // a 256-byte boundary in its buffer, independently of scratch alignment.
+    constexpr VkDeviceSize kBlasAlignment = 256, kBlockBytes = 32 * 1024 * 1024;
+    VkDeviceSize offset = 0;
+    blas_.reserve(meshes.size());
     for (std::size_t i = 0; i < meshes.size(); ++i) {
         if (i % 64 == 0)
             progress_(.55f + .35f * float(i) / float(std::max<std::size_t>(1, meshes.size())));
@@ -510,8 +538,16 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
         vkrt.getAccelerationStructureBuildSizes(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &blasBuilds[i],
                                                 &blasRanges[i].primitiveCount, &sizes);
-        blas_.push_back(createStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                                        sizes.accelerationStructureSize, blasStorage_[i]));
+        const auto bytes = sizes.accelerationStructureSize;
+        if (blasStorage_.empty() || offset + bytes > blasStorage_.back().size) {
+            blasStorage_.push_back(context_.createBuffer(std::max(kBlockBytes, bytes),
+                                                         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                                                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+            offset = 0;
+        }
+        blas_.push_back(
+            createStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, bytes, blasStorage_.back(), offset));
+        offset = alignUp(offset + bytes, kBlasAlignment);
         blasBuilds[i].dstAccelerationStructure = blas_.back();
         blasAddresses[i] = addressOf(blas_.back());
         reserveScratch(sizes.buildScratchSize);
@@ -553,6 +589,9 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
     vkrt.getAccelerationStructureBuildSizes(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &tlasBuild,
                                             &tlasRange.primitiveCount, &tlasSizes);
+    tlasStorage_ = context_.createBuffer(tlasSizes.accelerationStructureSize,
+                                         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     tlas_ = createStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, tlasSizes.accelerationStructureSize,
                             tlasStorage_);
     tlasBuild.dstAccelerationStructure = tlas_;
@@ -575,7 +614,8 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     const std::uint32_t handleStride = alignUp(handleSize, std::max(1u, properties.shaderGroupHandleAlignment));
     const std::uint32_t baseAlignment = std::max(1u, properties.shaderGroupBaseAlignment);
     std::vector<std::byte> handles(std::size_t{kGroupCount} * handleSize);
-    check(vkrt.getRayTracingShaderGroupHandles(device, pipeline_, 0, kGroupCount, handles.size(), handles.data()));
+    check(vkrt.getRayTracingShaderGroupHandles(device, programs_->rayTracing, 0, kGroupCount, handles.size(),
+                                               handles.data()));
 
     raygenRegion_ = {.stride = alignUp(handleStride, baseAlignment), .size = alignUp(handleStride, baseAlignment)};
     missRegion_ = {.stride = handleStride, .size = alignUp(2 * handleStride, baseAlignment)};
@@ -642,7 +682,7 @@ void Renderer::createDescriptorSet() {
     check(vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool));
     descriptorPool_ = {device, pool};
 
-    const std::array<VkDescriptorSetLayout, 2> layouts{descriptorSetLayout_.get(), descriptorSetLayout_.get()};
+    const std::array<VkDescriptorSetLayout, 2> layouts{programs_->setLayout.get(), programs_->setLayout.get()};
     const VkDescriptorSetAllocateInfo allocateInfo{.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                                    .descriptorPool = pool,
                                                    .descriptorSetCount = 2,
@@ -810,7 +850,7 @@ std::uint32_t Renderer::updateSoftwareTlas(VkCommandBuffer cmd, const Frame &fra
     return tlas.root;
 }
 
-void Renderer::captureBmp(const std::filesystem::path &path) const {
+void Renderer::captureBmp(const std::filesystem::path &path, Thumbnail *preview) const {
     const VkDeviceSize bytes = VkDeviceSize{displayExtent_.width} * displayExtent_.height * 4;
     const Buffer staging =
         context_.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
@@ -826,6 +866,10 @@ void Renderer::captureBmp(const std::filesystem::path &path) const {
         memoryBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                       VK_ACCESS_HOST_READ_BIT);
     });
+    if (preview) {
+        preview->sample(staging.mapped, displayExtent_.width, displayExtent_.height, displayExtent_.width * 4, false);
+        return;
+    }
     constexpr DWORD headerBytes = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER);
     const BITMAPFILEHEADER file{.bfType = 0x4d42, // "BM"
                                 .bfSize = headerBytes + static_cast<DWORD>(bytes),
@@ -917,7 +961,7 @@ void Renderer::updateImageDescriptors() {
 
     for (std::uint32_t ping = 0; ping < 2; ++ping) {
         const VkDescriptorSet set = descriptorSets_[ping];
-        const VkDescriptorImageInfo histIn{.sampler = historySampler_,
+        const VkDescriptorImageInfo histIn{.sampler = programs_->historySampler,
                                            .imageView = history_[ping].view,
                                            .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
         const VkDescriptorImageInfo histOut{.imageView = history_[ping ^ 1u].view,
@@ -1101,11 +1145,11 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     const VkShaderStageFlags pushStages =
         VK_SHADER_STAGE_COMPUTE_BIT | (context_.hasHardwareRayTracing() ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0u);
     const auto push = [&] {
-        vkCmdPushConstants(commandBuffer, pipelineLayout_, pushStages, 0, sizeof(constants), &constants);
+        vkCmdPushConstants(commandBuffer, programs_->layout, pushStages, 0, sizeof(constants), &constants);
     };
-    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout_, 0, 1, &activeSet, 0,
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, programs_->layout, 0, 1, &activeSet, 0,
                             nullptr);
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, wavePipeline_);
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, programs_->wave);
     for (std::uint32_t i = 0; i < state.waveSteps; ++i) {
         memoryBarrier(commandBuffer, prevTraceStages, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                       VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
@@ -1121,11 +1165,11 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
     push();
 
     if (useComputeBvh) {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, bvhPipeline_);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, programs_->bvh);
         vkCmdDispatch(commandBuffer, (traceExtent_.width + 7) / 8, (traceExtent_.height + 7) / 8, 1);
     } else {
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipeline_);
-        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, pipelineLayout_, 0, 1,
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, programs_->rayTracing);
+        vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, programs_->layout, 0, 1,
                                 &activeSet, 0, nullptr);
         vkrt.cmdTraceRays(commandBuffer, &raygenRegion_, &missRegion_, &hitRegion_, &callableRegion_,
                           traceExtent_.width, traceExtent_.height, 1);
@@ -1133,7 +1177,7 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
 
     memoryBarrier(commandBuffer, traceStage, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                   VK_ACCESS_SHADER_READ_BIT);
-    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, displayPipeline_);
+    vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, programs_->display);
     vkCmdDispatch(commandBuffer, (displayExtent_.width + 7) / 8, (displayExtent_.height + 7) / 8, 1);
 
     const VkImage target = swapchain_.image(imageIndex);

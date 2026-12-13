@@ -385,13 +385,11 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
             }
         }
     }
-    for (std::size_t i = 0; i < pickups.size(); ++i)
-        if (pickupRooms[i] == room)
-            reserved.push_back(pickups[i].at);
-    for (std::size_t i = 0; i < spawns.size(); ++i)
+    reserved.append_range(plannedPickupSites[room]);
+    for (std::size_t i = 0; i < plannedPatrols.size(); ++i)
         if (spawnRooms[i] == room) {
-            reserved.push_back(spawns[i].post);
-            reserved.push_back(spawns[i].beat);
+            reserved.push_back(plannedPatrols[i].post);
+            reserved.push_back(plannedPatrols[i].beat);
         }
     for (const auto &prop : b.scene.props)
         if (s.contains(prop.base.x, prop.base.z))
@@ -405,9 +403,9 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
     const bool mergedHall = currentLayout >= LayoutVersion::HallInteriors && s.plots > 1;
     if (mergedHall) {
         // Reserve the entire short patrol, including the space between the two endpoints.
-        for (std::size_t i = 0; i < spawns.size(); ++i)
+        for (std::size_t i = 0; i < plannedPatrols.size(); ++i)
             if (spawnRooms[i] == room)
-                reserved.push_back((spawns[i].post + spawns[i].beat) * .5f);
+                reserved.push_back((plannedPatrols[i].post + plannedPatrols[i].beat) * .5f);
         furnishHallFloor(b, s, p, firstCollider, reserved, random);
     }
     if (currentLayout >= LayoutVersion::Strongholds && !mergedHall && type != Chamber::Portal) {

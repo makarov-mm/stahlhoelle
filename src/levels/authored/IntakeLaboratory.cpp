@@ -90,6 +90,10 @@ void specimen(const Bay &pod, bool mature) {
 }
 
 void incubator(const Bay &pod, bool mature) {
+    const unsigned id = mature ? 0 : 1;
+    auto &scene = pod.b.scene;
+    scene.pods[id] = pod.point({0, 0, kFront + 1.6f});
+    const auto first = scene.decorations.size();
     pod.sound(mature ? SceneLoop::IncubatorA : SceneLoop::IncubatorB, {0, 1.76f, kSoundFace}, 3.2f);
     constexpr float radius = .84f;
     const Finish glow = mature ? Jade : Violet;
@@ -97,7 +101,10 @@ void incubator(const Bay &pod, bool mature) {
     drum(Gunmetal, 0, .47f, .98f);
     drum(Gunmetal, 3.44f, 3.81f, .98f);
     drum(Iron, 3.8f, kBayHeight, .5f);
+    pod.b.group(pod.b.room, Motion::Capsule, -1, id);
     drum(Glass, .46f, 3.45f, radius);
+    drum(Water, 3.31f, 3.33f, radius - .008f);
+    pod.still();
     for (float y : {.36f, 3.4f}) {
         drum(Copper, y, y + .09f, .94f);
         drum(glow, y + .09f, y + .13f, .88f);
@@ -117,7 +124,6 @@ void incubator(const Bay &pod, bool mature) {
         }
         pod.still();
     }
-    drum(Water, 3.31f, 3.33f, radius - .008f);
     for (int i = -4; i <= 4; ++i) {
         const float a = i * .32f;
         const Vec3 out{std::sin(a), 0, std::cos(a)};
@@ -130,6 +136,8 @@ void incubator(const Bay &pod, bool mature) {
     pod.light({0, 2.95f, .66f}, mature ? Vec3{.74f, 3.8f, 3.2f} : Vec3{2.8f, 1.3f, 4.8f}, .18f);
     pod.light({0, .61f, -.34f}, mature ? Vec3{.1f, 5, 4} : Vec3{2, .4f, 6}, .21f);
     specimen(pod, mature);
+    for (auto i = first; i < scene.decorations.size(); ++i)
+        scene.decorations[i].podMask = 1u << id;
 }
 
 // A recovery suit left on the slab. The head is still sealed in its helmet.

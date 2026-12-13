@@ -246,7 +246,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
 void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, float share, int owner) {
     combat.heard.push_back({Noise::Blast, centre});
     if (match) {
-        for (int id = 0; id < Deathmatch::participants; ++id) {
+        for (int id = 0; id < match->size(); ++id) {
             const float part = 1 - length(match->position(id) + kChest - centre) / radius;
             if (part > 0)
                 match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f), centre);
@@ -267,10 +267,11 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
     // The deck below is left scorched.
     if (const Scene::Hit floor = scene.strike(centre, {0, -1, 0}, radius * .6f); floor.distance < radius * .6f) {
         Placement mark{.shown = true};
+        mark.room = sectorAt(centre);
         mark.aim(centre + Vec3{0, .012f - floor.distance, 0}, floor.normal);
         mark.y = mark.y * (radius * 5);
         mark.z = mark.z * (radius * 5);
-        scene.place(scene.slots.marks + marks_++ % kMarks, mark);
+        scene.place(scene.slots.marks + scene.decalSlot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
     }
 }
 
@@ -396,6 +397,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     speed_ = std::hypot(walked.x, walked.z);
     placed_ = true;
     feet_ = feet;
+    updateRig(scene, feet, walked, dt);
     visited.set(sectorAt(feet));
     if (!match && !waves && !fieldMission && !std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
@@ -478,13 +480,16 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         }
 
         // ---- Whoever is on foot pushes the loose props aside ----
-        std::vector<Props::Walker> walkers{{feet, walked, kPlayerRadius, kPlayerHeight}};
-        std::vector<Garrison::Body> enemies;
+        auto &walkers = walkers_;
+        auto &enemies = standing_;
+        walkers.clear();
+        enemies.clear();
+        walkers.push_back({feet, walked, kPlayerRadius, kPlayerHeight});
         if (match) {
-            for (int id = 1; id < Deathmatch::participants; ++id)
+            for (int id = 1; id < match->size(); ++id)
                 if (match->alive(id)) enemies.push_back({match->position(id), .32f, 1.72f});
         } else
-            enemies = garrison_.standing(level());
+            garrison_.appendStanding(level(), enemies);
         for (std::size_t i = 0; i < enemies.size(); ++i) {
             const Vec3 was = i < trodden_.size() ? trodden_[i] : enemies[i].feet;
             Vec3 speed = dt > 0 ? (enemies[i].feet - was) * (1 / dt) : Vec3{};
@@ -726,6 +731,22 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     const float limit = props_.nearest(eye, direction, wall.distance, &prop, &normal);
     int victim = -1;
     const float enemy = match ? match->trace(eye, direction, limit, shooter, victim) : garrison_.nearest(scene, eye, direction, limit);
+    const auto &rig = scene.rigs[level()];
+    const unsigned bit = 1u << level();
+    if (rig.room == sectorAt(eye) && !(brokenLights_ & bit)) {
+        const Vec3 delta = rig.lamp - eye;
+        const float t = dot(direction, delta);
+        const Vec3 miss = delta - direction * t;
+        if (t > 0 && t < enemy && std::abs(miss.x) < .8f && std::abs(miss.y) < .2f && std::abs(miss.z) < .31f) {
+            brokenLights_ |= bit;
+            scene.brokenLights = brokenLights_;
+            ++scene.revision;
+            effects_.sparks(rig.lamp, {0, -1, 0}, 14);
+            flash(rig.lamp, kImpactFlash, .12f);
+            combat.heard.push_back({Noise::Ricochet, rig.lamp});
+            return t;
+        }
+    }
     if (!match && reach > 2.f)
         garrison_.reactToShot(scene, eye, direction, enemy);
     if (enemy < limit) {
@@ -749,8 +770,9 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     }
     // A miss leaves a scorch mark on whatever stopped it.
     Placement mark{.shown = true};
+    mark.room = sectorAt(at);
     mark.aim(at, wall.normal);
-    scene.place(scene.slots.marks + marks_++ % kMarks, mark);
+    scene.place(scene.slots.marks + scene.decalSlot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
     return limit;
 }
 

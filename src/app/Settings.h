@@ -2,6 +2,7 @@
 // Player preferences persisted to settings.cfg in the save folder, separate from campaign checkpoints.
 
 #include "core/Camera.h"
+#include "ui/Localization.h"
 
 #include <cmath>
 #include <cstdint>
@@ -38,6 +39,9 @@ struct Settings {
         Brightness,
         CrosshairStyle,
         ShowFps,
+        InterfaceLanguage,
+        UiScale,
+        Bindings,
         ResetDefaults,
         Back,
         RowCount
@@ -61,6 +65,8 @@ struct Settings {
     int brightness = 100;       // 50 .. 150 (%)
     Crosshair crosshair = Crosshair::Cross;
     bool showFps = true;
+    Language language{};
+    int uiScale = 100;
 
     static constexpr int kRowCount = RowCount;
     static constexpr int kResetRow = ResetDefaults;

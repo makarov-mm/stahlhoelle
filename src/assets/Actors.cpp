@@ -1,5 +1,5 @@
 #include "assets/Actors.h"
-#include "assets/Model.h"
+#include "assets/AssetCache.h"
 #include "core/Parallel.h"
 #include "game/Deathmatch.h"
 #include "game/Items.h"
@@ -76,8 +76,8 @@ Mesh crumble(const Mesh &rest, float time) {
 // weapons, projectiles, scorch marks, fuel barrels and explosions.
 class Cast {
   public:
-    Cast(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters)
-        : scene_{scene}, models_{assets / "models"}, palette_{assets / "palette.lmp"},
+    Cast(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters, AssetCache &cache)
+        : scene_{scene}, cache_{cache}, models_{assets / "models"}, palette_{assets / "palette.lmp"},
           characterSubdiv_{smoothCharacters ? kCharacterSubdiv : 0u},
           detailSubdiv_{smoothCharacters ? kDetailSubdiv : 1u} {}
 
@@ -92,12 +92,36 @@ class Cast {
     // towards the next one. The first `repeating` clips run in a circle, the others stop at their last key frame.
     Loaded load(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating,
                 unsigned detail = kFineSkin, std::optional<unsigned> meshSubdiv = {}) {
+        const unsigned subdivision = meshSubdiv.value_or(characterSubdiv_);
+        AssetCache::Key key{file, stance, detail, subdivision, repeating, {}};
+        for (const Clip clip : clips)
+            key.clips.emplace_back(clip.first, clip.count);
+        auto it = cache_.models.find(key);
+        if (it == cache_.models.end()) {
+            auto animation = prepare(file, stance, clips, repeating, detail, subdivision);
+            it = cache_.models.emplace(std::move(key), std::move(animation)).first;
+        }
+        const auto &animation = it->second;
+        if (auto bound = bound_.find(&animation); bound != bound_.end())
+            return bound->second;
+        Loaded loaded{animation.pictures, animation.skin.append(scene_)};
+        const auto base = static_cast<std::uint32_t>(scene_.meshes.size());
+        for (auto &picture : loaded.pictures)
+            picture += base;
+        scene_.meshes.append_range(animation.meshes);
+        bound_.emplace(&animation, loaded);
+        return loaded;
+    }
+
+  private:
+    AssetCache::Animation prepare(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating,
+                                  unsigned detail, unsigned subdivision) const {
         const unsigned needed =
             std::ranges::max(clips | std::views::transform([](Clip c) { return c.first + c.count; }));
         // An animated character unless the caller says otherwise.
-        const Model model =
-            loadModel(models_ / file, palette_, stance, detail, needed, -1, meshSubdiv.value_or(characterSubdiv_));
-        Loaded loaded{{}, {static_cast<std::uint32_t>(scene_.texels.size()), model.width, model.height}};
+        Model model = loadModel(models_ / file, palette_, stance, detail, needed, -1, subdivision);
+        AssetCache::Animation loaded;
+        loaded.skin = {model.width, model.height, std::move(model.texels)};
         std::map<std::tuple<unsigned, unsigned, unsigned, unsigned, unsigned>, std::uint32_t> generated;
         // The pictures are numbered here in order and filled in afterwards, side by side.
         struct Picture {
@@ -106,7 +130,7 @@ class Cast {
             bool keyframe;
         };
         std::vector<Picture> pending;
-        scene_.texels.insert(scene_.texels.end(), model.texels.begin(), model.texels.end());
+
         for (std::size_t c = 0; c < clips.size(); ++c) {
             const Clip clip = clips[c];
             if (clip.first + clip.count > model.frames.size())
@@ -125,9 +149,9 @@ class Cast {
                     const auto key =
                         keyframe ? std::tuple{from, from, from, from, 0u} : std::tuple{f0, from, to, f3, sub};
                     const auto [it, inserted] =
-                        generated.try_emplace(key, static_cast<std::uint32_t>(scene_.meshes.size()));
+                        generated.try_emplace(key, static_cast<std::uint32_t>(loaded.meshes.size()));
                     if (inserted) {
-                        scene_.meshes.emplace_back();
+                        loaded.meshes.emplace_back();
                         pending.push_back({it->second, f0, from, to, f3, sub, keyframe});
                     }
                     loaded.pictures.push_back(it->second);
@@ -136,13 +160,15 @@ class Cast {
         }
         parallelFor(pending.size(), [&](std::size_t i) {
             const Picture &p = pending[i];
-            scene_.meshes[p.mesh] = p.keyframe
-                                        ? model.frames[p.from]
-                                        : blendCubic(model.frames[p.f0], model.frames[p.from], model.frames[p.to],
-                                                     model.frames[p.f3], float(p.sub) / float(kSubFrames));
+            loaded.meshes[p.mesh] = std::make_shared<Mesh>(
+                p.keyframe ? model.frames[p.from]
+                           : blendCubic(model.frames[p.f0], model.frames[p.from], model.frames[p.to],
+                                        model.frames[p.f3], float(p.sub) / float(kSubFrames)));
         });
         return loaded;
     }
+
+  public:
     // A model that does not move within itself.
     Loaded load(const char *file) {
         constexpr Clip still{0, 1};
@@ -202,6 +228,8 @@ class Cast {
 
   private:
     Scene &scene_;
+    AssetCache &cache_;
+    std::map<const AssetCache::Animation *, Loaded> bound_;
     std::filesystem::path models_, palette_;
     unsigned characterSubdiv_, detailSubdiv_;
 };
@@ -220,12 +248,24 @@ Cast::Parts ammunition(Cast &cast, Finish body, Finish band, Finish round, int c
 
 } // namespace
 
-void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters,
+void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters, AssetCache &cache,
                const std::function<void(float)> &progress) {
-    Cast cast{scene, assets, smoothCharacters};
+    Cast cast{scene, assets, smoothCharacters, cache};
     // Animated character and weapon models dominate loading time.
     constexpr float animated = float(breeds.size() + guns.size());
     float loaded = 0;
+
+    for (unsigned frame = 0; frame < unsigned(Exhibit::Count); ++frame) {
+        auto parts = cast.make([&](Builder &b) { buildExhibit(b, Exhibit(frame)); });
+        for (unsigned slot = 0; slot < Scene::exhibitCount; ++slot) {
+            for (auto part : parts.instances) {
+                part.motion = Motion::Mission;
+                part.motionIndex = slot;
+                part.frame = frame;
+                scene.instances.push_back(part);
+            }
+        }
+    }
 
     // ---- Enemies: a placement and a collision box each ----
     scene.firstMovingBox = scene.collision.size();
@@ -254,10 +294,10 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         for (int n = 0; n < Deathmatch::botCount; ++n)
             cast.show(infected, cast.slot());
         auto corpse = cast.load("player.mdl", Stance::Standing, {&Deathmatch::deathClip, 1}, 0, kCoarseSkin);
-        const Mesh rest = scene.meshes[corpse.pictures.back()];
+        const Mesh &rest = *scene.meshes[corpse.pictures.back()];
         for (unsigned frame = 1; frame <= Deathmatch::crumbleFrames; ++frame) {
             corpse.pictures.push_back(static_cast<unsigned>(scene.meshes.size()));
-            scene.meshes.push_back(crumble(rest, float(frame) / Deathmatch::crumbleFrames));
+            scene.meshes.push_back(std::make_shared<Mesh>(crumble(rest, float(frame) / Deathmatch::crumbleFrames)));
         }
         scene.slots.corpses = static_cast<unsigned>(scene.placements.size());
         for (Skin uniform : uniforms) {
@@ -267,12 +307,19 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         }
     } else {
         std::array<Cast::Loaded, breeds.size()> bodies;
-        std::ranges::transform(breeds, bodies.begin(), [&](const Breed &breed) {
+        std::array<bool, breeds.size()> needed{};
+        for (std::size_t i = 0; i < spawns.size(); ++i)
+            if (scene.includes(spawnRooms[i]))
+                needed[static_cast<std::size_t>(spawns[i].kind)] = true;
+        for (std::size_t i = 0; i < breeds.size(); ++i) {
             progress(loaded++ / animated);
-            return cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
-        });
+            if (!needed[i])
+                continue;
+            const auto &breed = breeds[i];
+            bodies[i] = cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
+        }
         for (auto mesh : bodies[static_cast<std::size_t>(Kind::Rotfish)].pictures) {
-            const auto &vertices = scene.meshes[mesh].vertices;
+            const auto &vertices = scene.meshes[mesh]->vertices;
             Box b{vertices.front().position, vertices.front().position};
             for (auto &vertex : vertices) {
                 const auto v = vertex.position;
@@ -281,9 +328,12 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             }
             scene.fishFrames.push_back(b);
         }
-        for (const Spawn &spawn : spawns) {
-            cast.show(bodies[static_cast<std::size_t>(spawn.kind)], cast.slot());
-            const int level = sectors[sectorAt(spawn.post)].level;
+        for (std::size_t i = 0; i < spawns.size(); ++i) {
+            const auto &spawn = spawns[i];
+            const unsigned slot = cast.slot();
+            if (scene.includes(spawnRooms[i]))
+                cast.show(bodies[static_cast<std::size_t>(spawn.kind)], slot);
+            const int level = sectors[spawnRooms[i]].level;
             for (std::size_t r = 0; r < sectors.size(); ++r)
                 if (sectors[r].level == level)
                     scene.solids[r].push_back(scene.collision.size());
@@ -316,8 +366,11 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
                        thunderbolt = cast.load("g_light.mdl"), silverKey = cast.load("m_s_key.mdl"),
                        goldKey = cast.load("m_g_key.mdl");
     scene.slots.items = static_cast<unsigned>(scene.placements.size());
-    for (const Pickup &pickup : pickups) {
+    for (std::size_t i = 0; i < pickups.size(); ++i) {
         const unsigned slot = cast.slot();
+        if (!scene.includes(pickupRooms[i]))
+            continue;
+        const auto &pickup = pickups[i];
         switch (pickup.item) {
         case Item::Health:
             cast.show(health, slot);
@@ -431,7 +484,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     for (const Prop &prop : scene.props) {
         const auto slot = cast.slot();
         // Keep placement IDs stable when restoring old checkpoints with removed decorations.
-        if (!prop.retiredMineral())
+        if (!prop.retiredMineral() && scene.includes(sectorAt(prop.base)))
             cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, slot);
     }
 

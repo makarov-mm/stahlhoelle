@@ -43,7 +43,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
     : width_(static_cast<unsigned>(width)), height_(static_cast<unsigned>(height)) {
     if (hidden)
         return; // captures render to an offscreen Metal texture
-    if (!SDL_Init(SDL_INIT_VIDEO))
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         throw std::runtime_error(SDL_GetError());
     const SDL_WindowFlags flags =
         SDL_WINDOW_METAL | SDL_WINDOW_RESIZABLE | (startFullscreen ? SDL_WINDOW_FULLSCREEN : 0);
@@ -80,6 +80,8 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
 }
 
 Window::~Window() {
+    if (pad_)
+        SDL_CloseGamepad(pad_);
     @autoreleasepool {
         progress_.reset();
         if (view_)
@@ -96,20 +98,38 @@ unsigned Window::width() const { return width_; }
 unsigned Window::height() const { return height_; }
 bool Window::minimized() const { return window_ && (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED); }
 bool Window::captured() const { return window_ && SDL_GetWindowRelativeMouseMode(window_); }
-bool Window::held(HeldKey key) const {
+bool Window::keyHeld(int code) const {
     if (!window_ || SDL_GetKeyboardFocus() != window_)
         return false;
     const auto *keys = SDL_GetKeyboardState(nullptr);
-    if (key == HeldKey::Walk)
-        return keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-    if (key == HeldKey::Ascend)
-        return keys[SDL_SCANCODE_SPACE];
-    if (key == HeldKey::Descend)
-        return keys[SDL_SCANCODE_C] || keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
-    if (key == HeldKey::Fire)
+    if (code == 1)
         return SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK;
-    constexpr SDL_Scancode codes[]{SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_TAB};
-    return keys[codes[static_cast<int>(key)]];
+    if (code == 17)
+        return keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+    if (code == 16)
+        return keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    if (code == 9)
+        return keys[SDL_SCANCODE_TAB];
+    if (code == 32)
+        return keys[SDL_SCANCODE_SPACE];
+    return code >= 'A' && code <= 'Z' && keys[SDL_SCANCODE_A + code - 'A'];
+}
+SDL_Gamepad *Window::gamepad() {
+    if (!window_ || SDL_GetKeyboardFocus() != window_)
+        return nullptr;
+    if (pad_ && !SDL_GamepadConnected(pad_)) {
+        SDL_CloseGamepad(pad_);
+        pad_ = nullptr;
+    }
+    if (!pad_ && SDL_GetTicks() >= nextProbe_) {
+        nextProbe_ = SDL_GetTicks() + 1000;
+        int n = 0;
+        auto *ids = SDL_GetGamepads(&n);
+        if (n > 0)
+            pad_ = SDL_OpenGamepad(ids[0]);
+        SDL_free(ids);
+    }
+    return pad_;
 }
 // Without the focus the request stays pending: processMessages() and the focus event repeat it.
 void Window::captureMouseIfFocused() {
@@ -168,7 +188,22 @@ void Window::event(const SDL_Event &e) {
             e.key.scancode != SDL_SCANCODE_KP_PLUS && e.key.scancode != SDL_SCANCODE_KP_MINUS &&
             e.key.scancode != SDL_SCANCODE_PAGEUP && e.key.scancode != SDL_SCANCODE_PAGEDOWN)
             break;
+        if (e.key.scancode >= SDL_SCANCODE_A && e.key.scancode <= SDL_SCANCODE_Z)
+            input_.press('A' + e.key.scancode - SDL_SCANCODE_A);
         switch (e.key.scancode) {
+        case SDL_SCANCODE_TAB:
+            input_.press(9);
+            break;
+        case SDL_SCANCODE_LSHIFT:
+        case SDL_SCANCODE_RSHIFT:
+            input_.press(16);
+            break;
+        case SDL_SCANCODE_F6:
+            input_.quickSave = true;
+            break;
+        case SDL_SCANCODE_F9:
+            input_.quickLoad = true;
+            break;
         case SDL_SCANCODE_ESCAPE:
             SDL_SetWindowRelativeMouseMode(window_, false);
             input_.back = true;
@@ -195,6 +230,7 @@ void Window::event(const SDL_Event &e) {
             input_.adjust = 1;
             break;
         case SDL_SCANCODE_SPACE:
+            input_.press(32);
             input_.jump = true;
             break;
         case SDL_SCANCODE_E:

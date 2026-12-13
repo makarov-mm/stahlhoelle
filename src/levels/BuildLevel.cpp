@@ -1,5 +1,6 @@
 #include "levels/BuildLevel.h"
 #include "assets/Actors.h"
+#include "assets/AssetCache.h"
 #include "assets/WallPanels.h"
 #include "game/Items.h"
 #include "game/ai/Garrison.h"
@@ -14,6 +15,7 @@
 #include <stdexcept>
 #include <string>
 
+void buildServiceRigs(Builder &);
 namespace {
 constexpr int kPlacementSpokes = 16;
 
@@ -273,25 +275,32 @@ void stockLevel(const Scene &scene) {
         }
     }
 }
-} // namespace
 
-Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress, int arenaLevel,
-                bool smoothCharacters) {
+Scene assemble(const std::filesystem::path &assets, const std::function<void(float)> &progress, int arenaLevel,
+               bool smoothCharacters, LevelView view, const Scene *live) {
+    AssetCache local;
+    auto &cache = view.cache ? *view.cache : local;
+    cache.prepare(assets, smoothCharacters);
+    if (view.level < -1 || view.level >= kLevels)
+        throw std::invalid_argument("Invalid level view");
     const auto report = [&](float done) {
         if (progress)
             progress(done);
     };
     report(0);
-    if (currentLayout >= LayoutVersion::Strongholds)
+    if (!live && currentLayout >= LayoutVersion::Strongholds)
         spawns = plannedPatrols;
     Builder base;
     base.scene.arenaLevel = arenaLevel;
+    base.scene.loadedLevel = view.level;
+    base.group(0);
     if (arenaLevel == levels::Reservoir)
         selectReservoirArena(base.scene.arenaRooms);
     if (currentLayout == LayoutVersion::Wings)
         buildOriginalWings(base);
     else
         buildWholeCampaign(base);
+    buildServiceRigs(base);
 
     for (int i = 0; i < static_cast<int>(doors.size()); ++i) {
         portal(base, i);
@@ -303,16 +312,42 @@ Scene buildBase(const std::filesystem::path &assets, const std::function<void(fl
         }
     }
     Scene scene = base.finish();
-    fitProps(scene);
-    fitPickups(scene);
-    stockLevel(scene);
-    addWallPanels(scene, assets);
-    if (currentLayout >= LayoutVersion::Strongholds)
-        fitPatrols(scene);
+    if (live) {
+        scene.props = live->props;
+    } else {
+        fitProps(scene);
+        fitPickups(scene);
+        stockLevel(scene);
+        if (currentLayout >= LayoutVersion::Strongholds)
+            fitPatrols(scene);
+    }
+    addWallPanels(scene, assets, cache);
     // Most of the time goes into the models: their skins are refined and their frames blended.
-    addActors(scene, assets, smoothCharacters, [&](float done) { report(.06f + .84f * done); });
+    addActors(scene, assets, smoothCharacters, cache, [&](float done) { report(.06f + .84f * done); });
     report(.9f);
     scene.navigation = std::make_shared<const Navigation>(scene);
     report(1);
     return scene;
+}
+} // namespace
+
+Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress, int arenaLevel,
+                bool smoothCharacters, LevelView view) {
+    return assemble(assets, progress, arenaLevel, smoothCharacters, view, nullptr);
+}
+
+void loadLevelView(Scene &scene, const std::filesystem::path &assets, const std::function<void(float)> &progress,
+                   bool smoothCharacters, LevelView view) {
+    if (scene.loadedLevel == view.level)
+        return;
+    auto next = assemble(assets, progress, scene.arenaLevel, smoothCharacters, view, &scene);
+    if (next.placements.size() != scene.placements.size() || next.firstMovingBox != scene.firstMovingBox ||
+        next.lifts.size() != scene.lifts.size() || next.decorations.size() != scene.decorations.size())
+        throw std::logic_error("Level view changed the campaign layout");
+    scene.loadedLevel = next.loadedLevel;
+    scene.meshes = std::move(next.meshes);
+    scene.instances = std::move(next.instances);
+    scene.texels = std::move(next.texels);
+    scene.navigation = std::move(next.navigation);
+    scene.fishFrames = std::move(next.fishFrames);
 }

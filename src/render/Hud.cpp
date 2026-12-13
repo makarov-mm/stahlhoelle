@@ -1,5 +1,6 @@
-#include "levels/Objectives.h"
 #include "render/Hud.h"
+#include "levels/Objectives.h"
+#include "storage/SaveSlots.h"
 
 #include "game/Items.h"
 #include "world/Scene.h"
@@ -11,6 +12,12 @@
 
 gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
     gpu::HudPacket packet{};
+    packet.uiScale = state.uiScale;
+    if (state.preview) {
+        static_assert(Thumbnail::width * Thumbnail::height == std::size(packet.preview));
+        packet.showPreview = 1;
+        std::ranges::copy(state.preview->pixels, packet.preview);
+    }
 
     // Use the same shallow relief for rooms and the markers standing on them.
     const auto mapHeight = [&](int room) { return room == state.room ? 3.f : 2.f; };
@@ -48,8 +55,19 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     packet.screen = {state.fade, float(state.screen), float(state.chosen),
                      float(std::min(state.lines.size(), std::size_t{gpu::kMenuRows}))};
 
-    const auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
+    auto flashes = std::min(scene.flashes.size(), std::size_t{gpu::kFlashes});
     std::copy_n(scene.flashes.begin(), flashes, packet.flashes);
+    const auto &rig = scene.rigs[level];
+    if (rig.room == state.room) {
+        const auto at = rig.lamp;
+        packet.vent = {at.x + 1.13f, at.y + .39f, at.z, state.time + 1};
+        if (!(scene.brokenLights & (1u << level)) && !(state.flags & kBlackout)) {
+            const float glow = std::sin(state.time * 2.4f) > .88f && std::cos(state.time * 41) < 0 ? .13f : 1.f;
+            packet.shaft = {at.x, at.y, at.z, glow};
+            if (flashes < gpu::kFlashes)
+                packet.flashes[flashes++] = {{at.x, at.y - .21f, at.z, .22f}, {4 * glow, 6 * glow, 8 * glow, 0}, {}};
+        }
+    }
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
     for (unsigned i = 0; i < kPuffs; ++i) {
         const auto &puff = scene.placements[scene.slots.puffs + i];
@@ -99,14 +117,15 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     // ---- Text, four characters to a word; the typeface has capitals, digits and a little punctuation ----
     constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
     const auto line = [&](std::size_t row, std::string_view text) {
-        // Ö is two bytes in UTF-8 and one glyph, which the typeface keeps at 91.
+        std::string localized;
+        if (state.language != Language::English) {
+            localized = translate(text, state.language);
+            text = localized;
+        }
         std::size_t count = 0;
-        for (std::size_t i = 0; i < text.size() && count < rowChars; i++, count++) {
-            const bool umlaut = text.substr(i, 2) == "Ö";
-            gpu::uvec4 &word = packet.text[row * gpu::kTextRowWords + count / 4];
-            const std::uint32_t code = umlaut ? 91u : static_cast<std::uint8_t>(text[i]);
-            (count % 4 == 0 ? word.x : count % 4 == 1 ? word.y : count % 4 == 2 ? word.z : word.w) = code;
-            i += umlaut;
+        for (; !text.empty() && count < rowChars; ++count) {
+            auto &word = packet.text[row * gpu::kTextRowWords + count / 4];
+            (count % 4 == 0 ? word.x : count % 4 == 1 ? word.y : count % 4 == 2 ? word.z : word.w) = readGlyph(text);
         }
         gpu::uvec4 &lengths = packet.lengths[row / 4];
         (row % 4 == 0   ? lengths.x
@@ -169,16 +188,9 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     }
     for (std::size_t i = 0; i < std::min(state.lines.size(), std::size_t{gpu::kMenuRows}); i++)
         line(gpu::kMenuRow + i, state.lines[i]);
-    constexpr std::string_view manual[]{"FIELD MANUAL",
-                                        "MOUSE - LOOK          ESC - MENU",
-                                        "WASD - RUN   SHIFT - WALK   TAB - MAP",
-                                        "SPACE - JUMP          W, S - CLIMB",
-                                        "LMB - FIRE   1-8, WHEEL, Q - WEAPON",
-                                        "F2 - RT OR PT         F3 - HUD",
-                                        "F4 - FPS   F5 - PHOTO   F11 - FULL SCREEN",
-                                        "E - USE    M - SOUND    R - RESTART"};
-    static_assert(std::size(manual) == gpu::kHelpRows && gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
-    for (std::size_t i = 0; i < std::size(manual); i++)
-        line(gpu::kHelpRow + i, manual[i]);
+    static_assert(gpu::kMenuRow + gpu::kMenuRows == gpu::kRoundsRow);
+    if (state.flags & kHelpShown)
+        for (std::size_t i = 0; i < state.manual.size(); ++i)
+            line(gpu::kHelpRow + i, state.manual[i]);
     return packet;
 }

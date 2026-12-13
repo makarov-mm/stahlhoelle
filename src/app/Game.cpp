@@ -1,11 +1,17 @@
 #include "app/Game.h"
+#include "app/Benchmark.h"
 #include "app/CommandLine.h"
+#include "app/Controls.h"
+#include "app/GameFeedback.h"
+#include "app/GameLoop.h"
+#include "app/GameSession.h"
 #include "app/GpuHealth.h"
 #include "app/Menu.h"
+#include "app/MovementInput.h"
 #include "app/PhotoMode.h"
 #include "app/Settings.h"
+#include "assets/AssetCache.h"
 #include "audio/Sound.h"
-#include "game/Player.h"
 #include "game/Simulation.h"
 #include "game/Station.h"
 #include "game/WaterInteraction.h"
@@ -14,7 +20,10 @@
 #include "levels/Objectives.h"
 #include "storage/Checkpoint.h"
 #include "storage/Records.h"
+#include "storage/SaveSlots.h"
 #include "tests/CampaignCheck.h"
+#include "ui/GameHud.h"
+#include "ui/MenuPage.h"
 #ifdef __APPLE__
 #include "platform/macos/Window.h"
 #include "render/metal/MetalRenderer.h"
@@ -49,16 +58,10 @@ constexpr float tau = 2 * std::numbers::pi_v<float>;
 constexpr auto kAutosaveInterval = std::chrono::seconds(15);
 constexpr unsigned kScriptedSeed = 173;
 
-constexpr float kMaxFrameSeconds = .10f;
 constexpr float kAnimationHz = 60.f;
-constexpr unsigned kMaxAnimationSteps = static_cast<unsigned>(kMaxFrameSeconds * kAnimationHz);
+constexpr unsigned kMaxAnimationSteps = static_cast<unsigned>(GameLoop::maxFrameSeconds * kAnimationHz);
 constexpr float kAnimationPeriod = 7200.f; // wrap before time loses sub-frame precision
 constexpr float kTurbineSpeed = 2.25f;     // radians per second
-constexpr float kEarshot = 10;             // metres at which a noise is half as loud
-constexpr float kPainEvery = .45f;         // seconds between two cries of the player
-constexpr float kArcHum = .55f;            // seconds that the hum of the thunderbolt lasts
-// Where a door is heard from.
-constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
 // Hardware frames that must be presented before a GPU and driver count as working with hardware ray tracing.
 constexpr unsigned kProbeFrames = 240;
 
@@ -79,6 +82,8 @@ void run(const Options &opt) {
     Settings settings;
     if (!capture)
         settings.load(saveDir);
+    if (opt.language)
+        settings.language = *opt.language;
     if (capture && opt.pt)
         settings.pathTraced = true;
     Window window{L"Stahlhölle", opt.width, opt.height, capture, settings.fullscreen};
@@ -123,6 +128,12 @@ void run(const Options &opt) {
             context.emplace(window.instance(), window.handle(), false);
 #endif
         }
+#ifndef __APPLE__
+        if (!saveDir.empty())
+            context->openPipelineCache(saveDir / "pipelines.vkcache");
+        else if (opt.benchmark)
+            context->openPipelineCache(opt.capture.parent_path() / "Stahlhoelle.vkcache");
+#endif
         // An unverified hardware path is probed: if the game dies before it is confirmed, the next launch knows.
         if (context->hasHardwareRayTracing() && health.verdict(context->deviceKey()) != GpuHealth::Verdict::Good)
             health.beginProbe(context->deviceKey());
@@ -138,8 +149,13 @@ void run(const Options &opt) {
         announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
     };
     const auto makeRenderer = [&] {
-        render.emplace(*context, scene, resourceDirectory() / "shaders",
-                       [&](float done) { window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER"); });
+        const auto started = Clock::now();
+        render.emplace(*context, scene, resourceDirectory() / "shaders", [&](float done) {
+            if (opt.benchmark && (done == .15f || done == .55f || done == .95f))
+                std::println("Renderer {:.0f}% at {:.1f} ms", done * 100,
+                             std::chrono::duration<double, std::milli>(Clock::now() - started).count());
+            window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER");
+        });
         render->setVsync(settings.vsync);
         // The device opened with ray tracing, but its pipeline or structures could not be built.
         if (render->consumeFallbackNotice()) {
@@ -161,16 +177,14 @@ void run(const Options &opt) {
     const auto renderCaps = [&] {
         return RenderCaps{render->hardwareRtAvailable(), ampleVideoMemory(), smoothCharactersLoaded};
     };
-    auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                          LayoutVersion format = kLatestLayout, int arenaLevel = -1) {
-        render.reset();
-        scene = Scene{};
-        generateCampaign(seed, skill, rolls, format);
-        smoothCharactersLoaded = settings.usesSmoothCharacters({.ampleVideoMemory = ampleVideoMemory()});
-        scene = buildBase(
-            resourceDirectory() / "assets",
-            [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVELS"); }, arenaLevel,
-            smoothCharactersLoaded);
+    auto last = Clock::now();
+    std::optional<Benchmark> benchmark;
+    AssetCache assets;
+    const auto assetRoot = resourceDirectory() / "assets";
+    const auto levelProgress = [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVEL"); };
+    const auto finishWorld = [&] {
+        if (benchmark)
+            benchmark->worldReady(scene);
         try {
             makeRenderer();
         } catch (const std::exception &e) {
@@ -179,19 +193,50 @@ void run(const Options &opt) {
             switchToCompute(e.what());
             makeRenderer();
         }
+        if (benchmark)
+            benchmark->rendererReady();
         window.endProgress();
+        last = Clock::now(); // Loading is outside the challenge clock.
     };
-    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal);
+    const auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
+                                LayoutVersion format = kLatestLayout, int arenaLevel = -1, int level = 0,
+                                std::optional<Vec3> resume = {}) {
+        render.reset();
+        scene = Scene{};
+        if (opt.benchmark)
+            benchmark.emplace();
+        generateCampaign(seed, skill, rolls, format);
+        if (resume)
+            level = sectors[sectorAt(*resume)].level;
+        if (std::ranges::any_of(opt.cameras,
+                                [&](const auto &camera) { return sectors[sectorAt(camera.eye)].level != level; }))
+            level = -1;
+        smoothCharactersLoaded = settings.usesSmoothCharacters({.ampleVideoMemory = ampleVideoMemory()});
+        scene = buildBase(assetRoot, levelProgress, arenaLevel, smoothCharactersLoaded, {level, &assets});
+        finishWorld();
+    };
+    const auto enterLevel = [&](int level) {
+        if (level == scene.loadedLevel)
+            return;
+        render.reset();
+        if (opt.benchmark)
+            benchmark.emplace();
+        loadLevelView(scene, assetRoot, levelProgress, smoothCharactersLoaded, {level, &assets});
+        finishWorld();
+    };
+    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal, {},
+               kLatestLayout, -1, opt.captureLevel);
     bool freshPreview = true;
     Sound sound(!capture, resourceDirectory() / "assets");
     sound.setVolumes(settings.sfxGain(), settings.musicGain());
-    Player player;
-    Station station;
+    GameSession session;
+    auto &player = session.player;
+    auto &station = session.station;
     if (capture && opt.captureLevel) {
         const auto &start = kArrivals[opt.captureLevel];
         player.arrive(start.feet, start.yaw);
     }
-    std::array<int, doorCapacity> doorDirection{};
+    GameFeedback feedback;
     Vec3 lastEye{};
     FrameState state{};
     state.flags = (settings.pathTraced ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
@@ -199,14 +244,11 @@ void run(const Options &opt) {
     state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
     state.aaMode = static_cast<std::uint32_t>(settings.effectiveAa());
     state.renderScale = static_cast<std::uint32_t>(settings.renderScale);
-    auto last = Clock::now(), report = last;
+    auto report = last;
     unsigned count = 0, displayFrames = 0;
-    float stepClock = 0, waveClock = 0, stepSplash = 0, pace = 0;
-    bool jumping = false, wasDead = false, wasComplete = false;
+    GameLoop loop;
+    float waveClock = 0, stepSplash = 0, pace = 0;
     int framesPerSecond = 0;
-    float sinceArc = 10, sincePain = 10; // seconds
-    float hurt = 0;
-    std::optional<Vec3> hurtSource;
     gpu::vec4 pendingSplash{};
 
     // ---- Save slot ---------------------------------------------------------------------
@@ -214,42 +256,39 @@ void run(const Options &opt) {
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
     bool settingsSaveFailed = false;
-    if (!capture)
-        checkpoint.emplace(saveDir, buildWorld);
+    const Checkpoint::Rebuild rebuild = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls,
+                                            LayoutVersion format,
+                                            Vec3 feet) { buildWorld(seed, skill, rolls, format, -1, 0, feet); };
+    Controls bindings;
+    SaveSlots slots;
+    if (!capture) {
+        checkpoint.emplace(saveDir, rebuild);
+        bindings.load(saveDir);
+        slots.refresh(saveDir);
+    }
 
     // ---- The menu: the game starts in it, and Esc comes back to it ----
-    enum class Mode {
-        Menu,
-        Skill,
-        Modes,
-        ArenaLevel,
-        Settings,
-        Records,
-        About,
-        Playing,
-        Photo,
-        Ending,
-        Results,
-        Reward,
-        RunResults
-    };
     Mode mode = capture ? Mode::Playing : Mode::Menu;
     bool begun = capture; // a game is under way that the menu can go back to
     int chosen = 0;
-    Challenge run;
-    Records records;
+    auto &run = session.run;
+    auto &records = session.records;
     records.load(saveDir);
-    unsigned countedKills = 0;
     Modifier modifier = Modifier::Standard;
     GameType pending = GameType::Survival;
+    int arenaChoice = 0;
     const auto saveRecords = [&] {
         if (checkpoint && checkpoint->writable() && !records.save(saveDir))
             announce("RECORDS COULD NOT BE SAVED");
     };
     const auto showCaptureMenu = [&](Options::MenuPage page) {
         begun = page == Options::MenuPage::Pause;
-        mode = page == Options::MenuPage::Modes ? Mode::Modes :
-               page == Options::MenuPage::Records ? Mode::Records : Mode::Menu;
+        mode = page == Options::MenuPage::Modes      ? Mode::Modes
+               : page == Options::MenuPage::Settings ? Mode::Settings
+               : page == Options::MenuPage::Calendar ? Mode::Calendar
+               : page == Options::MenuPage::Controls ? Mode::Controls
+               : page == Options::MenuPage::Records  ? Mode::Records
+                                                     : Mode::Menu;
         chosen = 0;
     };
     if (!opt.menus.empty())
@@ -278,8 +317,8 @@ void run(const Options &opt) {
             if (const auto result = checkpoint->pollSave())
                 reportSave(*result);
         const auto now = Clock::now();
-        const float dt = capture ? 1.f / kAnimationHz
-                                 : std::clamp(std::chrono::duration<float>(now - last).count(), 0.f, kMaxFrameSeconds);
+        const double wallSeconds = capture ? 1. / kAnimationHz : std::chrono::duration<double>(now - last).count();
+        const float dt = std::clamp(float(wallSeconds), 0.f, GameLoop::maxFrameSeconds);
         last = now;
         const PixelSize size{window.width(), window.height()};
         if (!capture && (!size.width || !size.height || window.minimized())) {
@@ -292,7 +331,9 @@ void run(const Options &opt) {
 
         // ---- Input ---------------------------------------------------------------
         const Mode previousMode = mode;
-        const Input input = window.takeInput();
+        Input input = window.takeInput();
+        if (!capture)
+            bindings.read(window, input, dt, mode == Mode::Playing);
         bool settingsDirty = false;
         if (!capture && window.fullscreen() != settings.fullscreen) {
             settings.fullscreen = window.fullscreen();
@@ -351,51 +392,42 @@ void run(const Options &opt) {
         };
         const auto resetFrameState = [&] {
             pendingSplash = {};
-            waveClock = stepClock = stepSplash = pace = 0;
-            doorDirection.fill(0);
-            jumping = false;
-            wasDead = wasComplete = false;
-            hurt = 0;
-            hurtSource.reset();
-            sincePain = 10;
-            sinceArc = 10;
+            waveClock = stepSplash = pace = 0;
+            feedback = {};
+            loop = {};
             render->resetAccumulation();
             render->resetHistory();
         };
         // Starts again at the intake with a fresh garrison.
         const auto restart = [&] {
-            player = Player{};
-            station = Station{};
-            countedKills = 0;
-            scene.ripples = {};
-            scene.rippleHead = 0;
-            scene.flashes.clear();
-            scene.activeTerminal = {};
-            for (unsigned slot = 0; slot < scene.placements.size(); slot++)
-                scene.place(slot, {});
+            session.reset(scene);
+            if (scene.loadedLevel > 0) {
+                const auto &arrival = kArrivals[scene.loadedLevel];
+                player.arrive(arrival.feet, arrival.yaw);
+            }
             resetFrameState();
         };
         const auto startRun = [&](GameType type, int level, unsigned seed) {
+            if (begun && !run.active() && (!checkpoint || !checkpoint->save(player, station))) {
+                reportSave(false);
+                announce("SAVE FAILED - CAMPAIGN STILL OPEN");
+                mode = Mode::Menu;
+                chosen = 0;
+                return;
+            }
             run = {};
             run.type = type;
             run.seed = seed;
             run.stage = level;
             if (type == GameType::Daily)
                 level = Challenge::dailyLevel(seed);
-            if (run.arena() || !freshPreview || type == GameType::Daily)
-                buildWorld(seed, Difficulty::Normal, {}, kLatestLayout, run.arena() ? level : -1);
+            if (run.arena() || !freshPreview || type == GameType::Daily || level != scene.loadedLevel)
+                buildWorld(seed, Difficulty::Normal, {}, kLatestLayout, run.arena() ? level : -1, level);
             else
                 run.seed = campaignSeed;
             freshPreview = false;
             restart();
-            run.begin(station, scene, modifier);
-            if (run.arena())
-                station.match.emplace(scene, level, seed, type == GameType::Infection);
-            const auto &arrival = kArrivals[level];
-            station.tick(scene, arrival.feet, 0);
-            player.arrive(station.match ? *station.match->playerSpawn : arrival.feet, arrival.yaw);
-            if (station.match)
-                station.match->playerSpawn.reset();
+            session.start(scene, modifier);
             state.flags &= ~(kHelpShown | kHudHidden);
             noticeLife = 0;
             mode = Mode::Playing;
@@ -417,7 +449,7 @@ void run(const Options &opt) {
             chosen = menu.rowOf(action);
         };
         const auto enterPhotoMode = [&] {
-            const CameraView cur = player.view(aspect, stepClock / kPhysicsStep, settings.tanHalfVerticalFov());
+            const CameraView cur = player.view(aspect, loop.interpolation(), settings.tanHalfVerticalFov());
             photo.eye = cur.eye;
             photo.yaw = player.yaw();
             photo.pitch = player.pitch();
@@ -447,7 +479,107 @@ void run(const Options &opt) {
         bool takePhotoSnapshot = false;
         noticeLife = std::max(0.f, noticeLife - dt);
         photo.noticeLife = std::max(0.f, photo.noticeLife - dt);
-        if (mode == Mode::Menu) {
+        const auto restoreSlot = [&](int slot) {
+            if (scene.arenaLevel >= 0)
+                buildWorld(std::random_device{}(), Difficulty::Normal);
+            if (!checkpoint->finishSaves()) {
+                reportSave(false);
+                return;
+            }
+            std::optional<Checkpoint> other;
+            if (slot != SaveSlots::automatic)
+                other.emplace(slots.folder(slot), rebuild);
+            const auto resumed = (other ? *other : *checkpoint).load(player, station, scene);
+            if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
+                resetFrameState();
+                enterLevel(sectors[sectorAt(player.position())].level);
+                session.restored();
+                freshPreview = false;
+                savedRoom = sectorAt(player.position());
+                nextSave = Clock::now() + kAutosaveInterval;
+                begun = true;
+                mode = Mode::Playing;
+            } else {
+                notice =
+                    resumed == Checkpoint::Resume::damaged ? "THE SAVED GAME CANNOT BE READ" : "THERE IS NO SAVED GAME";
+                noticeLife = 3;
+            }
+        };
+        const auto thumbnail = [&] {
+            slots.current = {};
+            if (!count)
+                return;
+            try {
+                render->captureBmp({}, &slots.current);
+            } catch (const std::exception &) {
+                slots.current = {};
+            }
+        };
+        const bool canSave = begun && !run.active() && !station.dead && !station.complete && !capture;
+        if (!capture && !run.active() && mode == Mode::Playing && input.quickLoad) {
+            restoreSlot(SaveSlots::quick);
+        } else if (canSave && mode == Mode::Playing && input.quickSave) {
+            thumbnail();
+            const bool ok = checkpoint->writable() && slots.write(SaveSlots::quick, player, station);
+            announce(ok ? "QUICK SAVED" : "QUICK SAVE FAILED");
+        } else if (mode == Mode::Slots) {
+            if (input.back) {
+                if (slots.confirm)
+                    slots.confirm = false;
+                else {
+                    mode = Mode::Menu;
+                    selectMenuItem(MenuAction::Load);
+                }
+            } else if (input.adjust && canSave) {
+                slots.saving = !slots.saving;
+                slots.confirm = false;
+                chosen = slots.saving ? 2 : 0;
+            } else if (input.step) {
+                const int start = slots.saving ? 2 : 0, n = SaveSlots::count - start;
+                chosen = start + (chosen - start + input.step + n) % n;
+                slots.confirm = false;
+            } else if (input.accept) {
+                if (!slots.saving) {
+                    if (slots.occupied(chosen))
+                        restoreSlot(chosen);
+                    else
+                        announce("EMPTY SLOT");
+                } else if (slots.occupied(chosen) && !slots.confirm)
+                    slots.confirm = true;
+                else {
+                    if (canSave && checkpoint->writable() && slots.write(chosen, player, station)) {
+                        mode = Mode::Menu;
+                        selectMenuItem(MenuAction::Load);
+                        announce("GAME SAVED");
+                    } else
+                        announce("SAVE FAILED");
+                    slots.confirm = false;
+                }
+            }
+        } else if (mode == Mode::Controls) {
+            if (bindings.listening) {
+                if (input.back)
+                    bindings.listening = false;
+                else if (input.key && bindings.assign(chosen, input.key)) {
+                    bindings.listening = false;
+                    if (!bindings.save(saveDir))
+                        announce("CANNOT SAVE KEYS");
+                }
+            } else if (input.back || (input.accept && chosen == Controls::back)) {
+                mode = Mode::Settings;
+                chosen = Settings::Bindings;
+                lines = settings.menuLines(chosen, renderCaps());
+            } else if (input.step)
+                chosen = (chosen + input.step + Controls::back + 1) % (Controls::back + 1);
+            else if (input.accept) {
+                if (chosen == Controls::reset) {
+                    bindings.defaults();
+                    if (!bindings.save(saveDir))
+                        announce("CANNOT SAVE KEYS");
+                } else
+                    bindings.listening = true;
+            }
+        } else if (mode == Mode::Menu) {
             const auto menu = mainMenu();
             lines = menu.labels();
             const int choices = static_cast<int>(lines.size());
@@ -472,26 +604,15 @@ void run(const Options &opt) {
                     mode = Mode::Modes;
                 } else if (choice == MenuAction::Records) {
                     mode = Mode::Records;
+                    chosen = 0;
                 } else if (choice == MenuAction::EndMatch) {
                     run.end(false, "RUN ENDED");
                     mode = station.match ? Mode::Results : Mode::RunResults;
                 } else if (choice == MenuAction::Load) {
-                    if (scene.arenaLevel >= 0)
-                        buildWorld(std::random_device{}(), Difficulty::Normal);
-                    const auto resumed = checkpoint->load(player, station, scene);
-                    if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
-                        resetFrameState();
-                        countedKills = station.kills;
-                        freshPreview = false;
-                        savedRoom = sectorAt(player.position());
-                        nextSave = Clock::now() + kAutosaveInterval;
-                        begun = true;
-                        mode = Mode::Playing;
-                    } else {
-                        notice = resumed == Checkpoint::Resume::damaged ? "THE SAVED GAME CANNOT BE READ"
-                                                                        : "THERE IS NO SAVED GAME";
-                        noticeLife = 3;
-                    }
+                    mode = Mode::Slots;
+                    slots.saving = slots.confirm = false;
+                    checkpoint->finishSaves();
+                    slots.refresh(saveDir);
                 } else if (choice == MenuAction::Settings) {
                     mode = Mode::Settings;
                 } else if (choice == MenuAction::About)
@@ -513,9 +634,11 @@ void run(const Options &opt) {
             } else if (input.accept) {
                 pending = static_cast<GameType>(chosen);
                 sound.play(Cue::MenuChoose);
-                if (pending == GameType::Daily || pending == GameType::Expedition) {
-                    saveGame();
-                    startRun(pending, 0, pending == GameType::Daily ? Challenge::today() : std::random_device{}());
+                if (pending == GameType::Daily) {
+                    mode = Mode::Calendar;
+                    chosen = 0;
+                } else if (pending == GameType::Expedition) {
+                    startRun(pending, 0, std::random_device{}());
                 } else {
                     mode = Mode::ArenaLevel;
                     chosen = 0;
@@ -524,7 +647,25 @@ void run(const Options &opt) {
                 modifier = records.cycle(modifier, input.adjust);
                 sound.play(Cue::MenuMove);
             }
+        } else if (mode == Mode::Calendar) {
+            chosen = (chosen + input.step + 14) % 14;
+            if (input.back) {
+                mode = Mode::Modes;
+                chosen = int(GameType::Daily);
+            } else if (input.accept)
+                startRun(GameType::Daily, 0, Challenge::today() - chosen);
+        } else if (mode == Mode::ArenaRules) {
+            chosen = (chosen + input.step + 4) % 4;
+            if (input.back) {
+                mode = Mode::ArenaLevel;
+                chosen = arenaChoice;
+            } else if (chosen == 3 && input.accept)
+                startRun(pending, arenaChoice, std::random_device{}());
+            else if (input.adjust || input.accept)
+                session.arenaRules.change(chosen, input.adjust ? input.adjust : 1);
         } else if (mode == Mode::Records) {
+            if (input.adjust)
+                chosen = 1 - chosen;
             if (input.back || input.accept) {
                 mode = Mode::Menu;
                 selectMenuItem(MenuAction::Records);
@@ -552,6 +693,7 @@ void run(const Options &opt) {
                             station.protection = ward;
                         } else
                             station.advance();
+                        enterLevel(run.stage);
                         run.nextFloor(station);
                         const auto &arrival = kArrivals[run.stage];
                         player.arrive(arrival.feet, arrival.yaw);
@@ -581,6 +723,9 @@ void run(const Options &opt) {
             };
             if (input.back) {
                 returnToMenu();
+            } else if (input.accept && chosen == Settings::Bindings) {
+                mode = Mode::Controls;
+                chosen = 0;
             } else if (input.accept && chosen == Settings::kBackRow) {
                 sound.play(Cue::MenuChoose);
                 returnToMenu();
@@ -602,8 +747,12 @@ void run(const Options &opt) {
                 chosen = int(pending);
             } else if (input.accept) {
                 sound.play(Cue::MenuChoose);
-                saveGame();
-                startRun(pending, chosen, std::random_device{}());
+                if (pending == GameType::Deathmatch) {
+                    arenaChoice = chosen;
+                    mode = Mode::ArenaRules;
+                    chosen = 3;
+                } else
+                    startRun(pending, chosen, std::random_device{}());
             }
         } else if (mode == Mode::Results) {
             const int moveChoice = input.adjust ? input.adjust : input.step;
@@ -653,13 +802,6 @@ void run(const Options &opt) {
                 saveGame();
             }
         } else if (mode == Mode::About) {
-            lines = {"ABOUT STAHLHÖLLE",
-                     "MODELS / PANELS / SFX - LIBREQUAKE",
-                     "SFX - FREEDOOM AND BLASPHEMER",
-                     "MUSIC DECODER - STB VORBIS",
-                     "LICENCES IN ASSETS/NOTICES.TXT",
-                     "",
-                     "2026 MYKHAILO MAKAROV"};
             if (input.back || input.accept) {
                 mode = Mode::Menu;
                 selectMenuItem(MenuAction::About);
@@ -693,19 +835,6 @@ void run(const Options &opt) {
                     takePhotoSnapshot = true;
             }
         } else if (mode == Mode::Ending) {
-            // The game is over: what it came to, until Enter goes back to the menu.
-            const int seconds = static_cast<int>(station.elapsed);
-            const auto row = [](std::string_view what, const std::string &value) {
-                return std::format("{:<16}{:>12}", what, value);
-            };
-            lines = {"THE GAME IS COMPLETE",
-                     "",
-                     row("TIME", std::format("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)),
-                     row("ENEMIES KILLED", std::format("{} OF {}", station.fallen(), spawns.size())),
-                     row("ITEMS FOUND", std::format("{} OF {}", station.score.items, collectibleCount())),
-                     row("SHOTS FIRED", std::format("{}", station.score.shots)),
-                     row("WOUNDS TAKEN", std::format("{}", static_cast<int>(station.score.wounds))),
-                     row("HEALTH LEFT", std::format("{}", static_cast<int>(std::ceil(station.loadout.health))))};
             if (input.back || input.accept) {
                 restart();
                 begun = false;
@@ -731,6 +860,7 @@ void run(const Options &opt) {
                 if (station.level() + 1 < kLevels) {
                     const Arrival &next = kArrivals[static_cast<std::size_t>(station.level() + 1)];
                     station.advance();
+                    enterLevel(station.level());
                     player.arrive(next.feet, next.yaw);
                     saveGame();
                 } else
@@ -744,6 +874,8 @@ void run(const Options &opt) {
             lines = mainMenu().labels();
             chosen = 0;
         }
+        if (canSave && previousMode == Mode::Playing && mode == Mode::Menu)
+            thumbnail();
         if (settingsDirty && !capture) {
             const bool failed = !settings.save(saveDir);
             if (failed && !settingsSaveFailed)
@@ -759,17 +891,15 @@ void run(const Options &opt) {
             player.look(input.dx, input.dy, settings.mouseScale(), settings.invertY);
         else if (!begun)
             player.look(25 * dt, 0);
-        const auto held = [&](HeldKey key) { return !capture && window.held(key); };
+        const auto held = [&](HeldKey key) { return !capture && bindings.held(key); };
         if (playing && held(HeldKey::Map))
             state.flags |= kMapOverview;
         else
             state.flags &= ~kMapOverview;
-        Movement move{.strafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left)),
-                      .advance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward)),
-                      .walk = held(HeldKey::Walk)};
-        if (!playing || station.complete || station.dead)
-            move = {};
-        jumping = playing && (jumping || input.jump);
+        auto controls = MovementInput::read(held);
+        controls.walker.strafe = std::clamp(controls.walker.strafe + bindings.strafe, -1.f, 1.f);
+        controls.walker.advance = std::clamp(controls.walker.advance + bindings.advance, -1.f, 1.f);
+        const Movement move = playing && !station.complete && !station.dead ? controls.walker : Movement{};
 
         // ---- Simulation at a fixed step ------------------------------------------
         const Vec3 old = player.position();
@@ -777,47 +907,20 @@ void run(const Options &opt) {
         const unsigned beforeRipples = scene.rippleHead;
         const float beforePump = station.pumpSeconds;
         const auto beforeLifts = station.lift;
-        // The game stands still behind the menu.
-        for (stepClock += playing ? dt : 0; stepClock >= kPhysicsStep; stepClock -= kPhysicsStep) {
-            move.jump = std::exchange(jumping, false);
-            station.tick(scene, player.position(), kPhysicsStep);
-            run.update(station, kPhysicsStep);
-            if (run.finished || run.between) {
-                mode = run.finished ? Mode::RunResults : Mode::Reward;
-                chosen = 0;
-                stepClock = 0;
-                break;
-            }
-            if (station.match && station.match->playerSpawn) {
-                player.arrive(*station.match->playerSpawn, kArrivals[scene.arenaLevel].yaw);
-                station.match->playerSpawn.reset();
-            }
-            if (station.match && station.match->finished()) {
-                mode = Mode::Results;
-                chosen = 0;
-                stepClock = 0;
-                break;
-            }
-            if (!station.dead)
-                player.move(scene, move, kPhysicsStep);
+        const auto outcome = loop.advance(session, scene, move, playing && input.jump, playing ? dt : 0.f,
+                                          playing && previousMode == Mode::Playing ? wallSeconds - dt : 0.);
+        if (outcome != StepResult::Playing) {
+            mode = outcome == StepResult::Reward      ? Mode::Reward
+                   : outcome == StepResult::MatchOver ? Mode::Results
+                                                      : Mode::RunResults;
+            chosen = 0;
         }
         const Vec3 p = player.position();
         const float moved = length(p - old);
         // The camera is blended between the last two physics steps.
-        const CameraView playerView = player.view(aspect, stepClock / kPhysicsStep, settings.tanHalfVerticalFov());
+        const CameraView playerView = player.view(aspect, loop.interpolation(), settings.tanHalfVerticalFov());
         if (photoMode) {
-            const CameraView basis = photo.view(aspect);
-            const float flyAdvance = float(held(HeldKey::Forward)) - float(held(HeldKey::Backward));
-            const float flyStrafe = float(held(HeldKey::Right)) - float(held(HeldKey::Left));
-            const float flyVertical = float(held(HeldKey::Ascend)) - float(held(HeldKey::Descend));
-            Vec3 wish = normalize(basis.forward) * flyAdvance + normalize(basis.right) * flyStrafe +
-                        Vec3{0.f, flyVertical, 0.f};
-            if (length(wish) > 1.f)
-                wish = normalize(wish);
-            if (length(wish) > 1e-4f) {
-                const float flySpeed = held(HeldKey::Walk) ? 2.0f : 6.8f;
-                photo.move(scene, station, wish * (flySpeed * dt));
-            }
+            controls.fly(photo, scene, station, aspect, dt);
         }
         if (cameraCapture && count == 0) {
             const auto &camera = opt.cameras[shot];
@@ -828,22 +931,28 @@ void run(const Options &opt) {
         }
         const CameraView v = photoMode || cameraCapture ? photo.view(aspect) : playerView;
 
+        if (playing && !station.dead && input.use && run.openShop(scene, p)) {
+            mode = Mode::Reward;
+            chosen = 0;
+        }
+        if (std::exchange(run.siren, false))
+            sound.play(Cue::Siren);
         const bool fieldUse = playing && !station.dead && run.field() && input.use;
-        if (fieldUse && run.interact(p)) {
+        if (fieldUse && run.interact(scene, p)) {
             sound.play(Cue::Gate);
             if (run.finished) {
                 mode = Mode::RunResults;
                 chosen = 0;
             }
         }
-        const bool atPour = playing && !run.field() && station.atPourControl(scene, v);
+        const bool atPour = playing && !run.field() && !run.waves() && station.atPourControl(scene, v);
         if (atPour && input.use && station.startPour(scene, v))
             sound.play(Cue::Gate);
-        const bool atPump = playing && !run.field() && station.atPump(scene, v);
+        const bool atPump = playing && !run.field() && !run.waves() && station.atPump(scene, v);
         if (atPump && input.use)
             station.usePump(scene, v);
         bool atTerminal = false;
-        if (playing && !run.field()) {
+        if (playing && !run.field() && !run.waves()) {
             for (const Vec3 screen : scene.terminals) {
                 const Vec3 delta = screen - v.eye;
                 const float range = length(delta);
@@ -876,81 +985,11 @@ void run(const Options &opt) {
             playing && mode == Mode::Playing &&
             (input.fire || (gunOf(station.loadout.weapon).automatic && window.captured() && held(HeldKey::Fire)));
         const bool fired = trigger && station.fire(scene, playerView);
-        sinceArc += dt;
-        if (fired) {
-            constexpr std::array reports{Cue::Swing, Cue::Shot, Cue::Boom,   Cue::Nail,
-                                         Cue::Nail,  Cue::Lob,  Cue::Launch, Cue::Arc}; // by Weapon
-            // The thunderbolt strikes up once and then hums on, instead of sounding for every discharge.
-            if (const Cue cue = reports[static_cast<std::size_t>(station.loadout.weapon)]; cue != Cue::Arc)
-                sound.play(cue);
-            else if (sinceArc > kArcHum)
-                sound.play(cue, 0, 1, std::exchange(sinceArc, 0.f) > 3 * kArcHum ? 0 : 1);
+        if (fired)
             player.punch(std::exchange(station.recoil, 0.f));
-        }
         station.hold(scene, playerView, !photoMode && !cameraCapture);
-        // What happens somewhere is heard from there: to the side it lies on, fainter with the distance and
-        // through a wall, fainter still through a shut door, and not at all from another level.
         const int room = sectorAt(v.eye);
-        const auto hear = [&](Cue cue, Vec3 at, int variant = 0) {
-            const Vec3 to = at - v.eye;
-            const float distance = length(to);
-            const float gain =
-                station.soundTransmission(scene, at, v.eye) / (1 + distance * distance / (kEarshot * kEarshot));
-            if (gain > .015f)
-                sound.play(cue, distance > .5f ? dot(to, normalize(v.right)) / distance : 0, gain, variant);
-        };
-        if (station.pumpSeconds > beforePump)
-            hear(Cue::Gate, scene.pump.control, kLevelThemes[levels::Reservoir].doorSound);
-        if (beforePump > 0 && station.pumpSeconds <= 4 && std::ceil(beforePump) != std::ceil(station.pumpSeconds))
-            hear(station.pumpSeconds > 0 ? Cue::MenuMove : Cue::Gate, scene.pump.control);
-        constexpr std::array botCues{Cue::Swing, Cue::Shot, Cue::Boom,   Cue::Nail,
-                                     Cue::Nail,  Cue::Lob,  Cue::Launch, Cue::Arc};
-        for (const auto &[weapon, at] : station.botReports)
-            hear(botCues[static_cast<std::size_t>(weapon)], at);
-        station.botReports.clear();
-        const auto stepCue = [](StepSurface surface) {
-            return surface == StepSurface::Metal   ? Cue::MetalStep
-                   : surface == StepSurface::Water ? Cue::WadeStep
-                                                   : Cue::Step;
-        };
-        for (const auto &[surface, at] : station.botSteps)
-            hear(stepCue(surface), at + Vec3{0, .4f, 0});
-        station.botSteps.clear();
-        Combat combat = std::exchange(station.combat, {});
-        // Of several noises of one kind in a frame only the nearest is played, except for attacks.
-        std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
-        std::array<bool, static_cast<std::size_t>(Noise::Count)> played{};
-        for (const Combat::Heard &heard : combat.heard) {
-            constexpr std::array cues{Cue::Attack, Cue::Pain,   Cue::Fall,    Cue::Sight,
-                                      Cue::Blast,  Cue::Bounce, Cue::Ricochet}; // by Noise
-            const auto noise = static_cast<std::size_t>(heard.noise);
-            if (!std::exchange(played[noise], heard.noise != Noise::Attack))
-                hear(cues[noise], heard.at, static_cast<int>(heard.kind));
-        }
-        const auto level = static_cast<std::size_t>(station.level());
-        for (const Take take : std::exchange(station.taken, {})) {
-            constexpr std::array cues{Cue::Health, Cue::Armour, Cue::Ammo,
-                                      Cue::Weapon, Cue::Key,    Cue::Protect}; // by Take
-            sound.play(cues[static_cast<std::size_t>(take)], 0, 1, kLevelThemes[level].lockSound);
-        }
-        if (const int door = std::exchange(station.refused, -1); door >= 0)
-            hear(Cue::Locked, doorway(doors[static_cast<std::size_t>(door)]), kLevelThemes[level].lockSound);
-        // A wound is cried out at, but not more often than a cry lasts.
-        hurt = std::max(0.f, hurt - dt * 2.2f);
-        sincePain += dt;
-        if (combat.damage > 0) {
-            hurt = 1;
-            hurtSource = combat.damageFrom;
-            if (sincePain > kPainEvery && !station.dead) {
-                sound.play(combat.scalded ? Cue::Burn : Cue::Hurt);
-                sincePain = 0;
-            }
-        }
-        // Death and the rift are heard once, as they happen.
-        if (std::exchange(wasDead, station.dead) != station.dead && station.dead)
-            sound.play(Cue::Death);
-        if (std::exchange(wasComplete, station.complete) != station.complete && playing)
-            sound.play(Cue::Teleport);
+        feedback.update(sound, station, scene, v, dt, fired, playing, beforePump, beforeLifts);
 
         // ---- Frame state ---------------------------------------------------------
         std::uint32_t photoMask = 0;
@@ -964,179 +1003,60 @@ void run(const Options &opt) {
         }
         // Anything that changes the picture restarts the path tracer's accumulation.
         if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
-            room != state.room || state.revision != scene.revision || (!photoMode && hurt > 0) ||
+            room != state.room || state.revision != scene.revision || (!photoMode && feedback.takingDamage()) ||
             photoMask != lastPhotoMask)
             render->resetAccumulation();
         lastPhotoMask = photoMask;
         lastEye = v.eye;
-        state.room = room;
-        state.lift = station.lift;
-        state.openDoors = station.openDoors();
-        state.visited = station.visited;
-        state.portalReady = station.portalReady();
-        state.revision = scene.revision;
-        state.lockedDoors = station.lockedDoors();
-        const Loadout &kit = station.loadout;
-        state.health = std::max(0, static_cast<int>(std::ceil(kit.health)));
-        state.armour = static_cast<int>(std::ceil(kit.armour));
-        state.ammunition = kit.ammunition();
-        state.ammoName =
-            kit.weapon == Weapon::Axe ? "MELEE" : supplies[static_cast<std::size_t>(gunOf(kit.weapon).ammo)].name;
-        state.weaponName = gunOf(kit.weapon).name;
-        for (std::size_t i = 0; i < guns.size(); ++i) {
-            const auto weapon = static_cast<Weapon>(i);
-            state.arsenal[i] = !kit.owned[i] ? 0 : weapon == kit.weapon ? 3 : kit.ready(weapon) ? 2 : 1;
-            state.rounds[i] = kit.ammo[static_cast<std::size_t>(guns[i].ammo)];
-        }
-        state.dead = station.dead;
-        state.matchStatus = station.match ? station.match->status() : run.status(station);
-        state.markObjective = run.field() && playing && !station.dead;
-        if (state.markObjective) {
-            const bool showExit = run.loot && ((state.flags & kMapOverview) || run.lockdown());
-            state.objective = showExit ? kArrivals[run.stage].feet : run.target(p);
-        }
-        state.flags &= ~(kBlackout | kFlashlight | kLockdown);
-        if (run.lockdown() && playing)
-            state.flags |= kLockdown;
-        if (station.blackout && (playing || photoMode))
-            state.flags |= kBlackout | (run.light ? kFlashlight : 0u);
-        state.message = photoMode ? (photo.noticeLife > 0 ? photo.notice : "")
-                                  : (station.complete || station.dead ? "" : station.message);
-        if (!photoMode && state.message.empty() && station.protection > 0 && !station.complete && !station.dead)
-            state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
-        if (!photoMode && state.message.empty() && playing && noticeLife > 0)
-            state.message = notice;
-        const auto encounter = encounters[level];
-        if (!photoMode && state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
-            !station.pourProgress)
-            state.message = atPour ? "E - START METAL POUR" : "FIND THE AMBER POUR CONTROL";
-        if (!photoMode && !station.match && state.message.empty() &&
-            (room == encounter.approach || room == encounter.chamber) && !station.complete)
-            state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
-                            : station.portalReady() ? "PORTAL ACTIVE"
-                                                    : "FIND THE KEY";
-        if (!photoMode && state.message.empty() && room == scene.pump.room && !station.match && !station.dead) {
-            if (station.pumpSeconds > 0)
-                state.message = std::format("CHANNEL REFILLS IN {} S", int(std::ceil(station.pumpSeconds)));
-            else if (atPump)
-                state.message = "E - DRAIN CHANNEL";
-        }
-        if (!photoMode && atTerminal && state.message.empty())
-            state.message = "E - SWITCH TERMINAL PAGE";
-        if (state.markObjective) {
-            state.message = run.hint(p);
-            if (run.loot && (state.flags & kMapOverview))
-                state.message = "EVACUATION POINT - E TO EXIT";
-        }
-        state.fade = playing ? station.fade : 0;
-        state.banner = station.match && station.dead ? "RESPAWNING" : station.dead ? "YOU ARE DEAD" : "LEVEL COMPLETE";
-        state.summary = station.complete ? station.message : "";
+        HudContext{room, playing, photoMode, atPour, atPump, atTerminal}.present(state, session, scene, photo,
+                                                                                 noticeLife > 0 ? notice : "");
+        state.language = settings.language;
+        state.uiScale = settings.uiScale * .01f;
         state.framesPerSecond = settings.showFps ? framesPerSecond : 0;
         state.brightness = static_cast<std::uint32_t>(settings.brightness);
         state.crosshair = static_cast<std::uint32_t>(settings.crosshair);
         state.aaMode = static_cast<std::uint32_t>(settings.effectiveAa());
         state.renderScale = static_cast<std::uint32_t>(settings.renderScale);
-        if (!capture && station.kills > countedKills) {
-            records.kills += station.kills - countedKills;
-            countedKills = station.kills;
-            records.dirty = true;
-        }
+        if (!capture)
+            session.countKills();
         const bool enteringResults = previousMode != mode && (mode == Mode::Results || mode == Mode::RunResults);
         if (enteringResults && !capture) {
-            if (station.match) {
-                const auto &match = *station.match;
-                const bool infection = run.type == GameType::Infection;
-                bool won = match.finished() && (!infection || match.infected(0) == (match.humans() == 0));
-                if (!infection)
-                    for (int id = 1; id < Deathmatch::participants; ++id)
-                        won = won && match.frags(0) > match.frags(id);
-                const unsigned points = unsigned(std::max(0, match.frags(0))) + (infection && won ? 100u : 0u);
-                records.record(run, points, won);
-            } else
-                records.record(run, run.score(), run.victory);
+            session.recordResult();
             saveRecords();
         }
         if (mode == Mode::Reward && previousMode != Mode::Reward && !capture) {
-            records.record(run, run.score(), false);
+            records.record(run, run.score(), false, false);
             saveRecords();
             sound.play(Cue::Protect);
         }
         if (mode == Mode::Menu && previousMode != Mode::Menu)
             saveRecords();
-        state.menuHeading.clear();
-        if (mode == Mode::Modes) {
-            lines.assign(kModes.begin(), kModes.end());
-            state.menuHeading = "GAME MODES";
-        } else if (mode == Mode::Menu) {
-            lines = mainMenu().labels();
-            state.menuHeading = begun ? "PAUSED" : "MAIN MENU";
-            if (run.active() && !station.match)
-                lines[mainMenu().rowOf(MenuAction::EndMatch)] = "END RUN";
-        } else if (mode == Mode::Records) {
-            lines = records.lines();
-        } else if (mode == Mode::RunResults) {
-            lines = run.results();
-        } else if (mode == Mode::Reward) {
-            lines = run.offers();
-            state.menuHeading = run.type == GameType::Survival   ? std::format("SUPPLIES   {} CR", run.credits)
-                                : run.type == GameType::BossRush ? "CHOOSE SUPPLIES"
-                                                                 : "CHOOSE A PERK";
-        } else if (mode == Mode::ArenaLevel) {
-            state.menuHeading = kModes[static_cast<unsigned>(pending)];
-            lines.clear();
-            for (int i = 0; i < kLevels; ++i)
-                lines.push_back(std::format("{}  {}", i + 1, kLevelThemes[i].name));
-        } else if (mode == Mode::Skill) {
-            state.menuHeading = "NEW CAMPAIGN";
-            lines = {"EASY", "NORMAL", "HARD", "HELL"};
-        }
-        state.screen = mode == Mode::Records || mode == Mode::RunResults ? Screen::About
-                       : mode == Mode::Reward || mode == Mode::Modes     ? Screen::Menu
-                       : mode == Mode::Results                           ? Screen::About
-                       : mode == Mode::Settings                          ? Screen::Settings
-                       : mode == Mode::ArenaLevel                        ? Screen::Menu
-                       : mode == Mode::Skill                             ? Screen::Menu
-                       : mode == Mode::Menu                              ? Screen::Menu
-                       : mode == Mode::About                             ? Screen::About
-                       : mode == Mode::Ending                            ? Screen::Ending
-                                                                         : Screen::Game;
-        if (mode == Mode::Results) {
-            lines = station.match->results();
-            lines.push_back(resultButtons(chosen));
-        }
-        state.lines = std::move(lines);
-        state.chosen = chosen;
-        state.prompt = photoMode                  ? "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT"
-                       : mode == Mode::ArenaLevel ? "CHOOSE LEVEL    ESC - BACK"
-                       : mode == Mode::Modes      ? kModeHints[chosen]
-                       : mode == Mode::Records || mode == Mode::RunResults ? "ENTER OR ESC - BACK"
-                       : mode == Mode::Reward   ? (noticeLife > 0 ? notice : "ENTER - CHOOSE   ESC - END RUN")
-                       : mode == Mode::Settings ? "ARROWS - CHANGE    ENTER - TOGGLE    ESC - BACK"
-                       : mode == Mode::Results  ? "ARROWS - CHOOSE    ENTER - CONFIRM"
-                       : station.match && station.dead && playing    ? "BACK IN THE FIGHT SHORTLY"
-                       : mode == Mode::Skill                         ? "CHOOSE DIFFICULTY"
-                       : mode == Mode::About || mode == Mode::Ending ? "ENTER OR ESC - BACK"
-                       : mode == Mode::Menu ? (noticeLife > 0 ? notice : "ARROWS - CHOOSE     ENTER - CONFIRM")
-                       : station.fade >= 1  ? "PRESS ENTER"
-                                            : "";
-        if (mode == Mode::Modes && chosen == int(GameType::Daily))
-            state.menuHeading = std::format("UTC - {}", Challenge::dailyRule(Challenge::today()));
-        else if (mode == Mode::Modes && chosen < int(GameType::Infection) && records.cycle(modifier, 1) != modifier)
-            state.menuHeading = std::format("< {} >", kModifiers[int(modifier)]);
-        state.hurt = photoMode ? 0.f : hurt;
-        state.hurtX = state.hurtY = 0.f;
-        if (state.hurt > 0.f && hurtSource) {
-            const Vec3 rel = *hurtSource - playerView.eye;
-            const Vec3 hFwd = normalize(Vec3{playerView.forward.x, 0.f, playerView.forward.z});
-            const Vec3 hRight = normalize(Vec3{playerView.right.x, 0.f, playerView.right.z});
-            const float sx = dot(rel, hRight);
-            const float sy = -dot(rel, hFwd);
-            const float len = std::hypot(sx, sy);
-            if (len > .05f) {
-                state.hurtX = sx / len;
-                state.hurtY = sy / len;
+        MenuPage{mode, chosen, begun, modifier, pending}.present(state, mainMenu(), session, std::move(lines),
+                                                                 noticeLife > 0 ? notice : "");
+        bindings.useHint(state.message);
+        bindings.useHint(state.prompt);
+        if (state.flags & kHelpShown)
+            state.manual = bindings.manual();
+        state.preview = nullptr;
+        if (mode == Mode::Slots) {
+            state.lines = slots.rows();
+            state.menuHeading = slots.saving ? "SAVE GAME" : "LOAD GAME";
+            if (slots.saving) {
+                state.lines.erase(state.lines.begin(), state.lines.begin() + 2);
+                state.chosen -= 2;
             }
+            state.preview = slots.preview(chosen);
+            state.prompt = slots.confirm    ? "ENTER - OVERWRITE   ESC - CANCEL"
+                           : noticeLife > 0 ? notice
+                           : canSave        ? "LEFT RIGHT - SAVE / LOAD    ENTER - CHOOSE"
+                                            : "ENTER - LOAD   ESC - BACK";
         }
+        if (mode == Mode::Controls) {
+            state.menuHeading = "CONTROLS";
+            state.lines = bindings.lines();
+            state.prompt = bindings.listening ? "PRESS A KEY    ESC - CANCEL" : "ENTER - REBIND    ESC - BACK";
+        }
+        feedback.damageIndicator(state, playerView, photoMode);
         state.dofAperture = photoMode ? photo.aperture() : 0.f;
         state.dofFocus = photoMode ? photo.focus : 5.f;
         state.photoSamples = render->samplesPerPixel() + 1u;
@@ -1192,18 +1112,10 @@ void run(const Options &opt) {
             pace = 0;
             const auto surface = scene.footSurface(p);
             if (surface != StepSurface::Air)
-                sound.play(stepCue(surface), 0, move.walk ? .24f : 1.f);
+                sound.play(GameFeedback::stepCue(surface), 0, move.walk ? .24f : 1.f);
         }
         if (pendingSplash.z > 0 && state.waveSteps)
             sound.play(Cue::Splash);
-        // A door sounds when it starts to move or reverses.
-        for (std::size_t i = 0; i < doors.size(); i++) {
-            const float delta = station.lift[i] - beforeLifts[i];
-            const int direction = (delta > 0) - (delta < 0);
-            if (direction && direction != doorDirection[i])
-                hear(Cue::Gate, doorway(doors[i]), kLevelThemes[level].doorSound);
-            doorDirection[i] = direction;
-        }
         for (const PoolSurface &water : scene.pools) {
             if (water.room != room)
                 continue;
@@ -1256,6 +1168,8 @@ void run(const Options &opt) {
             }
             if (state.waveSteps)
                 pendingSplash = {};
+            if (benchmark)
+                benchmark->frame(now);
             ++displayFrames;
             ++count;
             if (capture && count == static_cast<unsigned>(opt.frames)) {
@@ -1263,8 +1177,22 @@ void run(const Options &opt) {
                 std::println("{} | {} x {} | {} frames | {} | {}", context->deviceName(), size.width, size.height,
                              count, pathTraced ? "path tracing" : "ray tracing",
                              computeTracer ? "compute BVH" : "hardware RT");
-                if (++shot >= std::max(opt.cameras.size(), opt.menus.size()))
+                ++shot;
+                if (shot < opt.benchmarkLevels.size()) {
+                    benchmark->report();
+                    const auto level = opt.benchmarkLevels[shot];
+                    if (scene.loadedLevel == level)
+                        benchmark.emplace();
+                    enterLevel(level);
+                    const auto &arrival = kArrivals[level];
+                    player.arrive(arrival.feet, arrival.yaw);
+                    station.tick(scene, player.position(), 0);
+                    resetFrameState();
+                } else if (shot >= std::max(opt.cameras.size(), opt.menus.size())) {
+                    if (benchmark)
+                        benchmark->report();
                     return;
+                }
                 if (!opt.menus.empty())
                     showCaptureMenu(opt.menus[shot]);
                 count = 0;

@@ -18,11 +18,12 @@
 #include <vector>
 
 class VulkanContext;
+struct VulkanPipelines;
 
 class Renderer {
   public:
     // `progress`, if given, is called now and then with the share of the setup that is done, 0 .. 1.
-    Renderer(const VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
+    Renderer(VulkanContext &context, const Scene &scene, const std::filesystem::path &shaderDirectory,
              std::function<void(float)> progress = {});
     ~Renderer();
     Renderer(const Renderer &) = delete;
@@ -30,7 +31,7 @@ class Renderer {
 
     // Traces one frame, resolves temporal AA / upscaling and presents it.
     bool render(const CameraView &view, VkExtent2D windowSize, const FrameState &state);
-    void captureBmp(const std::filesystem::path &path) const;
+    void captureBmp(const std::filesystem::path &path, Thumbnail *preview = nullptr) const;
 
     void resetAccumulation() { accumulatedFrames_ = 0; }
     void resetHistory() { hasPreviousView_ = false; }
@@ -106,10 +107,7 @@ class Renderer {
     bool fellBackToCompute_ = false;
 
     // Pipelines, sampler and ping-pong descriptor sets.
-    UniqueSampler historySampler_;
-    UniqueDescriptorSetLayout descriptorSetLayout_;
-    UniquePipelineLayout pipelineLayout_;
-    UniquePipeline pipeline_, bvhPipeline_, wavePipeline_, displayPipeline_;
+    std::shared_ptr<VulkanPipelines> programs_;
     Buffer shaderBindingTable_;
     VkStridedDeviceAddressRegionKHR raygenRegion_{};
     VkStridedDeviceAddressRegionKHR missRegion_{};

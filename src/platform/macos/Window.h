@@ -16,7 +16,8 @@ class Window {
     void waitForMessages();
     Input takeInput();
     bool captured() const;
-    bool held(HeldKey key) const;
+    bool keyHeld(int code) const;
+    SDL_Gamepad *gamepad();
     bool minimized() const;
     unsigned width() const;
     unsigned height() const;
@@ -36,6 +37,8 @@ class Window {
     struct ProgressSurface;
     void event(const SDL_Event &event);
     void paintProgress();
+    SDL_Gamepad *pad_{};
+    Uint64 nextProbe_{};
     SDL_Window *window_{};
     SDL_MetalView view_{};
     std::unique_ptr<ProgressSurface> progress_;

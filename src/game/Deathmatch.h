@@ -9,6 +9,12 @@
 struct Scene;
 class Station;
 
+struct ArenaRules {
+    int minutes = 10, bots = 5, skill = 1;
+    void change(int row, int direction);
+    std::vector<std::string> lines() const;
+};
+
 class Deathmatch {
   public:
     static constexpr int botCount = 5, participants = botCount + 1;
@@ -19,7 +25,9 @@ class Deathmatch {
     static constexpr float restUntil = 5.f, bodyLifetime = 6.6f;
     static constexpr double duration = 600;
     static constexpr std::array names{"YOU", "COBALT", "RUST", "JADE", "GOLD", "VIOLET"};
-    Deathmatch(const Scene &, int level, unsigned seed, bool infection = false);
+    Deathmatch(const Scene &, int level, unsigned seed, bool infection = false, ArenaRules rules = {});
+    int size() const { return active_; }
+    float transformation() const { return changing_[0]; }
     static constexpr double evacuation = 180, incubation = 8;
     [[nodiscard]] bool infected(int id) const { return infected_[id]; }
     [[nodiscard]] int humans() const;
@@ -30,6 +38,7 @@ class Deathmatch {
     [[nodiscard]] float trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victim) const;
     void hear(const Station &, const Scene &, int source, Vec3 at, float range);
     void damage(Station &, int victim, int shooter, float amount, std::optional<Vec3> from = {});
+    [[nodiscard]] bool playerWon() const;
     [[nodiscard]] std::string status() const;
     [[nodiscard]] std::vector<std::string> results() const;
     [[nodiscard]] Vec3 position(int id) const { return fighters_[id].feet; }
@@ -41,6 +50,9 @@ class Deathmatch {
 
   private:
     friend struct DeathmatchCheck;
+    [[nodiscard]] std::array<int, participants> standings() const;
+    int active_ = participants, skill_ = 1;
+    std::array<float, participants> changing_{};
     bool infection_{}, outbreak_{};
     std::array<bool, participants> infected_{};
     struct CoverMove {

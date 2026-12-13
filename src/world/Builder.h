@@ -107,6 +107,7 @@ class Builder {
         gpu::Lamp lamp;
     };
     void flush();
+    bool drawGroup_ = true;
 
     std::array<Mesh, Count> batches_;
     std::vector<Placed> lamps_;
@@ -157,6 +158,7 @@ void floorAround(Builder &, int room, Finish floor, float x0, float x1, float z0
 void wall(Builder &, int room, Side side, float base, Finish finish = Wall);
 // Frame, status lamps, labels and the sliding panel of door `id`.
 void portal(Builder &, int id);
+void buildExhibit(Builder &, Exhibit);
 
 // Text centred on `centre`, facing `n`.
 void label(Builder &, std::string_view text, Vec3 centre, Vec3 n, float pixel, Finish f = Mark);

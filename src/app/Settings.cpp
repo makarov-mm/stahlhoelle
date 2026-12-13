@@ -84,6 +84,8 @@ std::string_view aaName(AntiAliasing mode) {
 } // namespace
 
 void Settings::clamp() {
+    uiScale = std::clamp(uiScale, 75, 150);
+    language = std::clamp(language, Language::English, Language::German);
     mouseSensitivity = kSensitivity.snap(mouseSensitivity);
     fov = kFieldOfView.snap(fov);
     soundVolume = kVolume.snap(soundVolume);
@@ -158,6 +160,12 @@ bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
     case ShowFps:
         showFps = !showFps;
         break;
+    case InterfaceLanguage:
+        language = cycle(language, dir, Language::German);
+        break;
+    case UiScale:
+        uiScale = std::clamp(uiScale + dir * 5, 75, 150);
+        break;
     case ResetDefaults:
         if (toggle)
             *this = Settings{};
@@ -201,6 +209,9 @@ std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps)
     rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));
     rows.push_back(entry(CrosshairStyle, "CROSSHAIR", crosshairName(crosshair)));
     rows.push_back(entry(ShowFps, "SHOW FPS", onOff(showFps)));
+    rows.push_back(entry(InterfaceLanguage, "LANGUAGE", std::array{"ENGLISH", "RUSSIAN", "GERMAN"}[int(language)]));
+    rows.push_back(entry(UiScale, "UI SCALE", percent(uiScale)));
+    rows.emplace_back("CONTROLS");
     rows.emplace_back("RESET DEFAULTS");
     rows.emplace_back("BACK");
     return rows;
@@ -256,6 +267,10 @@ bool Settings::load(const fs::path &directory) {
             loaded.crosshair = static_cast<Crosshair>(std::clamp(value, 0, static_cast<int>(Crosshair::Off)));
         else if (key == "show_fps")
             loaded.showFps = value != 0;
+        else if (key == "language")
+            loaded.language = static_cast<Language>(value);
+        else if (key == "ui_scale")
+            loaded.uiScale = value;
         else if (key == "smooth_characters")
             loaded.smoothCharacters = value != 0;
     }
@@ -306,6 +321,7 @@ bool Settings::save(const fs::path &directory) const {
                        clean.fullscreen ? 1 : 0, clean.vsync ? 1 : 0, clean.computeBvh ? 1 : 0,
                        clean.pathTraced ? 1 : 0, static_cast<unsigned>(clean.antiAliasing), clean.renderScale,
                        clean.brightness, static_cast<unsigned>(clean.crosshair), clean.showFps ? 1 : 0);
+    out << std::format("language {}\nui_scale {}\n", int(clean.language), clean.uiScale);
     // Left out while the GPU decides, so that a new GPU gets its own default.
     if (clean.smoothCharacters)
         out << std::format("smooth_characters {}\n", *clean.smoothCharacters ? 1 : 0);

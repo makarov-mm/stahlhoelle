@@ -72,8 +72,10 @@ std::optional<Take> give(Loadout &kit, Item item) {
 }
 } // namespace
 
-Deathmatch::Deathmatch(const Scene &scene, int level, unsigned seed, bool infection)
-    : remaining(infection ? evacuation : duration), infection_(infection), rng_(seed),
+Deathmatch::Deathmatch(const Scene &scene, int level, unsigned seed, bool infection, ArenaRules rules)
+    : remaining(infection ? evacuation : 60. * std::clamp(rules.minutes, 1, 30)),
+      active_(infection ? participants : std::clamp(rules.bots, 1, botCount) + 1),
+      skill_(infection ? 1 : std::clamp(rules.skill, 0, 2)), infection_(infection), rng_(seed),
       reservoir_(level == levels::Reservoir && scene.pump.room >= 0) {
     if (reservoir_)
         perches_.push_back(scene.pump.overlook);
@@ -122,7 +124,7 @@ void Deathmatch::spawn(Station &s, int id) {
         float nearest = 1000;
         int nearbyFighters = 0, sameRoom = 0;
         const int room = (reservoir_ || quietSpawn) ? sectorAt(point) : -1;
-        for (int j = 0; j < participants; ++j)
+        for (int j = 0; j < active_; ++j)
             if (j != id && alive(j)) {
                 const float distance = length(point - position(j));
                 nearest = std::min(nearest, distance);
@@ -178,7 +180,7 @@ void Deathmatch::spawn(Station &s, int id) {
 
 float Deathmatch::trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victim) const {
     victim = -1;
-    for (int i = 0; i < participants; ++i) {
+    for (int i = 0; i < active_; ++i) {
         if (i == shooter || allies(i, shooter) || !alive(i))
             continue;
         const Vec3 at = position(i);
@@ -203,7 +205,7 @@ void Deathmatch::damage(Station &s, int victim, int shooter, float amount, std::
     if (!victim) {
         const std::optional<Vec3> source =
             from ? from
-                 : (shooter > 0 && shooter < participants ? std::optional<Vec3>{fighters_[shooter].feet} : std::nullopt);
+                 : (shooter > 0 && shooter < active_ ? std::optional<Vec3>{fighters_[shooter].feet} : std::nullopt);
         s.hurt(amount, source);
     } else {
         const float absorbed = std::min(f.kit.armour, amount * kArmourShare);
@@ -224,6 +226,8 @@ void Deathmatch::damage(Station &s, int victim, int shooter, float amount, std::
 void Deathmatch::fall(int id) {
     auto &f = fighters_[id];
     if (infection_ && outbreak_) {
+        if (!infected_[id])
+            changing_[id] = 3.4f;
         infected_[id] = true;
         if (humans() == 0)
             remaining = 0;
@@ -263,7 +267,7 @@ void Deathmatch::collect(Station &s, Scene &scene, float dt) {
         const auto i = supplies_[n];
         const auto &p = pickups[i];
         refill_[n] = std::max(0.f, refill_[n] - dt);
-        for (int id = 0; refill_[n] <= 0.f && id < participants; ++id) {
+        for (int id = 0; refill_[n] <= 0.f && id < active_; ++id) {
             if (infected(id) || !alive(id) || length(position(id) - p.at) > 1.1f)
                 continue;
             const Weapon before = s.loadout.weapon;
@@ -293,7 +297,7 @@ void Deathmatch::collect(Station &s, Scene &scene, float dt) {
 void Deathmatch::hear(const Station &s, const Scene &scene, int source, Vec3 at, float range) {
     if (finished())
         return;
-    for (int id = 1; id < participants; ++id) {
+    for (int id = 1; id < active_; ++id) {
         auto &f = fighters_[id];
         if (id == source || allies(id, source) || !alive(id) || length(at - f.feet) > range ||
             (f.target >= 0 && alive(f.target) && sees(scene, f, fighters_[f.target])))
@@ -448,7 +452,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
         float best = 1e9f;
         Vec3 goal = f.feet;
         CandidateRoute candidate;
-        for (int j = 0; j < participants; ++j) {
+        for (int j = 0; j < active_; ++j) {
             if (id == j || allies(id, j) || !alive(j))
                 continue;
             const float distance = length(position(j) - f.feet);
@@ -460,7 +464,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
         }
         if (infected(id) && f.target < 0) {
             float nearest = 1.e9f;
-            for (int j = 0; j < participants; ++j) {
+            for (int j = 0; j < active_; ++j) {
                 const float distance = length(f.feet - position(j));
                 if (!infected(j) && alive(j) && distance < nearest) {
                     nearest = distance;
@@ -589,7 +593,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
         f.memory = 4.f;
         firingLane = facing(f.yaw, heading) > .98f;
         f.aimTime = firingLane ? f.aimTime + dt : 0.f;
-        if (!f.cover && firingLane && f.aimTime >= .12f && f.reload <= 0) {
+        if (!f.cover && firingLane && f.aimTime >= std::array{.34f, .12f, .06f}[skill_] && f.reload <= 0) {
             if (!f.kit.ready(f.kit.weapon)) {
                 f.kit.weapon = Weapon::Axe;
                 for (std::size_t j = 1; j < guns.size(); ++j)
@@ -599,12 +603,13 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
             const auto &gun = gunOf(f.kit.weapon);
             if (gun.fire != Fire::Melee || distance < 1.8f) {
                 const Vec3 side = normalize(Vec3{-heading.z, 0, heading.x});
-                std::uniform_real_distribution<float> error(-.065f, .065f);
+                const float spread = std::array{.14f, .065f, .035f}[skill_];
+                std::uniform_real_distribution<float> error(-spread, spread);
                 CameraView aim{
                     .eye = eye, .forward = normalize(heading + side * error(rng_)), .right = side, .up = {0, 1, 0}};
                 s.discharge(scene, aim, f.kit.weapon, id);
                 f.kit.rounds(gun.ammo) -= gun.perShot;
-                f.reload = gun.reload + .10f;
+                f.reload = gun.reload + std::array{.3f, .10f, .04f}[skill_];
                 if (!f.cover && id == 2 && gun.fire != Fire::Melee && ++f.burstShots >= 2 && f.detour <= 0) {
                     f.burstShots = 0;
                     const float hand = (rng_() & 1u) ? 1.f : -1.f;
@@ -642,7 +647,7 @@ void Deathmatch::bot(Station &s, Scene &scene, int id, float dt) {
             f.feet + normalize(direction) * std::min(length(direction), (infected(id) ? 6.7f : 4.8f) * dt);
         if (next == f.feet || !scene.navigation->walkable(f.feet, next, radius))
             return false;
-        for (int j = 0; j < participants; ++j) {
+        for (int j = 0; j < active_; ++j) {
             if (j == id || !alive(j))
                 continue;
             const float distance = length(next - position(j));
@@ -668,7 +673,7 @@ void Deathmatch::tick(Station &s, Scene &scene, Vec3 player, float dt) {
     if (!started_) {
         for (auto &f : fighters_)
             f.respawn = 1;
-        for (int id = 0; id < participants; ++id)
+        for (int id = 0; id < active_; ++id)
             spawn(s, id);
         started_ = true;
     } else if (!playerSpawn) {
@@ -690,6 +695,7 @@ void Deathmatch::tick(Station &s, Scene &scene, Vec3 player, float dt) {
         outbreak_ = true;
         const int carrier = std::uniform_int_distribution<int>(1, botCount)(rng_);
         infected_[carrier] = true;
+        changing_[carrier] = .9f;
         auto &f = fighters_[carrier];
         f.kit = Loadout{};
         f.kit.health = 260;
@@ -703,8 +709,9 @@ void Deathmatch::tick(Station &s, Scene &scene, Vec3 player, float dt) {
     if (s.dead && alive(0)) {
         fall(0);
     }
-    for (int id = 0; id < participants; ++id) {
+    for (int id = 0; id < active_; ++id) {
         auto &f = fighters_[id];
+        changing_[id] = std::max(0.f, changing_[id] - dt);
         f.shield = std::max(0.f, f.shield - dt);
         if (f.respawn > 0) {
             f.respawn -= dt;
@@ -727,6 +734,13 @@ void Deathmatch::tick(Station &s, Scene &scene, Vec3 player, float dt) {
             Placement mutant = pose;
             mutant.shown = pose.shown && infected(id);
             if (mutant.shown) {
+                const float t = changing_[id] / .9f;
+                if (t > 0 && t <= 1) {
+                    mutant.y = mutant.y * (1.f - .60f * t);
+                    mutant.x = mutant.x * (1.f + .25f * t);
+                    mutant.z = mutant.z * (1.f + .25f * t);
+                    mutant.origin.x += .06f * t * std::sin(t * 60);
+                }
                 const auto &breed = breedOf(Kind::Zombie);
                 const Act act = f.moving ? Act::Run : Act::Stand;
                 mutant.frame = breed.first(act) + unsigned(s.elapsed * 30) % (breed.clip(act).count * kSubFrames);
@@ -744,7 +758,9 @@ void Deathmatch::tick(Station &s, Scene &scene, Vec3 player, float dt) {
     collect(s, scene, dt);
 }
 
-int Deathmatch::humans() const { return static_cast<int>(std::ranges::count(infected_, false)); }
+int Deathmatch::humans() const {
+    return static_cast<int>(std::ranges::count(std::span{infected_}.first(active_), false));
+}
 
 std::string Deathmatch::status() const {
     const int seconds = static_cast<int>(std::ceil(remaining));
@@ -757,23 +773,32 @@ std::string Deathmatch::status() const {
     return std::format("DEATHMATCH  {}:{:02}   FRAGS {}", seconds / 60, seconds % 60, frags(0));
 }
 
-std::vector<std::string> Deathmatch::results() const {
+std::array<int, Deathmatch::participants> Deathmatch::standings() const {
     std::array<int, participants> order{};
     std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    std::stable_sort(order.begin(), order.begin() + active_, [&](int a, int b) {
         if (frags(a) != frags(b))
             return frags(a) > frags(b);
         return fighters_[a].deaths < fighters_[b].deaths;
     });
+    return order;
+}
+
+bool Deathmatch::playerWon() const {
+    return finished() && (infection_ ? infected(0) == (humans() == 0) : standings().front() == 0);
+}
+
+std::vector<std::string> Deathmatch::results() const {
+    const auto order = standings();
     std::vector<std::string> lines{"DEATHMATCH RESULTS", "NAME           FRAGS   DEATHS"};
     if (infection_) {
         lines[0] = humans() ? "SURVIVORS EVACUATED" : "INFECTION SPREAD";
         lines[1] = "CREW             STATUS";
-        for (int i : order)
+        for (int i : std::span{order}.first(active_))
             lines.push_back(std::format("{:<12} {:>10}", names[i], infected(i) ? "INFECTED" : "HUMAN"));
         return lines;
     }
-    for (int i : order)
+    for (int i : std::span{order}.first(active_))
         lines.push_back(std::format("{:<12} {:>5} {:>8}", names[i], frags(i), fighters_[i].deaths));
     return lines;
 }

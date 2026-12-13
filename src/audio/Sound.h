@@ -51,11 +51,13 @@ enum class Cue {
     Pain,
     Fall,
     Attack,
+    Siren,
     Count
 };
 
 class Sound {
   public:
+    void combat(float intensity) { combat_.store(intensity); }
     // Loads the recordings from `assets`/sounds and the music from `assets`/music. A silent instance (`live`
     // false) accepts every call and plays nothing.
     Sound(bool live, const std::filesystem::path &assets);
@@ -101,6 +103,7 @@ class Sound {
     SceneryAudio scenery_;
     std::atomic<bool> muted{};
     std::atomic<float> sfxVolume_{1.f};
+    std::atomic<float> combat_{};
     std::atomic<float> musicVolume_{1.f};
     std::jthread thread; // last member: it stops and joins before the rest is destroyed
 };

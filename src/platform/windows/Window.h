@@ -45,7 +45,7 @@ public:
     [[nodiscard]] UINT height() const;
     bool confirmRestart();
     bool minimized() const { return IsIconic(hwnd_); }
-    bool held(HeldKey key) const;
+    bool keyHeld(int code) const;
     void warnSave(const char *message) const;
     void captureMouseIfFocused();
     // Covers the whole monitor without a frame, or goes back to the window it was.

@@ -113,6 +113,7 @@ struct Combat {
 class Garrison {
   public:
     // A wave reuses this level's preloaded model slots and leaves all other patrols dormant.
+    bool releaseSpecimen(const Scene &, Vec3 at, Combat &);
     unsigned wave(Scene &, Vec3 player, int level, unsigned number, bool bossRush);
     [[nodiscard]] unsigned remaining(int level) const;
     [[nodiscard]] float bossHealth() const { return boss_ ? std::max(0.f, enemies_[*boss_].health / bossMax_) : 0.f; }
@@ -145,7 +146,7 @@ class Garrison {
         Vec3 feet;
         float radius, height;
     };
-    [[nodiscard]] std::vector<Body> standing(int level) const;
+    void appendStanding(int level, std::vector<Body> &bodies) const;
 
   private:
     friend class Checkpoint;

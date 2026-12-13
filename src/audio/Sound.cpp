@@ -60,6 +60,9 @@ struct Timbre {
 
 Timbre timbre(Cue cue, double age) {
     switch (cue) {
+    case Cue::Siren:
+        // The integral of the pitch sweep is used as phase by the synthesizer below.
+        return {.hz = 390 + 130 * age, .decay = 1.6, .rough = .035, .volume = .16};
     case Cue::Gate:
         return {.hz = 54 + 36 * std::sin(age * 4), .decay = 3.6, .rough = .78};
     case Cue::Trickle:
@@ -294,6 +297,7 @@ void Sound::mix(std::stop_token stop) {
     unsigned seed = 27843;
     std::uint64_t frame = 0;
     double lowpass = 0, air = 0, phases[3]{};
+    double tension = 0;
     float gain = 0, sfxLevel = sfxVolume_.load(), musicLevel = musicVolume_.load();
 
     while (ready && !stop.stop_requested()) {
@@ -326,6 +330,7 @@ void Sound::mix(std::stop_token stop) {
             scenery_.render(listener, scenery, kRate);
             const bool silent = muted;
             const float targetSfx = sfxVolume_.load();
+            const float targetCombat = combat_.load();
             const float targetMusic = musicVolume_.load();
             if (const int next = wanted; next != piece) {
                 piece = next;
@@ -369,6 +374,18 @@ void Sound::mix(std::stop_token stop) {
                         l += (std::sin(p) + .14 * std::sin(2 * p + .23 * std::sin(t * .19))) * .024 * env;
                         r += (std::sin(p + .27 * std::sin(t * .16 + k)) + .13 * std::sin(2 * p)) * .024 * env;
                     }
+                }
+                // Keep the percussion clock running under the score so entrances stay on beat.
+                tension += (targetCombat - tension) * .00012;
+                if (tension > .001 && musicLevel > 0) {
+                    constexpr double beat = 60. / 126.;
+                    const double u = std::fmod(t, beat);
+                    const double kick = std::sin(kTau * (48 * u + 1.6 * (1 - std::exp(-42 * u)))) * std::exp(-10 * u);
+                    const double v = std::fmod(t, beat * .5);
+                    const double tick = std::sin(kTau * 690 * v) * std::sin(kTau * 947 * v) * std::exp(-51 * v);
+                    const double groove = tension * musicLevel * (.086 * kick + .047 * tension * tick);
+                    l += groove;
+                    r += groove;
                 }
                 // Noise through two one-pole filters: the air of the room and the body of the effects.
                 seed = 1664525u * seed + 1013904223u;

@@ -288,6 +288,29 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
     return min(sum,vec3(16));
 }
 // Approximate single scattering around the practicals; clip the integral at the first surface.
+// Integrate a finite column only where the camera ray crosses the local bounding sphere.
+float columnDensity(vec3 o,vec3 d,float farT,vec3 origin,bool steam){
+    vec3 axis=steam?vec3(.86,-.41,.2):vec3(.10,-1.,.04);
+    float h=steam?1.85:3.85;
+    vec3 delta=origin+axis*(h*.5)-o;
+    float mid=dot(delta,d),radius=h*.66;
+    float disc=radius*radius-dot(delta,delta)+mid*mid;
+    if(disc<=0.)return 0.;
+    float begin=max(0.,mid-sqrt(disc)),end=min(farT,mid+sqrt(disc));
+    if(end<=begin)return 0.;
+    float stepT=(end-begin)/10.,sum=0.;
+    for(int i=0;i<10;++i){
+        vec3 p=o+d*(begin+(float(i)+.5)*stepT)-origin;
+        float z=dot(p,axis);
+        if(z<=0.||z>h)continue;
+        vec3 offset=p-axis*z;
+        if(steam)offset.y+=.12*sin(7.*z-hud.vent.w*5.)-.19*z*z;
+        float width=steam?.065+.17*z:.32+.24*z;
+        float u=max(0.,1.-dot(offset,offset)/(width*width));
+        sum+=u*u*(1.-z/h)*(steam?.7+.3*sin(13.*z-8.*hud.vent.w):1.);
+    }
+    return sum*stepT;
+}
 vec3 scattering(vec3 o,vec3 d,float farT) {
     vec3 sum=vec3(0);
     for(uint i=uint(frame.effects.y);i<frame.counters.w;i++){
@@ -347,6 +370,12 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng);
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
+    float visibleT=first.t<0.?120.:first.t;
+    if(hud.shaft.w>0.)color+=vec3(.07,.105,.14)*hud.shaft.w*columnDensity(o,d,visibleT,hud.shaft.xyz,false);
+    if(hud.vent.w>0.){
+        float vapor=columnDensity(o,d,visibleT,hud.vent.xyz,true);
+        color=mix(color,vec3(.46,.51,.54),1.-exp(-vapor*2.4));
+    }
     color=gas.rgb+(1.-gas.a)*color;
     uint history=pt?min(frame.counters.x,8191u):(dof?min(frame.counters.x,63u):(taa?0u:min(frame.counters.x,4u)));
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));

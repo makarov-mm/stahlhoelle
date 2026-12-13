@@ -378,9 +378,7 @@ struct Checkpoint::Writer {
     }
 };
 
-Checkpoint::Checkpoint(const fs::path &dir,
-                       std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion)> rebuild)
-    : rebuild_(std::move(rebuild)) {
+Checkpoint::Checkpoint(const fs::path &dir, Rebuild rebuild) : rebuild_(std::move(rebuild)) {
     if (dir.empty())
         return;
     file_ = dir / L"base.sav";
@@ -474,6 +472,9 @@ bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     fields(write, snapshot.player, snapshot.station, snapshot.format);
     if (!simulation(write, snapshot.player, snapshot.station, snapshot.format) || !snapshot.world.fields(write))
         return false;
+    const auto &s = snapshot.station;
+    if (s.brokenLights_ || s.openPods_)
+        values << "FX1 " << s.brokenLights_ << ' ' << s.openPods_ << ' ';
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
         return false;
@@ -606,6 +607,13 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (!values || !valid)
         return false;
     values >> std::ws;
+    if (full && !values.eof()) {
+        std::string tag;
+        if (!(values >> tag >> s.brokenLights_ >> s.openPods_) || tag != "FX1" || s.brokenLights_ >> kLevels ||
+            s.openPods_ > 3)
+            return false;
+        values >> std::ws;
+    }
     if (!values.eof())
         return false;
     if (p.ladderDirection_ < -1 || p.ladderDirection_ > 1 || s.loadout.weapon >= Weapon::Count ||
@@ -640,13 +648,13 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
             const float oldMachineTime = scene.machineTime;
             bool applied = false;
             try {
-                rebuild_(savedSeed, savedSkill, layout, format);
+                rebuild_(savedSeed, savedSkill, layout, format, p.position());
                 applied = applyImage();
             } catch (const std::logic_error &) {
                 // Inconsistent generation decisions in the candidate slot.
             }
             if (!applied) {
-                rebuild_(oldSeed, oldSkill, oldRolls, oldLayout);
+                rebuild_(oldSeed, oldSkill, oldRolls, oldLayout, player.position());
                 if (!previous.apply(scene))
                     throw std::logic_error("Could not reconstruct the active campaign");
                 scene.flashes = oldFlashes;
@@ -675,6 +683,9 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         }
         s.props_.items_ = std::move(saved);
         scene.flashes.clear();
+        scene.brokenLights = s.brokenLights_;
+        scene.openPods = s.openPods_;
+        scene.cableAngle = 0;
         scene.machineTime = s.elapsed;
         scene.setPumpDepth(s.pumpDepth());
         scene.setPour(s.pourProgress);
@@ -684,7 +695,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     }
     // These formats have no world image. Start with clean actors, lifts and effects.
     if (rebuild_)
-        rebuild_(0, Difficulty::Normal, {}, LayoutVersion::Wings);
+        rebuild_(0, Difficulty::Normal, {}, LayoutVersion::Wings, p.position());
     else if (difficulty != Difficulty::Normal || campaignSeed != 0 || currentLayout != LayoutVersion::Wings)
         return false;
     if (legacy) {

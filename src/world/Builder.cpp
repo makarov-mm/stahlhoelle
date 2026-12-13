@@ -78,6 +78,7 @@ void Builder::group(int next, Motion movement, int other, unsigned slot, Vec3 ce
     flush();
     room = next;
     lastRoom_ = other < 0 ? next : other;
+    drawGroup_ = scene.includes(room) || scene.includes(lastRoom_);
     motion_ = movement;
     index_ = slot;
     pivot_ = centre;
@@ -88,6 +89,8 @@ void Builder::triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 n) {
 }
 
 void Builder::triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 na, Vec3 nb, Vec3 nc) {
+    if (!drawGroup_)
+        return;
     Mesh &mesh = batches_[f];
     const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
     mesh.vertices.insert(mesh.vertices.end(), {{a, na}, {b, nb}, {c, nc}});
@@ -95,6 +98,8 @@ void Builder::triangle(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 na, Vec3 nb, Vec3 
 }
 
 void Builder::quad(Finish f, Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+    if (!drawGroup_)
+        return;
     Mesh &mesh = batches_[f];
     const auto start = static_cast<std::uint32_t>(mesh.vertices.size());
     const Vec3 n = normalize(cross(b - a, c - a));
@@ -110,6 +115,8 @@ void Builder::box(Finish f, Vec3 center, Vec3 size, bool solid) {
             scene.metalDecks.push_back(scene.collision.size());
         block(l, h);
     }
+    if (!drawGroup_)
+        return;
     quad(f, {l.x, h.y, l.z}, {l.x, h.y, h.z}, {h.x, h.y, h.z}, {h.x, h.y, l.z});
     quad(f, {l.x, l.y, l.z}, {h.x, l.y, l.z}, {h.x, l.y, h.z}, {l.x, l.y, h.z});
     quad(f, {l.x, l.y, h.z}, {h.x, l.y, h.z}, {h.x, h.y, h.z}, {l.x, h.y, h.z});
@@ -119,6 +126,8 @@ void Builder::box(Finish f, Vec3 center, Vec3 size, bool solid) {
 }
 
 void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
+    if (!drawGroup_)
+        return;
     sides = std::max(sides, 10);
     const Vec3 axis = normalize(b - a);
     const Vec3 u = normalize(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * radius;
@@ -141,6 +150,8 @@ void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
 }
 
 void Builder::sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right) {
+    if (!drawGroup_)
+        return;
     const Vec3 down{0, -pixel, 0}, step = right * pixel;
     for (const char c : text) {
         // The font starts at the space character; anything outside it is left blank.
@@ -189,7 +200,7 @@ void Builder::flush() {
         scene.instances.push_back({static_cast<std::uint32_t>(scene.meshes.size()), color, gloss, material, mask,
                                    motion_, room, lastRoom_,
                                    index_, pivot_});
-        scene.meshes.push_back(std::exchange(batches_[i], {}));
+        scene.meshes.push_back(std::make_shared<Mesh>(std::exchange(batches_[i], {})));
     }
 }
 

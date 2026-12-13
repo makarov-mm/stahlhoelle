@@ -92,6 +92,7 @@ class Station {
   private:
     friend class Checkpoint;
     friend class Deathmatch;
+    friend struct Challenge;
     struct Flash {
         Vec3 at, rgb;
         float life{}, span = 1; // seconds left; seconds it lasts
@@ -134,8 +135,14 @@ class Station {
     std::array<Missile, kRockets> missiles_{};
     std::array<Pack, kPacks> packs_{};
     std::vector<Vec3> detonations_;
+    // Transient contact lists, reused between physics steps and excluded from checkpoint data.
+    std::vector<Props::Walker> walkers_;
+    std::vector<Garrison::Body> standing_;
     std::vector<Vec3> trodden_; // where the enemies stood a tick ago
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
+    void updateRig(Scene &, Vec3 feet, Vec3 velocity, float dt);
+    unsigned brokenLights_{}, openPods_{};
+    float swing_{}, swingRate_{}, incubation_{};
     unsigned marks_{}, shots_{}, flashHead_{}, packHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians
     float speed_{};                                 // of the player over the ground, m/s

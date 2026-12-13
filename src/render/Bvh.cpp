@@ -223,14 +223,14 @@ float hitAabb(const gpu::BvhNode &node, Vec3 o, Vec3 invD, float tMin, float tMa
 
 } // namespace
 
-BvhScene::BvhScene(std::span<const Mesh> meshes) {
+BvhScene::BvhScene(std::span<const SharedMesh> meshes) {
     static_assert(sizeof(gpu::BvhNode) == 32);
     static_assert(sizeof(gpu::BvhTri) == 48);
     static_assert(sizeof(gpu::BvhInstance) == 112);
 
     std::size_t indexCount = 0;
-    for (const Mesh &mesh : meshes)
-        indexCount += mesh.indices.size();
+    for (const auto &mesh : meshes)
+        indexCount += mesh->indices.size();
     meshes_.resize(meshes.size());
     blasNodes_.reserve(indexCount / 2 + 64);
     triangles_.reserve(indexCount / 3);
@@ -239,7 +239,7 @@ BvhScene::BvhScene(std::span<const Mesh> meshes) {
     std::vector<gpu::BvhTri> rawTris;
 
     for (std::size_t m = 0; m < meshes.size(); ++m) {
-        const Mesh &mesh = meshes[m];
+        const Mesh &mesh = *meshes[m];
         const auto triCount = static_cast<std::uint32_t>(mesh.indices.size() / 3);
         if (triCount == 0)
             continue;

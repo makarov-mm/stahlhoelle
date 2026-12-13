@@ -1,7 +1,8 @@
 #include "assets/WallPanels.h"
+#include "assets/AssetCache.h"
+#include "assets/Skin.h"
 #include "levels/LevelThemes.h"
 #include "world/Scene.h"
-#include "assets/Skin.h"
 
 #include <algorithm>
 #include <array>
@@ -56,13 +57,6 @@ std::vector<std::uint32_t> readPixels(const std::filesystem::path &path, unsigne
     return pixels;
 }
 #endif
-Skin appendPanel(Scene &scene, const std::vector<std::uint32_t> &pixels, unsigned w, unsigned h) {
-    constexpr unsigned kPanelScale = 4;
-    const auto refined = refineRgba(pixels, w, h, kPanelScale);
-    Skin skin{static_cast<std::uint32_t>(scene.texels.size()), w * kPanelScale, h * kPanelScale};
-    scene.texels.insert(scene.texels.end(), refined.begin(), refined.end());
-    return skin;
-}
 #ifdef _WIN32
 struct Apartment {
     HRESULT status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -74,7 +68,7 @@ struct Apartment {
 #endif
 } // namespace
 
-void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
+void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache) {
 #ifdef _WIN32
     Apartment apartment;
     ComPtr<IWICImagingFactory> factory;
@@ -85,14 +79,24 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
     const auto decode = readPixels;
 #endif
     constexpr std::array names{"comp1_4", "aqmetl01", "grk_arch_tcap", "plank4", "gig1_skull", "aqconc03"};
-    std::array<Skin, names.size()> skins;
-    for (std::size_t i = 0; i < skins.size(); ++i) {
-        unsigned w{}, h{};
-        auto pixels = decode(assets / "panels" / (std::string(names[i]) + ".png"), w, h);
-        skins[i] = appendPanel(scene, pixels, w, h);
-    }
+    std::array<Skin, names.size()> skins{};
     for (int id = sector::signalRelay; id < std::ssize(sectors); ++id) {
+        if (!scene.includes(id))
+            continue;
         const Sector &s = sectors[id];
+        const auto index = kLevelThemes[s.level].wallPanel;
+        if (!skins[index].width) {
+            const std::string name = names[index];
+            auto it = cache.panels.find(name);
+            if (it == cache.panels.end()) {
+                constexpr unsigned scale = 4;
+                unsigned w{}, h{};
+                auto pixels = decode(assets / "panels" / (name + ".png"), w, h);
+                AssetCache::Surface surface{w * scale, h * scale, refineRgba(pixels, w, h, scale)};
+                it = cache.panels.emplace(name, std::move(surface)).first;
+            }
+            skins[index] = it->second.append(scene);
+        }
         const float side = s.compound() && s.bay.x1 == s.x1 ? -1.f : 1.f;
         Vec3 at{side > 0 ? s.x0 + .30f : s.x1 - .30f, s.compound() ? s.roof - 1.3f : 4.6f,
                       s.compound() ? s.bay.centre().z
@@ -114,7 +118,7 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets) {
                                    .motion = Motion::Fixed,
                                    .firstRoom = id,
                                    .lastRoom = id,
-                                   .skin = skins[kLevelThemes[s.level].wallPanel]});
-        scene.meshes.push_back(std::move(mesh));
+                                   .skin = skins[index]});
+        scene.meshes.push_back(std::make_shared<Mesh>(std::move(mesh)));
     }
 }

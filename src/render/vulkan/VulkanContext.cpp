@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <format>
+#include <fstream>
 #include <optional>
 #include <print>
 #include <span>
@@ -149,6 +151,94 @@ VulkanContext::VulkanContext(HINSTANCE instance, HWND window, bool allowHardware
                                                    .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
                                                    .commandBufferCount = 1};
     check(vkAllocateCommandBuffers(device(), &allocateInfo, &commandBuffer_));
+}
+
+namespace {
+constexpr std::size_t kMaxCacheBytes = 128u << 20;
+
+// Reject interrupted writes, stale driver data and files from another GPU.
+std::uint64_t cacheHash(std::span<const char> bytes) {
+    std::uint64_t hash = 14695981039346656037ull;
+    for (unsigned char c : bytes)
+        hash = (hash ^ c) * 1099511628211ull;
+    return hash;
+}
+
+std::vector<char> readPipelineCache(const std::filesystem::path &file, VkPhysicalDevice gpu) {
+    std::ifstream in(file, std::ios::binary);
+    std::uint32_t driver{};
+    std::uint64_t size{}, hash{};
+    if (!in.read(reinterpret_cast<char *>(&driver), sizeof driver) ||
+        !in.read(reinterpret_cast<char *>(&size), sizeof size) ||
+        !in.read(reinterpret_cast<char *>(&hash), sizeof hash) || size < sizeof(VkPipelineCacheHeaderVersionOne) ||
+        size > kMaxCacheBytes)
+        return {};
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(gpu, &props);
+    if (driver != props.driverVersion)
+        return {};
+    std::vector<char> bytes(size);
+    if (!in.read(bytes.data(), bytes.size()) || cacheHash(bytes) != hash)
+        return {};
+    VkPipelineCacheHeaderVersionOne header{};
+    std::memcpy(&header, bytes.data(), sizeof header);
+    if (header.headerSize != sizeof header || header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
+        header.vendorID != props.vendorID || header.deviceID != props.deviceID ||
+        std::memcmp(header.pipelineCacheUUID, props.pipelineCacheUUID, VK_UUID_SIZE) != 0)
+        return {};
+    return bytes;
+}
+} // namespace
+
+void VulkanContext::openPipelineCache(const std::filesystem::path &file) {
+    if (file.empty())
+        return;
+    cacheFile_ = file;
+    const auto bytes = readPipelineCache(file, physicalDevice_);
+    VkPipelineCacheCreateInfo info{.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
+                                   .initialDataSize = bytes.size(),
+                                   .pInitialData = bytes.empty() ? nullptr : bytes.data()};
+    VkPipelineCache cache{};
+    if (vkCreatePipelineCache(device(), &info, nullptr, &cache) != VK_SUCCESS) {
+        info.initialDataSize = 0;
+        info.pInitialData = nullptr;
+        if (vkCreatePipelineCache(device(), &info, nullptr, &cache) != VK_SUCCESS)
+            return;
+    }
+    pipelineCache_ = {device(), cache};
+}
+
+void VulkanContext::savePipelineCache() const {
+    if (!pipelineCache_.get())
+        return;
+    std::size_t size{};
+    if (vkGetPipelineCacheData(device(), pipelineCache_, &size, nullptr) != VK_SUCCESS ||
+        size <= sizeof(VkPipelineCacheHeaderVersionOne) || size > kMaxCacheBytes)
+        return;
+    std::vector<char> bytes(size);
+    if (vkGetPipelineCacheData(device(), pipelineCache_, &size, bytes.data()) != VK_SUCCESS)
+        return;
+    bytes.resize(size);
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(physicalDevice_, &props);
+    const auto hash = cacheHash(bytes);
+    const std::uint64_t count = bytes.size();
+    std::error_code ec;
+    std::filesystem::create_directories(cacheFile_.parent_path(), ec);
+    auto temp = cacheFile_;
+    temp += std::format(".{}.tmp", GetCurrentProcessId());
+    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+    if (!out)
+        return;
+    out.write(reinterpret_cast<const char *>(&props.driverVersion), sizeof props.driverVersion);
+    out.write(reinterpret_cast<const char *>(&count), sizeof count);
+    out.write(reinterpret_cast<const char *>(&hash), sizeof hash);
+    out.write(bytes.data(), bytes.size());
+    out.close();
+    if (out)
+        std::filesystem::rename(temp, cacheFile_, ec);
+    if (!out || ec)
+        std::filesystem::remove(temp, ec);
 }
 
 void VulkanContext::createInstance() {

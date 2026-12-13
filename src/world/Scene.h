@@ -25,6 +25,8 @@ struct Mesh {
     std::vector<std::uint32_t> indices;
 };
 
+using SharedMesh = std::shared_ptr<const Mesh>;
+
 // The picture stretched over a model: `width` x `height` texels starting at Scene::texels[first].
 struct Skin {
     std::uint32_t first{}, width{}, height{};
@@ -33,12 +35,20 @@ struct Skin {
 // How the renderer places an instance every frame.
 enum class Motion {
     Fixed,
+    Mission,
     Rotor, // the intake turbine
     Fan,   // spins about the Z axis through Instance::pivot
     Lift,
     Machine,
+    Pendant,
+    Cable,
+    Capsule,
     Decoration, // render-only motion in the local frame of an exhibit
-    PumpWater, PumpGate, PourSurface, PourBarrier, PourStream,
+    PumpWater,
+    PumpGate,
+    PourSurface,
+    PourBarrier,
+    PourStream,
     Door,  // rises by the lift of door Instance::motionIndex
     Placed // follows Scene::placements[Instance::motionIndex] and shows only while that shows Instance::frame
 };
@@ -80,6 +90,7 @@ struct Decoration {
     Placement frame;
     Sample sample;
     float phase;
+    unsigned podMask{};
     [[nodiscard]] Placement pose(float seconds, Vec3 playerEye) const;
 };
 
@@ -119,11 +130,29 @@ inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = gpu::k
 // Puff placements encode cooling in the frame number, independently of mesh animation.
 inline constexpr unsigned kPuffAges = 256;
 
+// Render-only objects have no save-slot IDs. Their poses are rebuilt from mode rules.
+enum class Exhibit : unsigned { Shop, Generator, Container, Ring, Column, Spark, Debris, Count };
 struct Scene {
+    struct ServiceRig {
+        int room = -1;
+        Vec3 lamp{};
+    };
+    std::array<ServiceRig, kLevels> rigs{};
+    std::array<Vec3, 2> pods{};
+    unsigned brokenLights{}, openPods{};
+    float cableAngle{};
+    unsigned decalSlot(unsigned base, unsigned capacity, unsigned &cursor, Vec3 at) const;
+
+    static constexpr unsigned exhibitCount = 16;
+    std::array<Placement, exhibitCount> exhibits{};
+
     // ---- Things that move: written by the game every tick ----
     std::vector<Placement> placements;
     Slots slots;
     int arenaLevel = -1;
+    // Negative only for whole-campaign verification and multi-level camera scripts.
+    int loadedLevel = -1;
+    [[nodiscard]] bool includes(int room) const { return loadedLevel < 0 || sectors[room].level == loadedLevel; }
     SectorSet arenaRooms = ~SectorSet{};
     struct PumpHall {
         int room = -1;
@@ -199,7 +228,7 @@ struct Scene {
     gpu::vec4 activeTerminal{};
     std::vector<Prop> props;
     std::vector<Box> lava; // whoever stands in one of these burns
-    std::vector<Mesh> meshes;
+    std::vector<SharedMesh> meshes;
     std::vector<Instance> instances;
     std::vector<std::uint32_t> texels; // the skins of all models, 0xAABBGGRR in sRGB
     std::vector<Box> collision;

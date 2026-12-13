@@ -205,6 +205,11 @@ void indexCampaign(Difficulty skill) {
     spawnRooms.resize(spawns.size());
     std::ranges::transform(spawns, spawnRooms.begin(), [](const Spawn &s) { return sectorAt(s.post); });
     std::ranges::transform(pickups, pickupRooms.begin(), [](const Pickup &p) { return sectorAt(p.at); });
+    // Furnishing uses the unadjusted positions even if the player has since changed floors.
+    for (auto &sites : plannedPickupSites)
+        sites.clear();
+    for (std::size_t i = 0; i < pickups.size(); ++i)
+        plannedPickupSites[pickupRooms[i]].push_back(pickups[i].at);
     for (auto &level : levelPatrols)
         level.clear();
     for (std::size_t i = 0; i < spawns.size(); ++i)

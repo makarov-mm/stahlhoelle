@@ -32,7 +32,8 @@ unsigned Garrison::wave(Scene &scene, Vec3 player, int level, unsigned number, b
             return (spawns[i].kind == champion ? 1000.f : 0.f) + breedOf(spawns[i].kind).health;
         });
     }
-    const unsigned count = bossRush ? 1 + (number - 1) / 2 : std::min(16u, 3 + number);
+    const bool surge = !boss && number % 3 == 0;
+    const unsigned count = bossRush ? 1 + (number - 1) / 2 : std::min(16u, 3 + number + (surge ? 2u : 0u));
     const int room = sectorAt(player);
     std::vector<Vec3> used;
     for (auto i : slots) {
@@ -61,7 +62,7 @@ unsigned Garrison::wave(Scene &scene, Vec3 player, int level, unsigned number, b
             enemy.mode = Mode::Hunt;
             enemy.picture = breed.first(Act::Run);
             enemy.cooldown = .85f;
-            enemy.health = breed.health * (1.f + .10f * float(number - 1));
+            enemy.health = breed.health * (1.f + .10f * float(number - 1)) * (surge ? 1.25f : 1.f);
             if (boss && used.empty()) {
                 boss_ = i;
                 bossMax_ = enemy.health = std::max(enemy.health, 380.f + 125.f * number);
