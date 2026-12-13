@@ -287,6 +287,29 @@ std::vector<Vec3> subdividePositions(const Topology &topo, std::span<const Vec3>
     return nextPos;
 }
 
+// These two skins paint stains into the base material, even before the first hit.
+// Remap indices before filtering so the soldier's red flecks also lose their emissive bit.
+void toneDownStains(const std::filesystem::path &name, std::span<const std::uint8_t> &skin,
+                    std::vector<std::uint8_t> &storage) {
+    const bool soldier = name == "soldier.mdl";
+    if (!soldier && name != "dog.mdl")
+        return;
+    constexpr int stain = 64, copper = 96, canvas = 160, fieldGrey = 176, bandSize = 16, glowingStain = 224;
+    storage.assign(skin.begin(), skin.end());
+    for (auto &index : storage) {
+        if (index >= stain && index < stain + bandSize) {
+            // The cloth ramps run from light to dark. Keep the shading in their darker half.
+            const int material = soldier ? fieldGrey : canvas;
+            index = static_cast<std::uint8_t>(material + bandSize - 1 - (index - stain) / 2);
+        } else if (soldier && index >= copper && index < copper + bandSize) {
+            // The lighter flecks on the trousers use the same ramp as oxidised copper.
+            index = static_cast<std::uint8_t>(canvas + bandSize - 1 - (index - copper));
+        } else if (soldier && index == glowingStain)
+            index = fieldGrey + 8;
+    }
+    skin = storage;
+}
+
 } // namespace
 
 Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance,
@@ -356,6 +379,8 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
     Model model;
     model.width = static_cast<std::uint32_t>(width) * effectiveDetail;
     model.height = static_cast<std::uint32_t>(height) * effectiveDetail;
+    std::vector<std::uint8_t> adjustedSkin;
+    toneDownStains(file.filename(), skin, adjustedSkin);
     model.texels = refineSkin(skin, static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), palette,
                               effectiveDetail);
 

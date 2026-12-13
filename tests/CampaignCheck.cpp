@@ -1473,6 +1473,21 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         // perceptual skin/panel upscaling and fullbright isolation.
         require(bvh.triangles().size() < 20'000'000u && bvh.blasNodes().size() < 20'000'000u,
                 "BVH buffer size exceeded expected geometry budget");
+        const auto soldier = loadModel(assets / "models/soldier.mdl", assets / "palette.lmp", Stance::Standing, 1, 1);
+        // On this atlas the forearm and boots used to glow red even in an unlit room.
+        const auto checkCloth = [&](unsigned left, unsigned top, unsigned right, unsigned bottom) {
+            require(right <= soldier.width && bottom <= soldier.height, "Unexpected soldier atlas");
+            for (unsigned y = top; y < bottom; ++y)
+                for (unsigned x = left; x < right; ++x) {
+                    const auto pixel = soldier.texels[y * soldier.width + x];
+                    const unsigned red = pixel & 255u, green = (pixel >> 8) & 255u;
+                    require(!(pixel >> 31) && red <= green + green / 2 + 12, "Red stain on soldier uniform");
+                }
+        };
+        checkCloth(32, 66, 55, 109);
+        checkCloth(59, 88, 109, 117);
+        checkCloth(61, 155, 111, 182);
+        require(soldier.texels[140 * soldier.width + 47] >> 31, "Muzzle flash lost its emissive material");
         const auto rawGun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 1, 1, -1, 0);
         const auto sub1Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 4, 1, -1, 1);
         const auto sub2Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 8, 1, -1, 2);

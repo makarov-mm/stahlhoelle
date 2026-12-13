@@ -9,14 +9,14 @@ MATERIALS = (
     ("0e090b", "654132", "d9ac79"),  # leather
     ("090d15", "49556f", "b7d5e0"),  # blued steel
     ("061614", "267960", "a7e8ad"),  # verdigris
-    ("130710", "751d30", "e26045"),  # dried blood
+    ("0b0606", "411717", "842820"),  # dried blood, matte even at the light end
     ("15100b", "81602c", "edc07c"),  # brass
     ("1d0c0b", "ac5236", "ffc49b"),  # oxidised copper
     ("140d06", "976322", "ffe5a0"),  # amber
     ("ffe7a4", "ae753f", "24120a"),  # sand
     ("e0cbff", "794ba9", "160d28"),  # amethyst
-    ("dddbb8", "7c7753", "191c19"),  # canvas
-    ("ff8463", "b31d2b", "240411"),  # fresh blood
+    ("d6c9b8", "796858", "120f0c"),  # canvas
+    ("85938c", "414d47", "0a0e0d"),  # field grey, shared by cloth, fur and metal
     ("fff3a7", "dd9624", "371e0b"),  # gold
     ("b7efff", "286fc6", "081439"),  # cobalt
 )
