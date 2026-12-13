@@ -51,14 +51,6 @@ void GameFeedback::update(Sound &sound, Station &station, const Scene &scene, co
         hear(stepCue(surface), at + Vec3{0, .4f, 0});
     station.botSteps.clear();
     Combat combat = std::exchange(station.combat, {});
-    intensity = std::max(0.f, intensity - dt * .17f);
-    if (fired || combat.damage > 0)
-        intensity += combat.damage > 0 ? .5f : .25f;
-    for (const auto &event : combat.heard)
-        if ((event.noise == Noise::Attack || event.noise == Noise::Blast) && length(event.at - v.eye) < 20)
-            intensity += .22f;
-    intensity = playing && !station.dead ? std::min(1.f, intensity) : 0.f;
-    sound.combat(intensity);
     // Of several noises of one kind in a frame only the nearest is played, except for attacks.
     std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
     std::array<bool, static_cast<std::size_t>(Noise::Count)> played{};

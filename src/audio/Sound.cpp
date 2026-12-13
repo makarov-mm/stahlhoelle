@@ -44,10 +44,15 @@ constexpr std::size_t kMaxPending = 32, kMaxVoices = 32;
 constexpr float kVoiceLife = 1.8f; // seconds; every synthesized effect has died away by then
 constexpr double kRecorded = .5;   // volume of a recording at full scale
 constexpr double kMusic = .3;      // and of the music
-// Menu, then campaign order. The score is level-matched at export.
-constexpr std::array kPieces{"track02.ogg", "track03.ogg", "track04.ogg", "track05.ogg", "track06.ogg",
-                             "track07.ogg", "track08.ogg", "track09.ogg", "track10.ogg", "track11.ogg"};
-static_assert(kPieces.size() == kLevels + 1);
+// Menu, then campaign levels. Match the playback level of the original recordings.
+struct Piece {
+    const char *file;
+    float gain;
+};
+constexpr Piece kPieces[]{{"track02.ogg", .7f},  {"track03.ogg", .9f},  {"track04.ogg", 1.3f}, {"track05.ogg", 1.f},
+                          {"track06.ogg", .65f}, {"track07.ogg", 2.3f}, {"track08.ogg", 2.3f}, {"track09.ogg", 1.f},
+                          {"track10.ogg", 1.f},  {"track11.ogg", 1.f}};
+static_assert(std::size(kPieces) == kLevels + 1);
 constexpr double kTau = 2 * std::numbers::pi;
 constexpr double kChordSeconds = 12;
 // The background drifts through four open fifths with an added ninth.
@@ -203,8 +208,8 @@ void SceneryAudio::load(const std::filesystem::path &directory) {
 Sound::Sound(bool live, const std::filesystem::path &assets) {
     if (!live)
         return;
-    for (const auto *file : kPieces)
-        pieces.push_back(readFile(assets / "music" / file));
+    for (const auto &piece : kPieces)
+        pieces.push_back(readFile(assets / "music" / piece.file));
     for (const Recording &recording : kRecordings) {
         Clip clip;
         if (auto samples = readWave(assets / "sounds" / (std::string{recording.file} + ".wav"), clip.rate)) {
@@ -291,13 +296,12 @@ void Sound::mix(std::stop_token stop) {
     std::array<float, kBlockFrames * channels> bars{};
     std::array<Stereo, kBlockFrames> scenery{};
     int piece = -1;
-    float swellIn = 0;
+    float swellIn = 0, loudness = 1;
 
     std::vector<Voice> voices;
     unsigned seed = 27843;
     std::uint64_t frame = 0;
     double lowpass = 0, air = 0, phases[3]{};
-    double tension = 0;
     float gain = 0, sfxLevel = sfxVolume_.load(), musicLevel = musicVolume_.load();
 
     while (ready && !stop.stop_requested()) {
@@ -330,7 +334,6 @@ void Sound::mix(std::stop_token stop) {
             scenery_.render(listener, scenery, kRate);
             const bool silent = muted;
             const float targetSfx = sfxVolume_.load();
-            const float targetCombat = combat_.load();
             const float targetMusic = musicVolume_.load();
             if (const int next = wanted; next != piece) {
                 piece = next;
@@ -338,6 +341,7 @@ void Sound::mix(std::stop_token stop) {
                 swellIn = 0;
                 if (piece >= 0 && static_cast<std::size_t>(piece) < pieces.size()) {
                     const std::string &packed = pieces[static_cast<std::size_t>(piece)];
+                    loudness = kPieces[piece].gain;
                     tune.reset(stb_vorbis_open_memory(reinterpret_cast<const unsigned char *>(packed.data()),
                                                       static_cast<int>(packed.size()), nullptr, nullptr));
                     if (tune && stb_vorbis_get_info(tune.get()).sample_rate != kRate)
@@ -361,8 +365,8 @@ void Sound::mix(std::stop_token stop) {
                 musicLevel += (targetMusic - musicLevel) * .0005f;
                 if (tune) {
                     swellIn += (1 - swellIn) * .0001f;
-                    l += bars[2 * i] * kMusic * swellIn * musicLevel;
-                    r += bars[2 * i + 1] * kMusic * swellIn * musicLevel;
+                    l += bars[2 * i] * kMusic * loudness * swellIn * musicLevel;
+                    r += bars[2 * i + 1] * kMusic * loudness * swellIn * musicLevel;
                 } else {
                     // Without music: a chord in the background, swelling and fading once per chord.
                     const int chord = int(t / kChordSeconds) % 4;
@@ -374,18 +378,6 @@ void Sound::mix(std::stop_token stop) {
                         l += (std::sin(p) + .14 * std::sin(2 * p + .23 * std::sin(t * .19))) * .024 * env;
                         r += (std::sin(p + .27 * std::sin(t * .16 + k)) + .13 * std::sin(2 * p)) * .024 * env;
                     }
-                }
-                // Keep the percussion clock running under the score so entrances stay on beat.
-                tension += (targetCombat - tension) * .00012;
-                if (tension > .001 && musicLevel > 0) {
-                    constexpr double beat = 60. / 126.;
-                    const double u = std::fmod(t, beat);
-                    const double kick = std::sin(kTau * (48 * u + 1.6 * (1 - std::exp(-42 * u)))) * std::exp(-10 * u);
-                    const double v = std::fmod(t, beat * .5);
-                    const double tick = std::sin(kTau * 690 * v) * std::sin(kTau * 947 * v) * std::exp(-51 * v);
-                    const double groove = tension * musicLevel * (.086 * kick + .047 * tension * tick);
-                    l += groove;
-                    r += groove;
                 }
                 // Noise through two one-pole filters: the air of the room and the body of the effects.
                 seed = 1664525u * seed + 1013904223u;

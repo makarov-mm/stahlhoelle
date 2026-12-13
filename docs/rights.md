@@ -11,11 +11,12 @@ The [MIT licence](../LICENSE) covers the project code. Imported works retain the
 | 40 MDL models and 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. The loader applies our indexed palette to the model skins. |
 | 111 recorded effects | LibreQuake, BSD 3-Clause. The original metadata identifies at least 24 Freedoom contributions and 5 Blasphemer contributions. Both projects' notices and credits are included. |
 | Model palette | [Palette generator](../tools/palette.py) with authored RGB stops. The 256 entries preserve skin indices and the 32 emissive slots. |
-| 10 music loops and 13 scenery loops | [Score](../tools/score.py) and [scenery generator](../tools/scenery.py). Both synthesize sound offline from oscillators and noise. No external samples or third-party soundtrack are used by these generators. |
+| 10 music tracks | LibreQuake recordings restored from this repository at `4a15c62`. The Ogg tags credit MarkieMusic, Immorpher and Futuretime23 / Ivo Malfa. Verify the terms for each recording before distribution. |
+| 13 scenery loops | The [scenery generator](../tools/scenery.py) synthesizes the loops offline from oscillators and noise. |
 
-The [inventory](asset-sources.csv) records a SHA-256 digest for every distributed asset. For an upstream row, use the LibreQuake repository at the commit in `Ref` and the path in `Source`. The Git blob ID is in `SourceBlob`. The two snapshots are [b8a85ba](https://github.com/lavenderdotpet/LibreQuake/tree/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f) and [5266d1b](https://github.com/lavenderdotpet/LibreQuake/tree/5266d1b26302047f4c4c0f9a65150e21c8b5c416). The entries marked `exact` or `exact older` match the source bytes. Of the 111 effects, 29 match exactly and 82 marked `PCM` have identical samples, rate, channels and bit depth in a different WAV container.
+The [inventory](asset-sources.csv) records a SHA-256 digest for every distributed asset. For rows marked `project snapshot`, the source path, blob and revision refer to this repository. For an upstream row, use the LibreQuake repository at the commit in `Ref` and the path in `Source`. The Git blob ID is in `SourceBlob`. The two snapshots are [b8a85ba](https://github.com/lavenderdotpet/LibreQuake/tree/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f) and [5266d1b](https://github.com/lavenderdotpet/LibreQuake/tree/5266d1b26302047f4c4c0f9a65150e21c8b5c416). The entries marked `exact` or `exact older` match the source bytes. Of the 111 effects, 29 match exactly and 82 marked `PCM` have identical samples, rate, channels and bit depth in a different WAV container.
 
-See the upstream [licence summary](https://github.com/lavenderdotpet/LibreQuake/blob/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f/docs/README-IMPORTANT-LICENCE-INFO), [BSD terms](../assets/LibreQuake-COPYING.txt), [LibreQuake](../assets/LibreQuake-CREDITS.txt), [Freedoom](../assets/Freedoom-CREDITS.txt) and [Blasphemer](../assets/Blasphemer-CREDITS.txt) credits. The credit lists cover the upstream projects as a whole. Do not imply endorsement. The package excludes QuakeC, progs.dat, pop.lmp, PAK archives, the upstream palette and soundtrack. A match establishes the immediate source. Independent ownership of every underlying contribution has not been verified.
+See the upstream [licence summary](https://github.com/lavenderdotpet/LibreQuake/blob/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f/docs/README-IMPORTANT-LICENCE-INFO), [BSD terms](../assets/LibreQuake-COPYING.txt), [LibreQuake](../assets/LibreQuake-CREDITS.txt), [Freedoom](../assets/Freedoom-CREDITS.txt) and [Blasphemer](../assets/Blasphemer-CREDITS.txt) credits. The credit lists cover the upstream projects as a whole. Do not imply endorsement. The package excludes QuakeC, progs.dat, pop.lmp, PAK archives and the upstream palette. A match establishes the immediate source. Independent ownership of every underlying contribution has not been verified.
 
 ## Reproducibility
 
@@ -23,11 +24,10 @@ The game runs without Python. To regenerate local media, install NumPy and Sound
 
 ```sh
 python tools/palette.py
-python tools/score.py obj/audio/music
 python tools/scenery.py obj/audio/scenery
 ```
 
-The palette command writes the tracked table. The other two commands render to staging folders. Ogg stream IDs and encoder versions may change the encoded bytes. Compare decoded sound before replacing a master. Review changed sources, permissions, credits and digests before updating the inventory. See the [release check](../README.md#release-check).
+The palette command writes the tracked table. The scenery command renders to a staging folder. The optional [score generator](../tools/score.py) produces an alternative soundtrack and is not used in the build. Review changed sources, permissions, credits and digests before updating the inventory. See the [release check](../README.md#release-check).
 
 ## Release checklist
 
@@ -36,4 +36,4 @@ The palette command writes the tracked table. The other two commands render to s
 - **Name and store materials** — the preliminary public search found no clear exact game-title match. Check earlier titles and similar marks in each intended market, including Stahlhölle, Stahlhoelle, Stahlholle and spaced variants. See [DPMA and TMview](https://www.dpma.de/recherchieren/schutzrechte-recherchieren/marken-recherchieren) and [USPTO](https://www.uspto.gov/trademarks/search/comprehensive-clearance-search-similar-trademarks). There is no formal trademark clearance. Review the logo, screenshots, store copy, trailer and any separate soundtrack release independently.
 - **Steam** — confirm the [distribution rights](https://partner.steamgames.com/doc/gettingstarted/onboarding) for the final depot. Complete the [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) for violence, dismemberment, horror and AI-assisted content. Check [age ratings for Germany](https://partner.steamgames.com/doc/gettingstarted/contentsurvey/germany). The following draft covers the reviewed work. Update it if additional content is added.
 
-> AI tools assisted development of the environmental scenes, animated effects, model colour palette and the code used to synthesize music and ambient sound effects. Music and ambient loops are rendered before release. The game uses procedural animation and rendering at runtime without a generative AI model.
+> AI tools assisted development of the environmental scenes, animated effects, model colour palette and the code used to synthesize ambient sound effects. Ambient loops are rendered before release. The game uses procedural animation and rendering at runtime without a generative AI model.

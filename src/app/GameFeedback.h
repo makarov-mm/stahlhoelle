@@ -21,6 +21,6 @@ class GameFeedback {
     std::array<int, doorCapacity> doorDirection{};
     bool wasDead{}, wasComplete{};
     float sinceArc = 10, sincePain = 10;
-    float hurt{}, intensity{};
+    float hurt{};
     std::optional<Vec3> hurtSource;
 };

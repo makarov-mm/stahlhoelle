@@ -90,12 +90,16 @@ docs
 
 ----------------------------------------------------------------------------
 
-Stahlhölle  /  palette, score and scenery audio
+Stahlhölle  /  palette and scenery audio
 
-The game uses a custom indexed palette and a synthesized score and scenery
-loops. The instruments and soundscape generators use no external recordings.
-The bundled LibreQuake credits describe the upstream project as a whole.
-Its music is not included in this distribution.
+The game uses a custom indexed palette and thirteen synthesized scenery loops.
+
+Music  /  LibreQuake
+
+The ten Ogg files retain the original artist and title tags.
+  MarkieMusic              track02
+  Immorpher                track03, track05, track06, track10
+  Futuretime23 / Ivo Malfa track04, track07, track08, track09, track11
 
 ----------------------------------------------------------------------------
 
