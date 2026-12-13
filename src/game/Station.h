@@ -25,6 +25,15 @@ class Station {
     std::array<float, doorCapacity> lift{}; // how far each door has risen
     SectorSet visited = 1;                  // one bit per sector
     Loadout loadout;
+    // Transient challenge rules never enter campaign snapshots.
+    bool waves{}, fieldMission{}, noMedkits{}, blackout{};
+    float reloadFactor = 1.f;
+    unsigned kills{};
+    void setEnemyHealth(float factor) { garrison_.healthFactor = factor; }
+    void setVisibility(float factor) { garrison_.sightFactor = factor; }
+    unsigned startWave(Scene &, Vec3 player, int stage, unsigned number, bool rush);
+    [[nodiscard]] float bossHealth() const { return garrison_.bossHealth(); }
+    [[nodiscard]] unsigned remaining() const { return garrison_.remaining(level()); }
     std::optional<Deathmatch> match;
     std::vector<std::pair<Weapon, Vec3>> botReports;
     std::vector<std::pair<StepSurface, Vec3>> botSteps;

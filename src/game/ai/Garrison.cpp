@@ -208,7 +208,8 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
                 if (scene.navigation->walkable(enemy.position, enemy.way[k], breed.halfWidth + .08f))
                     ahead = k;
             enemy.way.erase(enemy.way.begin(), enemy.way.begin() + static_cast<std::ptrdiff_t>(ahead));
-            moving = advance(scene, i, enemy.way.front(), breed.runSpeed, player, dt, false, true);
+            moving = advance(scene, i, enemy.way.front(), breed.runSpeed * (enraged(i) ? 1.4f : 1.f), player, dt, false,
+                             true);
         }
     } else
         face(enemy.yaw, toPlayer, dt);
@@ -227,7 +228,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
         static_cast<unsigned>(breed.sequence.empty() ? breed.clip(Act::Attack).count : breed.sequence.size());
     if (at >= steps) {
         enemy.mode = Mode::Hunt;
-        enemy.cooldown = breed.pause;
+        enemy.cooldown = breed.pause * (enraged(i) ? .45f : 1.f);
         enemy.outbound = !enemy.outbound;
         enemy.clock = 0;
         return;
@@ -266,34 +267,43 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
 
 void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     Enemy &enemy = enemies_[i];
+    const bool phaseTwo = enraged(i);
     enemy.health -= damage;
+    if (!phaseTwo && enraged(i) && enemy.health > 0) {
+        enemy.cooldown = 0;
+        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
+    }
     enemy.struck = kStruck;
     if (!std::exchange(enemy.aware, true))
         combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
-    enemy.clock = 0;
+    if (!enraged(i) || enemy.health <= 0)
+        enemy.clock = 0;
     if (enemy.health <= 0) {
         enemy.mode = Mode::Dying;
         combat.heard.push_back({Noise::Death, enemy.position, spawns[i].kind});
         combat.falls.push_back({spawns[i].kind, enemy.position});
-    } else {
+    } else if (!enraged(i)) {
         enemy.mode = Mode::Pain;
         combat.heard.push_back({Noise::Pain, enemy.position, spawns[i].kind});
     }
 }
 
 void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
+    noiseTime = std::max(0.f, noiseTime - dt);
     const int playerRoom = sectorAt(player);
     const int level = sectors[playerRoom].level;
     for (const std::size_t i : levelPatrols[level]) {
         const Spawn &spawn = spawns[i];
         const Breed &breed = breedOf(spawn.kind);
         Enemy &enemy = enemies_[i];
+        if (waves_ && !enemy.placed)
+            continue;
         if (!std::exchange(enemy.placed, true)) {
             const Vec3 along = spawn.beat - spawn.post;
             enemy.position = spawn.post;
             // A sentry without a beat looks south, towards the door of its sector.
             enemy.yaw = spawn.post == spawn.beat ? std::numbers::pi_v<float> / 2 : std::atan2(along.z, along.x);
-            enemy.health = breed.health * enemyHealthScale();
+            enemy.health = breed.health * enemyHealthScale() * healthFactor;
             enemy.picture = enemy.mode == Mode::Dead
                                 ? breed.first(Act::Death) + breed.clip(Act::Death).count * kSubFrames - 1
                                 : breed.first(Act::Stand);
@@ -306,11 +316,11 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             // and heard when close by on the same level.
             const Vec3 eyes = enemy.position + Vec3{0, breed.eyes, 0}, line = player + Vec3{0, kPlayerEyes, 0} - eyes;
             const float range = length(line);
-            const bool sees = adjoining(enemyRoom, playerRoom) && (range < kSight || enemy.aware) &&
+            const bool sees = adjoining(enemyRoom, playerRoom) && (range < kSight * sightFactor || enemy.aware) &&
                               scene.castRay(eyes, normalize(line), range) >= range;
             const Vec3 toPlayer = player - enemy.position;
-            const bool hears = planar(toPlayer) < kHearing && std::abs(toPlayer.y) < kStorey &&
-                               enemyRoom == playerRoom;
+            const bool hears = planar(toPlayer) < (noiseTime > 0 ? 34.f : kHearing * std::min(1.f, sightFactor)) &&
+                               std::abs(toPlayer.y) < kStorey && enemyRoom == playerRoom;
             // Whoever has lost the player to the portal goes back to his post.
             if (enemy.aware && enemy.mode == Mode::Hunt && sectors[enemyRoom].level != level) {
                 enemy.aware = false;
@@ -530,6 +540,11 @@ bool Garrison::hunting(const Door &door, float distance) const {
 }
 
 void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
+    if (boss_ && bossHealth() > 0 && lamps.size() < gpu::kFlashes) {
+        const auto p = enemies_[*boss_].position;
+        lamps.push_back(
+            {{p.x, p.y + 1.3f, p.z, .35f}, enraged(*boss_) ? gpu::vec4{18, .4f, .1f, 0} : gpu::vec4{2, 4, 9, 0}, {}});
+    }
     for (const Projectile &shot : projectiles_)
         if (shot.life > 0 && lamps.size() < gpu::kFlashes)
             lamps.push_back({{shot.position.x, shot.position.y, shot.position.z, .1f}, {5, 1.5f, .3f, 0}, {}});

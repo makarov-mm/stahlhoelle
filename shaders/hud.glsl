@@ -164,7 +164,7 @@ vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     for(int i=0;i<4;i++)if(hud.guards[i].w>0.){
         vec2 at=hud.guards[i].xy-hud.map.xy;
         vec2 d=abs(q-vec2((at.x-at.y)*across,(at.x+at.y)*down-hud.guards[i].z*rise));
-        if(d.x+d.y<3.1)c=vec3(.98,.26,.17);
+        if(d.x+d.y<3.1)c=hud.guards[i].w>1.5?vec3(.14,1.,.85):vec3(.98,.26,.17);
     }
     // The player: a white pin over the sector he is in, with a tick along his heading.
     vec2 me=vec2(hud.navigation.x-hud.map.x,hud.navigation.y-hud.map.y);
@@ -212,36 +212,42 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     // ---- The menu, settings and the page about the game, over the darkened base ----
     if(mode>.5) {
         c=mix(c*(mode>3.5?.34:.42),vec3(.05,.012,.008),mode>3.5?.54:.42)*(1.-.9*dot(centre,centre));
-        float top=floor(res.y*(mode>3.5?.05:.14));
-        c=centred(c,p,middle,top,int(kTitleRow),mode>3.5?5.:8.,1);
-        c=centred(c,p,middle,top+(mode>3.5?46.:78.),int(kSectorRow),2.,2);
-        if(rect(p,vec2(middle-170.,top+(mode>3.5?68.:104.)),vec2(340.,2.)))c=vec3(.47,.23,.07);
+        // Fit the whole page, including selection markers and the footer, in the viewport.
         int rows=int(hud.screen.w),chosen=int(hud.screen.z);
+        bool settings=mode>3.5,selectable=mode<1.5||settings;
+        float unit=min(res.y/540.,res.x/760.);
+        float titleScale=min(settings?5.:8.,floor(8.*unit));
+        titleScale=max(min(1.,8.*unit),titleScale);
+        float top=floor(res.y*(settings?.045:.075));
+        c=centred(c,p,middle,top,int(kTitleRow),titleScale,1);
+        float heading=top+8.*titleScale+7.*unit;
+        float info=min(2.,2.*unit);
+        c=centred(c,p,middle,heading,int(kSectorRow),info,2);
+        float rule=heading+11.*info;
+        if(rect(p,vec2(middle-170.*unit,rule),vec2(340.*unit,max(1.,2.*unit))))c=vec3(.47,.23,.07);
+        float first=rule+(settings?9.:17.)*unit;
+        float footer=res.y-25.*unit;
+        float space=footer-first-10.*unit;
+        float stepY=min((mode<1.5?45.:settings?23.:28.)*unit,space/max(float(rows),1.));
+        float longest=1.;
+        for(int i=0;i<rows;i++)longest=max(longest,float(rowLength(int(kMenuRow)+i)));
+        float font=min(mode<1.5?4.:2.,min(stepY/10.,(res.x-64.*unit)/(8.*longest)));
+        if(font>=1.)font=floor(font);
+        first+=max(0.,space-stepY*float(rows))*.32+(stepY-7.*font)*.5;
         for(int i=0;i<rows;i++) {
-            if(mode<1.5) {
-                float spacing=min(42., (res.y-top-205.)/max(1.,float(rows-1)));
-                float y=top+140.+spacing*float(i);
-                c=centred(c,p,middle,y,int(kMenuRow)+i,4.,i==chosen?0:4);
-                // A lozenge either side of the chosen row.
-                float reach=float(rowLength(int(kMenuRow)+i))*16.+22.;
-                vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-13.));
-                if(i==chosen&&d.x+d.y<8.)c=d.x+d.y<5.5?vec3(1.,.40,.22):vec3(.016,.012,.01);
-            } else if(mode>3.5) {
-                float firstY=top+80.;
-                float gap=rows>=4?5.:0.;
-                float spacing=min(22.,(res.y-32.-gap-firstY)/max(1.,float(rows-1)));
-                float rowScale=spacing<15.?1.:2.;
-                float y=floor(firstY+spacing*float(i)+(i>=rows-2?gap:0.));
-                if(i==chosen&&rect(p,vec2(middle-284.,y-3.),vec2(568.,7.*rowScale+6.)))
+            float y=floor(first+stepY*float(i));
+            bool highlighted=selectable&&i==chosen;
+            if(highlighted) {
+                float reach=float(rowLength(int(kMenuRow)+i))*4.*font+6.*font;
+                vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-3.5*font));
+                if(d.x+d.y<2.1*font)c=d.x+d.y<1.45*font?vec3(1.,.40,.22):vec3(.016,.012,.01);
+                if(settings&&rect(p,vec2(middle-284.*unit,y-font),vec2(568.*unit,9.*font)))
                     c=mix(c,vec3(.24,.09,.04),.52);
-                int rowStyle=i==chosen?0:(i>=rows-2?1:2);
-                c=centred(c,p,middle,y,int(kMenuRow)+i,rowScale,rowStyle);
-                float reach=float(rowLength(int(kMenuRow)+i))*4.*rowScale+14.;
-                vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-3.*rowScale));
-                if(i==chosen&&d.x+d.y<6.)c=d.x+d.y<4.?vec3(1.,.40,.22):vec3(.016,.012,.01);
-            } else c=centred(c,p,middle,top+134.+24.*float(i),int(kMenuRow)+i,2.,i==0?1:2);
+            }
+            int style=highlighted?0:mode<1.5?4:(!selectable&&i==0)||(settings&&i>=rows-2)?1:2;
+            c=centred(c,p,middle,y,int(kMenuRow)+i,font,style);
         }
-        return centred(c,p,middle,res.y-(mode>3.5?22.:30.),int(kPromptRow),1.,4);
+        return centred(c,p,middle,footer,int(kPromptRow),min(1.5,min(unit*1.35,res.x/400.)),4);
     }
     // ---- The end of the level, or of the player: the picture goes dark (red, if he has died) and the
     // result is written across it ----
@@ -271,6 +277,15 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     }
 
     c=isoMap(c,p,res);
+    if(hud.guards[0].w>1.5) {
+        vec2 delta=hud.guards[0].xy-hud.navigation.xy;
+        vec2 facing=normalize(hud.navigation.zw);
+        vec2 basis=vec2(dot(delta,vec2(-facing.y,facing.x)), -dot(delta,facing));
+        vec2 dir=basis/max(.001,length(basis));
+        vec2 q=p-res*.5;
+        float along=dot(q,dir),side=abs(dot(q,vec2(dir.y,-dir.x)));
+        if(side<7. && abs(along+side-49.)<2.) c=vec3(.14,1.,.85);
+    }
     c=text(c,p,vec2(14.,12.),int(kTitleRow),3.,1);
     c=text(c,p,vec2(15.,42.),int(kSectorRow),1.,3);
     c=text(c,p,vec2(res.x-14.-float(rowLength(int(kModeRow)))*8.,12.),int(kModeRow),1.,3);

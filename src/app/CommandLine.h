@@ -17,6 +17,9 @@ struct Options {
     std::optional<unsigned> seed;
     std::vector<CaptureCamera> cameras;
     bool checkCampaign{}, checkDeathmatch{};
+    enum class MenuPage { Main, Pause, Modes, Records };
+    std::vector<MenuPage> menus;
+    int width = 1920, height = 1080;
     int captureLevel = 0;
     int frames = 48;
     bool pt = false, clean = false; // start path traced; hide the HUD

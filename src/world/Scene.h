@@ -112,7 +112,7 @@ struct PoolSurface {
 // Groups of Scene::placements; each number is the first placement of its group.
 struct Slots {
     unsigned enemies{}, items{}, weapon{}, bolts{}, marks{}, props{}, rockets{}, puffs{}, sparks{}, debris{}, beam{},
-        body{}, corpses{}, packs{}, stains{}, drops{};
+        body{}, infected{}, corpses{}, packs{}, stains{}, drops{};
 };
 inline constexpr unsigned kStains = 64, kDrops = 32;
 inline constexpr unsigned kBolts = 8, kMarks = 24, kRockets = 6, kPuffs = gpu::kPuffs, kSparks = 32, kDebris = 16;

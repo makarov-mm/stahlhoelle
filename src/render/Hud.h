@@ -14,9 +14,10 @@ struct Scene;
 
 // Bits of FrameState::flags; the shaders read them as FrameConstants::state.x. kComputeBvh is read by the host only:
 // it selects the software BVH compute tracer even where hardware ray tracing is available.
-inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2, kMapOverview = 1u << 3,
-                               kComputeBvh = 1u << 4, kPhotoBodyShown = 1u << 5, kPhotoHideSelf = 1u << 6,
-                               kPhotoHud = 1u << 7;
+inline constexpr std::uint32_t kPathTraced = 1u << 0, kHelpShown = 1u << 1, kHudHidden = 1u << 2,
+                               kMapOverview = 1u << 3, kComputeBvh = 1u << 4, kPhotoBodyShown = 1u << 5,
+                               kPhotoHideSelf = 1u << 6, kPhotoHud = 1u << 7, kBlackout = 1u << 8,
+                               kFlashlight = 1u << 9, kLockdown = 1u << 10;
 
 enum class Screen { Game, Menu, About, Ending, Settings };
 
@@ -44,7 +45,9 @@ struct FrameState {
     bool portalReady{};
     bool dead{}; // the picture goes dark because the player has died
     std::string ammoName, weaponName;
-    std::string matchStatus;
+    std::string matchStatus, menuHeading;
+    Vec3 objective{};
+    bool markObjective{};
     std::string message; // a notice below the top of the picture
     // The end of the level: how dark the picture has gone (0 .. 1) and what is written across it.
     float fade{};

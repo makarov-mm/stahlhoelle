@@ -112,6 +112,13 @@ struct Combat {
 
 class Garrison {
   public:
+    // A wave reuses this level's preloaded model slots and leaves all other patrols dormant.
+    unsigned wave(Scene &, Vec3 player, int level, unsigned number, bool bossRush);
+    [[nodiscard]] unsigned remaining(int level) const;
+    [[nodiscard]] float bossHealth() const { return boss_ ? std::max(0.f, enemies_[*boss_].health / bossMax_) : 0.f; }
+    float healthFactor = 1.f;
+    float sightFactor = 1.f;
+    float noiseTime{};
     // Advances every enemy and projectile by `dt`; `player` is where the player's feet are.
     void tick(Scene &scene, Vec3 player, float dt, Combat &combat);
     // Wounds the enemy that a shot from `eye` meets within `reach`; false if it meets none.
@@ -175,6 +182,12 @@ class Garrison {
                  bool keepFacing = false, bool steer = false);
     bool clearStep(const Scene &, std::size_t i, Vec3 next, Vec3 player) const;
 
+    bool waves_{};
+    std::optional<std::size_t> boss_;
+    float bossMax_ = 1;
+    [[nodiscard]] bool enraged(std::size_t i) const {
+        return boss_ && *boss_ == i && enemies_[i].health <= bossMax_ * .5f;
+    }
     std::vector<Enemy> enemies_ = std::vector<Enemy>(spawns.size());
     std::array<Projectile, 8> projectiles_{};
 };

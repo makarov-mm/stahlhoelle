@@ -15,14 +15,15 @@
 
 namespace {
 constexpr long kMaxCaptureFrames = 8192;
-const std::string kUsage = std::format("Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
-                                       "N] [--clean] [--camera X Y Z YAW PITCH FOV] or --check-campaign or "
-                                       "--check-deathmatch",
-                                       kLevels);
+const std::string kUsage = std::format(
+    "Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
+    "N] [--clean] [--menu main|pause|modes|records] [--size W H] [--camera X Y Z YAW PITCH FOV] or --check-campaign or "
+    "--check-deathmatch",
+    kLevels);
 } // namespace
 
 std::filesystem::path Options::capturePath(std::size_t shot) const {
-    if (cameras.size() <= 1)
+    if (cameras.size() <= 1 && menus.size() <= 1)
         return capture;
     auto file = capture.stem();
     file += std::format("-{:02}", shot + 1);
@@ -32,6 +33,7 @@ std::filesystem::path Options::capturePath(std::size_t shot) const {
 
 Options parseOptions(std::span<const wchar_t *const> args) {
     Options opts;
+    bool sized = false;
     for (std::size_t i = 1; i < args.size(); i++) {
         const std::wstring_view arg = args[i];
         const bool hasValue = i + 1 < args.size();
@@ -39,6 +41,29 @@ Options parseOptions(std::span<const wchar_t *const> args) {
             opts.capture = args[++i];
             if (opts.capture.empty())
                 throw std::runtime_error(kUsage);
+        } else if (arg == L"--menu" && hasValue) {
+            const std::wstring_view page = args[++i];
+            if (page == L"main")
+                opts.menus.push_back(Options::MenuPage::Main);
+            else if (page == L"pause")
+                opts.menus.push_back(Options::MenuPage::Pause);
+            else if (page == L"modes")
+                opts.menus.push_back(Options::MenuPage::Modes);
+            else if (page == L"records")
+                opts.menus.push_back(Options::MenuPage::Records);
+            else
+                throw std::runtime_error(kUsage);
+        } else if (arg == L"--size" && i + 2 < args.size()) {
+            const auto dimension = [&] {
+                wchar_t *end = nullptr;
+                const long n = std::wcstol(args[++i], &end, 10);
+                if (*end || n < 320 || n > 4096)
+                    throw std::runtime_error(kUsage);
+                return static_cast<int>(n);
+            };
+            sized = true;
+            opts.width = dimension();
+            opts.height = dimension();
         } else if (arg == L"--camera" && i + 6 < args.size()) {
             const auto number = [&] {
                 const auto text = args[++i];
@@ -90,7 +115,10 @@ Options parseOptions(std::span<const wchar_t *const> args) {
         else
             throw std::runtime_error(kUsage);
     }
-    if (opts.capture.empty() && (!opts.cameras.empty() || (opts.captureLevel && !opts.checkDeathmatch)))
+    if (!opts.menus.empty() && (!opts.cameras.empty() || opts.clean))
+        throw std::runtime_error(kUsage);
+    if (opts.capture.empty() && (sized || !opts.menus.empty() || !opts.cameras.empty() ||
+                                 (opts.captureLevel && !opts.checkDeathmatch)))
         throw std::runtime_error(kUsage);
     return opts;
 }

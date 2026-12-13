@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-enum class MenuAction { Resume, Photo, NewGame, Deathmatch, Load, Settings, About, EndMatch, Quit, Count };
+enum class MenuAction { Resume, Photo, NewGame, Modes, Load, Settings, Records, About, EndMatch, Quit, Count };
 
 // A label can change independently of the action it invokes.
 class MainMenu {

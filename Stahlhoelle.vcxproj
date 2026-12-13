@@ -108,6 +108,8 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\game\ai\Garrison.cpp" />
     <ClCompile Include="src\game\ai\Navigation.cpp" />
     <ClCompile Include="src\game\Blood.cpp" />
+    <ClCompile Include="src\game\Challenge.cpp" />
+    <ClCompile Include="src\game\Waves.cpp" />
     <ClCompile Include="src\game\Deathmatch.cpp" />
     <ClCompile Include="src\game\Effects.cpp" />
     <ClCompile Include="src\game\Player.cpp" />
@@ -153,6 +155,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\render\vulkan\Swapchain.cpp" />
     <ClCompile Include="src\render\vulkan\Vulkan.cpp" />
     <ClCompile Include="src\render\vulkan\VulkanContext.cpp" />
+    <ClCompile Include="src\storage\Records.cpp" />
     <ClCompile Include="src\storage\Checkpoint.cpp" />
     <ClCompile Include="src\world\Builder.cpp" />
     <ClCompile Include="src\world\DetailFrame.cpp" />
@@ -182,6 +185,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\core\Vec3.h" />
     <ClInclude Include="src\game\ai\Garrison.h" />
     <ClInclude Include="src\game\ai\Navigation.h" />
+    <ClInclude Include="src\game\Challenge.h" />
     <ClInclude Include="src\game\Deathmatch.h" />
     <ClInclude Include="src\game\Effects.h" />
     <ClInclude Include="src\game\Items.h" />
@@ -224,6 +228,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\render\vulkan\Swapchain.h" />
     <ClInclude Include="src\render\vulkan\Vulkan.h" />
     <ClInclude Include="src\render\vulkan\VulkanContext.h" />
+    <ClInclude Include="src\storage\Records.h" />
     <ClInclude Include="src\storage\Checkpoint.h" />
     <ClInclude Include="src\storage\Profile.h" />
     <ClInclude Include="src\world\Builder.h" />

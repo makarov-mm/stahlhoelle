@@ -248,6 +248,11 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
                     scene.solids[r].push_back(scene.collision.size());
             scene.collision.push_back({{0, -100, 0}, {0, -100, 0}});
         }
+        const auto &mutant = breedOf(Kind::Zombie);
+        auto infected = cast.load(mutant.model, Stance::Standing, mutant.clips, static_cast<std::size_t>(Act::Run) + 1);
+        scene.slots.infected = static_cast<unsigned>(scene.placements.size());
+        for (int n = 0; n < Deathmatch::botCount; ++n)
+            cast.show(infected, cast.slot());
         auto corpse = cast.load("player.mdl", Stance::Standing, {&Deathmatch::deathClip, 1}, 0, kCoarseSkin);
         const Mesh rest = scene.meshes[corpse.pictures.back()];
         for (unsigned frame = 1; frame <= Deathmatch::crumbleFrames; ++frame) {

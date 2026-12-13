@@ -10,10 +10,12 @@ MainMenu::MainMenu(bool inMatch, bool begun, bool canPhoto) {
         actions_[count_++] = MenuAction::Photo;
     if (!inMatch) {
         actions_[count_++] = MenuAction::NewGame;
-        actions_[count_++] = MenuAction::Deathmatch;
+        actions_[count_++] = MenuAction::Modes;
         actions_[count_++] = MenuAction::Load;
     }
     actions_[count_++] = MenuAction::Settings;
+    if (!inMatch)
+        actions_[count_++] = MenuAction::Records;
     actions_[count_++] = inMatch ? MenuAction::EndMatch : MenuAction::About;
     actions_[count_++] = MenuAction::Quit;
 }
@@ -26,8 +28,8 @@ int MainMenu::rowOf(MenuAction action) const {
 }
 
 std::vector<std::string> MainMenu::labels() const {
-    constexpr std::array labels{"RESUME",   "PHOTO MODE", "NEW GAME",  "DEATHMATCH", "LOAD GAME",
-                                "SETTINGS", "ABOUT",      "END MATCH", "QUIT"};
+    constexpr std::array labels{"RESUME",   "PHOTO MODE", "NEW CAMPAIGN", "GAME MODES", "LOAD GAME",
+                                "SETTINGS", "RECORDS",    "ABOUT",        "END MATCH",  "QUIT"};
     static_assert(labels.size() == static_cast<std::size_t>(MenuAction::Count));
     std::vector<std::string> result;
     result.reserve(count_);

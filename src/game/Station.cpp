@@ -60,6 +60,7 @@ DoorSet Station::lockedDoors() const {
 }
 
 void Station::drop(std::vector<Combat::Fall> &falls) {
+    kills += static_cast<unsigned>(falls.size());
     for (const Combat::Fall &fall : falls) {
         if (fall.kind == Kind::Tarspawn)
             detonations_.push_back(fall.at + Vec3{0, .45f, 0});
@@ -147,7 +148,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
         if (take)
             switch (pickup.item) {
             case Item::Health:
-                if ((take = loadout.health < kMaxHealth)) {
+                if ((take = !noMedkits && loadout.health < kMaxHealth)) {
                     loadout.health = std::min(float(kMaxHealth), loadout.health + kHealthKit);
                     notify("HEALTH");
                 }
@@ -396,7 +397,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     placed_ = true;
     feet_ = feet;
     visited.set(sectorAt(feet));
-    if (!match && !std::exchange(briefed_, true))
+    if (!match && !waves && !fieldMission && !std::exchange(briefed_, true))
         notify(kArrivals[static_cast<std::size_t>(level())].notice);
     messageLife_ = std::max(0.f, messageLife_ - dt);
     if (messageLife_ <= 0 && !complete && !dead)
@@ -523,7 +524,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
                 }
         }
         if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
-            !match && std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
+            !match && !waves && !fieldMission && std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             if (portalReady() && !dead) {
                 complete = true;
                 const Garrison::Tally tally = garrison_.tally(level());
@@ -592,8 +593,9 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
             refused = static_cast<int>(i);
         }
-        opening_[i] = match ? scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b]
-                            : (!locked && (player || garrison_.hunting(doors[i], within)));
+        opening_[i] = waves   ? false
+                      : match ? scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b]
+                              : (!locked && (player || garrison_.hunting(doors[i], within)));
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
         Box &panel = scene.collision[scene.doorColliders[i]];
@@ -607,7 +609,8 @@ bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
 }
 
 bool Station::portalReady() const {
-    return !match && (level() != 1 || currentLayout < LayoutVersion::CastHouse || pourProgress >= 1.f) &&
+    return !waves && !fieldMission && !match &&
+           (level() != 1 || currentLayout < LayoutVersion::CastHouse || pourProgress >= 1.f) &&
            portalOpen(level(), loadout.keys, garrison_);
 }
 
@@ -754,12 +757,14 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
 bool Station::fire(Scene &scene, const CameraView &view) {
     const Gun &gun = gunOf(loadout.weapon);
     int &rounds = loadout.rounds(gun.ammo);
-    if (complete || dead || sinceShot_ < gun.reload || rounds < gun.perShot)
+    if (complete || dead || sinceShot_ < gun.reload * reloadFactor || rounds < gun.perShot)
         return false;
     rounds -= gun.perShot;
     sinceShot_ = 0;
     ++shots_;
     ++score.shots;
+    if (blackout && loadout.weapon != Weapon::Axe)
+        garrison_.noiseTime = .45f;
     recoil += gun.kick;
     kickBack_ = std::min(.085f, kickBack_ + .018f + gun.kick * .85f);
     discharge(scene, view, loadout.weapon, 0);

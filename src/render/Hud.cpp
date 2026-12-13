@@ -80,6 +80,8 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                 packet.guards[count++] = {p.origin.x, p.origin.z, mapHeight(sectorAt(p.origin)), 1};
         }
     }
+    if (state.markObjective)
+        packet.guards[0] = {state.objective.x, state.objective.z, 3.f, 2.f};
     packet.terminal = scene.activeTerminal;
     packet.portal = {goal.x, goal.y, goal.z, state.portalReady ? 1.f : 0.f};
     packet.prevEye = {view.eye.x, view.eye.y, view.eye.z, 0.f};
@@ -142,8 +144,9 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
             line(gpu::kHintRow, "F1 CONTROLS");
         }
     } else
-        line(gpu::kSectorRow,
-             state.screen == Screen::Ending ? "THE END" : state.screen == Screen::Settings ? "SETTINGS" : "");
+        line(gpu::kSectorRow, state.screen == Screen::Ending     ? "THE END"
+                              : state.screen == Screen::Settings ? "SETTINGS"
+                                                                 : state.menuHeading);
     line(gpu::kHealthRow, std::format("{}", state.health));
     line(gpu::kArmourRow, std::format("{}", state.armour));
     line(gpu::kAmmoRow, std::format("{}", state.ammunition));

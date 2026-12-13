@@ -18,6 +18,7 @@
 #include "render/Hud.h"
 #include "storage/Checkpoint.h"
 #include "storage/Profile.h"
+#include "storage/Records.h"
 #include "world/Builder.h"
 #include "world/Scene.h"
 
@@ -618,6 +619,80 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
     std::println("Version {} checkpoint and upgraded re-save: PASS", version);
 }
 } // namespace
+void checkChallenges(Scene &scene) {
+    for (int level = 0; level < kLevels; ++level) {
+        const auto start = kArrivals[level].feet;
+        for (auto type : {GameType::Survival, GameType::BossRush, GameType::Blackout, GameType::Extraction}) {
+            Station s;
+            Challenge run;
+            run.type = type;
+            run.stage = level;
+            run.begin(s, scene, Modifier::Standard);
+            require(!run.finished, "No viable challenge in entry room");
+            s.tick(scene, start, 0);
+            run.update(s, .01f);
+            if (run.waves()) {
+                require(!run.between && s.remaining() > 0 && !s.portalReady(), "Empty or unsealed wave");
+                require(s.startWave(scene, start, level, 5, type == GameType::BossRush) > 0 && s.bossHealth() == 1,
+                        "Empty boss wave");
+                s.tick(scene, start, .01f);
+                run.between = true;
+                if (type == GameType::Survival) {
+                    require(!run.choose(1, s, scene, start), "Shop allowed debt");
+                    run.credits = 100;
+                    require(run.choose(3, s, scene, start) && !run.credits && run.between, "Supply purchase failed");
+                }
+                require(run.choose(type == GameType::Survival ? 4 : 1, s, scene, start) && run.wave == 2 &&
+                            !run.between,
+                        "Cannot start next wave");
+            } else {
+                require(run.targets.size() >= 3 && !s.portalReady(), "Missing field objectives");
+                if (type == GameType::Blackout) {
+                    run.update(s, 64);
+                    require(!run.light && run.charge == 0, "Battery did not drain");
+                    run.update(s, 2);
+                    require(run.charge > 0, "Battery did not recover");
+                }
+                for (auto point : run.targets)
+                    require(run.interact(point), "Objective could not be activated");
+                require(run.interact(start) && run.victory, "Evacuation failed");
+            }
+        }
+    }
+    Station s;
+    Challenge expedition;
+    expedition.type = GameType::Expedition;
+    expedition.begin(s, scene, Modifier::Standard);
+    s.complete = true;
+    s.fade = 1;
+    expedition.update(s, .01f);
+    const auto &offers = expedition.choices;
+    require(expedition.between && offers[0] != offers[1] && offers[1] != offers[2] && offers[0] != offers[2],
+            "Perks must be distinct");
+    require(expedition.choose(0, s, scene, {}) && expedition.stage == 1 && expedition.floor == 2, "Floor lost");
+    Challenge daily;
+    daily.type = GameType::Daily;
+    daily.seed = 20000;
+    daily.begin(s, scene, Modifier::Leech);
+    require(s.noMedkits && daily.stage == Challenge::dailyLevel(20000), "Daily challenge rules changed");
+    TestSlot dir;
+    Records progress;
+    progress.kills = 25;
+    progress.record(daily, 100, true);
+    require(progress.save(dir.dir), "Cannot save records");
+    progress.record(daily, 60, false);
+    require(progress.save(dir.dir), "Cannot update records");
+    Records loaded;
+    loaded.load(dir.dir);
+    require(loaded.dailyBest == 100 && loaded.victories == 1 && loaded.unlocked(Modifier::Leech) &&
+                loaded.cycle(Modifier::Standard, -1) == Modifier::Leech,
+            "Records or unlocks lost");
+    std::filesystem::remove(dir.dir / "records.cfg");
+    require(loaded.lines().size() <= gpu::kMenuRows && kModes.size() <= gpu::kMenuRows,
+            "Menu rows truncated by HUD packet");
+    std::println("Challenges on all nine levels, progression, daily rules and records: PASS");
+}
+
 void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     // Exercise every difficulty on a range of layouts before building the full collision mesh.
     std::array<Connections, kLevels> previous;
@@ -951,6 +1026,15 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     pauseMenu.action(1) == MenuAction::Photo && pauseMenu.rowOf(MenuAction::Settings) == 5 &&
                     matchMenu.action(2) == MenuAction::EndMatch && matchMenu.labels().back() == "QUIT",
                 "Main menu actions lost their rows");
+        require(startMenu.labels().size() == 7 && pauseMenu.labels().size() == 9 &&
+                    startMenu.action(startMenu.rowOf(MenuAction::Modes)) == MenuAction::Modes &&
+                    startMenu.action(startMenu.rowOf(MenuAction::Records)) == MenuAction::Records,
+                "Main menu no longer groups challenges");
+        const std::array shot{L"game", L"--capture", L"menu.bmp", L"--menu", L"pause", L"--size", L"800", L"600"};
+        const auto menuCapture = parseOptions(shot);
+        require(menuCapture.menus.size() == 1 && menuCapture.menus.front() == Options::MenuPage::Pause && menuCapture.width == 800 &&
+                    menuCapture.height == 600,
+                "Menu capture resolution ignored");
         Settings cfg;
         Settings limits;
         limits.renderScale = std::numeric_limits<int>::min();
@@ -1346,6 +1430,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         std::println("PN-triangle watertight meshes ({} BVH tris), smooth tubes/spheres and perceptual skin/panel upscaling: PASS",
                      bvh.triangles().size());
     }
+    checkChallenges(scene);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound);
@@ -1363,6 +1448,39 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
 // Isolate a duel inside the generated geometry; movement, weapon reports and decisions run normally.
 struct DeathmatchCheck {
+    static void infection(Scene &scene, int level, unsigned seed) {
+        Station game;
+        game.match.emplace(scene, level, seed, true);
+        auto &m = *game.match;
+        game.tick(scene, kArrivals[level].feet, 0);
+        auto at = *m.playerSpawn;
+        m.playerSpawn.reset();
+        require(m.humans() == 6 && m.allies(0, 1), "Outbreak started too early");
+        m.remaining = m.evacuation - m.incubation;
+        game.tick(scene, at, .01f);
+        require(m.humans() == 5 && !m.infected(0), "No carrier");
+        int carrier = 1;
+        while (!m.infected(carrier))
+            ++carrier;
+        require(scene.placements[scene.slots.infected + carrier - 1].shown &&
+                    !scene.placements[scene.slots.enemies + carrier - 1].shown,
+                "Carrier model did not change");
+        game.protection = m.fighters_[0].shield = 0;
+        m.damage(game, 0, carrier, 1000);
+        require(m.infected(0) && m.allies(0, carrier) && !m.alive(0), "Player did not switch teams");
+        m.spawn(game, 0);
+        require(game.loadout.weapon == Weapon::Axe && !game.dead, "Infected player has wrong loadout");
+        for (int id = 1; id < m.participants; ++id) {
+            if (m.infected(id))
+                continue;
+            m.fighters_[id].shield = 0;
+            m.damage(game, id, 0, 1000);
+        }
+        require(m.finished() && m.humans() == 0, "Outbreak did not finish");
+        for (auto &placement : scene.placements)
+            placement = {};
+        std::println("Infection teams, carrier, player conversion and ending: PASS");
+    }
     static void bridgeAmbush(Scene &scene, unsigned seed) {
         const auto &hall = scene.pump;
         for (bool quiet : {true, false}) {
@@ -1587,6 +1705,7 @@ struct DeathmatchCheck {
 void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int level) {
     generateCampaign(seed, Difficulty::Normal);
     Scene scene = buildBase(assets, {}, level);
+    DeathmatchCheck::infection(scene, level, seed);
     if (level==6) {
         DeathmatchCheck::bridgeAmbush(scene,seed);
         DeathmatchCheck::bridgePursuit(scene,seed);

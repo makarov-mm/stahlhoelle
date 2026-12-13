@@ -265,6 +265,32 @@ void main(){
     vec2 centered=uv-.5;
     float vignette=1.-.32*dot(centered,centered);
     float exposure=.81*(frame.state.y>0u?float(frame.state.y)*.01:1.);
+    if((frame.state.x&256u)!=0u) {
+        float distanceToSurface=abs(imageLoad(guide,lowPixel).w);
+        vec2 lens=centered*vec2(float(outSize.x)/float(outSize.y),1.);
+        float beam=1.-smoothstep(.10,.29,length(lens));
+        float range=1./(1.+.006*distanceToSurface*distanceToSurface);
+        float lamp=(frame.state.x&512u)!=0u?beam*range:0.;
+        // Preserve the silhouettes of emergency emitters outside the torch cone.
+        hdrPixel=hdrPixel*(vec3(.025,.009,.012)+lamp*vec3(1.5,1.58,1.65));
+        bloom*=.09+lamp;
+    }
+    if((frame.state.x&1024u)!=0u) {
+        float alert=.5+.5*sin(frame.effects.x*4.);
+        hdrPixel+=vec3(.65,.022,.006)*alert*dot(centered,centered);
+    }
+    if(hud.guards[0].w>1.5) {
+        // Anchor a pulsing column of light to the relay, using the traced surface depth.
+        vec2 ndc=uv*2.-1.;
+        vec3 ray=normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
+        float depth=abs(imageLoad(guide,lowPixel).w);
+        vec3 world=frame.eye.xyz+ray*depth;
+        vec2 rel=world.xz-hud.guards[0].xy;
+        float pulse=.65+.35*sin(frame.effects.x*5.);
+        float glow=exp(-dot(rel,rel)*.5)*pulse;
+        float band=1.-smoothstep(.015,.05,abs(fract(world.y*.8-frame.effects.x)-.5));
+        hdrPixel+=vec3(.02,1.4,1.15)*glow*(.5+band);
+    }
     vec3 c=pow(aces((hdrPixel+bloom*.35)*exposure*vignette),vec3(1./2.2));
     c=overlay(c,vec2(p),vec2(outSize));
     imageStore(outputImage,p,vec4(c,1));

@@ -19,7 +19,13 @@ class Deathmatch {
     static constexpr float restUntil = 5.f, bodyLifetime = 6.6f;
     static constexpr double duration = 600;
     static constexpr std::array names{"YOU", "COBALT", "RUST", "JADE", "GOLD", "VIOLET"};
-    Deathmatch(const Scene &, int level, unsigned seed);
+    Deathmatch(const Scene &, int level, unsigned seed, bool infection = false);
+    static constexpr double evacuation = 180, incubation = 8;
+    [[nodiscard]] bool infected(int id) const { return infected_[id]; }
+    [[nodiscard]] int humans() const;
+    [[nodiscard]] bool allies(int a, int b) const {
+        return infection_ && a >= 0 && b >= 0 && infected(a) == infected(b);
+    }
     void tick(Station &, Scene &, Vec3 player, float dt);
     [[nodiscard]] float trace(Vec3 eye, Vec3 dir, float reach, int shooter, int &victim) const;
     void hear(const Station &, const Scene &, int source, Vec3 at, float range);
@@ -35,6 +41,8 @@ class Deathmatch {
 
   private:
     friend struct DeathmatchCheck;
+    bool infection_{}, outbreak_{};
+    std::array<bool, participants> infected_{};
     struct CoverMove {
         Vec3 shelter, edge;
         float remaining = 2.8f, shelteredTime{};
