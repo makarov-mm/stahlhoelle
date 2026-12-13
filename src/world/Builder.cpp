@@ -184,6 +184,12 @@ void Builder::light(Vec3 p, Vec3 rgb, float radius, bool flicker) {
         {room, {{p.x, p.y, p.z, radius}, {rgb.x, rgb.y, rgb.z, flicker ? 1.f + float(lamps_.size()) : 0.f}, {}}});
 }
 
+void Builder::model(std::string_view name, Vec3 offset, Vec3 albedo, const Placement &frame) {
+    if (!drawGroup_)
+        return;
+    scene.sceneryMounts.push_back({std::string(name), offset, albedo, motion_, room, lastRoom_, index_, frame});
+}
+
 void Builder::flush() {
     for (int i = 0; i < Count; ++i) {
         if (batches_[i].indices.empty())

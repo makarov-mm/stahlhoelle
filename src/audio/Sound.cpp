@@ -68,6 +68,8 @@ Timbre timbre(Cue cue, double age) {
     case Cue::Siren:
         // The integral of the pitch sweep is used as phase by the synthesizer below.
         return {.hz = 390 + 130 * age, .decay = 1.6, .rough = .035, .volume = .16};
+    case Cue::Breach:
+        return {.hz = 1120 + 620 * std::sin(age * 68), .decay = 2.6, .rough = .88, .volume = .52};
     case Cue::Gate:
         return {.hz = 54 + 36 * std::sin(age * 4), .decay = 3.6, .rough = .78};
     case Cue::Trickle:
@@ -151,6 +153,11 @@ constexpr Recording kRecordings[]{
     {Cue::Sight,11,"blob/sight1"}, {Cue::Pain,11,"blob/hit1"}, {Cue::Attack,11,"blob/land1"}, {Cue::Fall,11,"blob/death1"},
     {Cue::Sight, 8, "shalrath/sight"}, {Cue::Pain, 8, "shalrath/pain"},
     {Cue::Fall, 8, "shalrath/death"}, {Cue::Attack, 8, "shalrath/attack"},
+    {Cue::Breach, 0, "specimen/pod_breach"},
+    {Cue::Sight, 15, "specimen/a07_sight"}, {Cue::Pain, 15, "specimen/a07_pain"},
+    {Cue::Fall, 15, "specimen/a07_death"}, {Cue::Attack, 15, "specimen/a07_attack"},
+    {Cue::Sight, 16, "specimen/a08_sight"}, {Cue::Pain, 16, "specimen/a08_pain"},
+    {Cue::Fall, 16, "specimen/a08_death"}, {Cue::Attack, 16, "specimen/a08_attack"},
 };
 // clang-format on
 

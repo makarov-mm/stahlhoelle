@@ -29,14 +29,22 @@ struct AssetCache {
         Surface skin;
         std::vector<SharedMesh> meshes;
         std::vector<std::uint32_t> pictures;
+        float gain = 1.5f;
+        float reflectivity = .04f;
+    };
+    struct SceneryModel {
+        SharedMesh mesh;
+        Surface skin;
     };
     std::map<Key, Animation> models;
     std::map<std::string, Surface> panels;
+    std::map<std::string, SceneryModel, std::less<>> scenery;
 
     void prepare(const std::filesystem::path &root, bool smooth) {
         if (root != root_ || smooth != smooth_) {
             models.clear();
             panels.clear();
+            scenery.clear();
             root_ = root;
             smooth_ = smooth;
         }

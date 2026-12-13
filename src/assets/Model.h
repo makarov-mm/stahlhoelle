@@ -12,6 +12,8 @@ struct Model {
     // The first skin, row by row from the top: see refineSkin for the layout of a texel.
     std::vector<std::uint32_t> texels;
     std::uint32_t width{}, height{};
+    float gain = 1.5f;
+    float reflectivity = .04f;
 };
 
 // Where the origin of a model lies: a monster's 24 units above its feet, a weapon's in the eye of its bearer.

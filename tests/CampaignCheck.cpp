@@ -1473,24 +1473,54 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         // perceptual skin/panel upscaling and fullbright isolation.
         require(bvh.triangles().size() < 20'000'000u && bvh.blasNodes().size() < 20'000'000u,
                 "BVH buffer size exceeded expected geometry budget");
-        const auto soldier = loadModel(assets / "models/soldier.mdl", assets / "palette.lmp", Stance::Standing, 1, 1);
-        // On this atlas the forearm and boots used to glow red even in an unlit room.
-        const auto checkCloth = [&](unsigned left, unsigned top, unsigned right, unsigned bottom) {
-            require(right <= soldier.width && bottom <= soldier.height, "Unexpected soldier atlas");
-            for (unsigned y = top; y < bottom; ++y)
-                for (unsigned x = left; x < right; ++x) {
-                    const auto pixel = soldier.texels[y * soldier.width + x];
-                    const unsigned red = pixel & 255u, green = (pixel >> 8) & 255u;
-                    require(!(pixel >> 31) && red <= green + green / 2 + 12, "Red stain on soldier uniform");
-                }
-        };
-        checkCloth(32, 66, 55, 109);
-        checkCloth(59, 88, 109, 117);
-        checkCloth(61, 155, 111, 182);
-        require(soldier.texels[140 * soldier.width + 47] >> 31, "Muzzle flash lost its emissive material");
-        const auto rawGun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 1, 1, -1, 0);
-        const auto sub1Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 4, 1, -1, 1);
-        const auto sub2Gun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 8, 1, -1, 2);
+        const auto soldier = loadModel(assets / "models/soldier.mdl", assets / "palette.lmp", Stance::Standing, 4, 10);
+        require(soldier.width >= 512 && soldier.height >= 512 && soldier.frames.size() == 10 &&
+                    soldier.frames[0].indices.size() >= 3000 &&
+                    std::ranges::any_of(soldier.texels, [](std::uint32_t px) { return (px >> 31) != 0; }),
+                "Upgraded SMD2 soldier model or emissive optics missing");
+        const auto heldShotgun = loadModel(assets / "models/shotgun.mdl", assets / "palette.lmp", Stance::Held, 8, 8);
+        require(heldShotgun.width >= 768 && heldShotgun.height >= 768 && heldShotgun.frames.size() == 8 &&
+                    heldShotgun.frames[0].vertices[0].position != heldShotgun.frames[2].vertices[0].position,
+                "Upgraded SMD2 held shotgun skin or recoil animation missing");
+        const auto basePlayer = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing, 4, 1, -1);
+        const auto cobaltPlayer = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing, 4, 1, 208);
+        require(basePlayer.texels.size() == cobaltPlayer.texels.size() && basePlayer.texels != cobaltPlayer.texels,
+                "SMD2 Deathmatch shirt mask recoloring failed");
+
+        // Also verify legacy Quake IDPO v6 loader, stain remapping and watertight PN-triangle subdivision on a fixture.
+        TestSlot mdlDir;
+        const auto legacyMdl = mdlDir.dir / "soldier.mdl";
+        {
+            std::ofstream out(legacyMdl, std::ios::binary);
+            const auto put32 = [&](std::int32_t v) { out.write(reinterpret_cast<const char *>(&v), 4); };
+            const auto putF = [&](float v) { out.write(reinterpret_cast<const char *>(&v), 4); };
+            put32(0x4f504449); // "IDPO"
+            put32(6);
+            for (float f : {1.f, 1.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f})
+                putF(f);
+            for (std::int32_t n : {1, 4, 4, 5, 2, 1, 0, 0})
+                put32(n);
+            putF(0.f);
+            put32(0); // single skin, 4x4 with stain (66), glowing stain (224) and muzzle flash (240)
+            const std::array<std::uint8_t, 16> skinBytes{66, 66, 224, 180, 180, 180, 180, 180,
+                                                         180, 180, 180, 180, 180, 180, 180, 240};
+            out.write(reinterpret_cast<const char *>(skinBytes.data()), skinBytes.size());
+            // 5 skin vertices (verts 1 and 4 are UV-seam twins at identical 3D coordinates)
+            const std::int32_t sv[5][3]{{0, 0, 0}, {1, 2, 0}, {0, 0, 2}, {0, 3, 3}, {1, 2, 1}};
+            out.write(reinterpret_cast<const char *>(sv), sizeof(sv));
+            const std::int32_t tris[2][4]{{1, 0, 1, 2}, {0, 4, 3, 2}};
+            out.write(reinterpret_cast<const char *>(tris), sizeof(tris));
+            put32(0); // single frame
+            char frameHdr[24]{};
+            out.write(frameHdr, sizeof(frameHdr));
+            const std::uint8_t pv[5][4]{{10, 10, 10, 0}, {30, 10, 10, 0}, {20, 30, 10, 0}, {40, 30, 20, 0}, {30, 10, 10, 0}};
+            out.write(reinterpret_cast<const char *>(pv), sizeof(pv));
+        }
+        const auto rawGun = loadModel(legacyMdl, assets / "palette.lmp", Stance::Held, 1, 1, -1, 0);
+        const auto sub1Gun = loadModel(legacyMdl, assets / "palette.lmp", Stance::Held, 4, 1, -1, 1);
+        const auto sub2Gun = loadModel(legacyMdl, assets / "palette.lmp", Stance::Held, 8, 1, -1, 2);
+        require(!(rawGun.texels[0] >> 31) && !(rawGun.texels[2] >> 31) && (rawGun.texels[15] >> 31),
+                "Legacy soldier stain remap or emissive bit failed");
         require(sub1Gun.frames[0].indices.size() == rawGun.frames[0].indices.size() * 4 &&
                     sub2Gun.frames[0].indices.size() == rawGun.frames[0].indices.size() * 16 &&
                     sub2Gun.width == rawGun.width * 8 && sub2Gun.height == rawGun.height * 8,

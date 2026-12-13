@@ -8,11 +8,14 @@ The [MIT licence](../LICENSE) covers the project code. Imported works retain the
 | --- | --- |
 | Code | Project MIT notice, including the Promzona contact solver and the shader adaptations named in the notices. |
 | Vorbis decoder | [stb_vorbis.c](../third_party/stb_vorbis.c), distributed under its MIT option. |
-| 40 MDL models and 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. The loader applies our indexed palette to the model skins. |
+| 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. |
+| 42 SMD2 animated/actor models | Offline Blender generators ([build_weapons_and_items.py](../tools/build_weapons_and_items.py), [build_humanoids.py](../tools/build_humanoids.py), [build_monsters_and_bosses.py](../tools/build_monsters_and_bosses.py), [build_breach_specimens.py](../tools/build_breach_specimens.py)) sculpt, rig and bake all weapons, pickups, enemies, player and capsule breach specimens. |
 | 111 recorded effects | LibreQuake, BSD 3-Clause. The original metadata identifies at least 24 Freedoom contributions and 5 Blasphemer contributions. Both projects' notices and credits are included. |
+| 9 synthesized breach & specimen effects | [breach_audio.py](../tools/breach_audio.py) synthesizes the containment glass shatter, fluid gush and biomechanical specimen voices offline from oscillators and filtered noise. |
 | Model palette | [Palette generator](../tools/palette.py) with authored RGB stops. The 256 entries preserve skin indices and the 32 emissive slots. |
 | 10 music tracks | LibreQuake recordings restored from this repository at `4a15c62`. The Ogg tags credit MarkieMusic, Immorpher and Futuretime23 / Ivo Malfa. Verify the terms for each recording before distribution. |
 | 13 scenery loops | The [scenery generator](../tools/scenery.py) synthesizes the loops offline from oscillators and noise. |
+| 21 SMDL scenery models | Offline Blender generators ([specimens.py](../tools/specimens.py), [build_lab_bays.py](../tools/build_lab_bays.py), [build_dioramas_early.py](../tools/build_dioramas_early.py), [build_dioramas_late.py](../tools/build_dioramas_late.py)) sculpt and bake the laboratory and entrance diorama models. |
 
 The [inventory](asset-sources.csv) records a SHA-256 digest for every distributed asset. For rows marked `project snapshot`, the source path, blob and revision refer to this repository. For an upstream row, use the LibreQuake repository at the commit in `Ref` and the path in `Source`. The Git blob ID is in `SourceBlob`. The two snapshots are [b8a85ba](https://github.com/lavenderdotpet/LibreQuake/tree/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f) and [5266d1b](https://github.com/lavenderdotpet/LibreQuake/tree/5266d1b26302047f4c4c0f9a65150e21c8b5c416). The entries marked `exact` or `exact older` match the source bytes. Of the 111 effects, 29 match exactly and 82 marked `PCM` have identical samples, rate, channels and bit depth in a different WAV container.
 

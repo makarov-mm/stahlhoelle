@@ -25,12 +25,13 @@ void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     if (incubation_ < interval)
         return;
     incubation_ = 0;
-    if (!garrison_.releaseSpecimen(scene, at, combat))
+    if (!garrison_.releaseSpecimen(scene, index, at, combat))
         return;
     scene.openPods = openPods_ |= 1u << index;
-    const auto breach = at + Vec3{-1.45f, 1.6f, 0};
-    flash(breach, {.5f, 7, 9}, .36f);
-    effects_.sparks(breach, {1, 0, 0}, 18);
-    combat.heard.push_back({Noise::Blast, breach});
+    // Emit right in front of the sealed bay wall (-10.825) so shards fly across the gallery and audio isn't muffled.
+    const auto breach = at + Vec3{-1.42f, 1.55f, 0};
+    flash(breach, index == 0 ? Vec3{.8f, 9.5f, 7.8f} : Vec3{7.2f, 2.2f, 10.5f}, .55f);
+    effects_.breachCapsule(scene, breach, {1, 0, 0}, index == 0);
+    combat.heard.push_back({Noise::Breach, breach});
     notify("CONTAINMENT BREACH");
 }

@@ -155,6 +155,10 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
             if (level_.openPods & (1u << part.motionIndex))
                 continue;
             break;
+        case Motion::BreachedCapsule:
+            if (!(level_.openPods & (1u << part.motionIndex)))
+                continue;
+            break;
         case Motion::Pendant:
             if (level_.brokenLights & (1u << part.motionIndex))
                 continue;

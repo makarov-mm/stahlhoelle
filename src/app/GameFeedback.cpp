@@ -55,11 +55,11 @@ void GameFeedback::update(Sound &sound, Station &station, const Scene &scene, co
     std::ranges::sort(combat.heard, {}, [&](const Combat::Heard &heard) { return length(heard.at - v.eye); });
     std::array<bool, static_cast<std::size_t>(Noise::Count)> played{};
     for (const Combat::Heard &heard : combat.heard) {
-        constexpr std::array cues{Cue::Attack, Cue::Pain,   Cue::Fall,    Cue::Sight,
-                                  Cue::Blast,  Cue::Bounce, Cue::Ricochet}; // by Noise
+        constexpr std::array cues{Cue::Attack, Cue::Pain,   Cue::Fall,     Cue::Sight,
+                                  Cue::Blast,  Cue::Bounce, Cue::Ricochet, Cue::Breach}; // by Noise
         const auto noise = static_cast<std::size_t>(heard.noise);
-        if (!std::exchange(played[noise], heard.noise != Noise::Attack))
-            hear(cues[noise], heard.at, static_cast<int>(heard.kind));
+        if (!std::exchange(played[noise], heard.noise != Noise::Attack && heard.noise != Noise::Breach))
+            hear(cues[noise], heard.at, heard.voice >= 0 ? heard.voice : static_cast<int>(heard.kind));
     }
     const auto level = static_cast<std::size_t>(station.level());
     for (const Take take : std::exchange(station.taken, {})) {

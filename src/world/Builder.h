@@ -99,6 +99,8 @@ class Builder {
     void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0});
     // Spherical lamp of the current sector; `rgb` is its linear intensity. A flickering lamp has a failing ballast.
     void light(Vec3 p, Vec3 rgb, float radius, bool flicker = false);
+    // Mounts a pre-baked `.smdl` scenery model in the current group or fixed `frame`.
+    void model(std::string_view name, Vec3 offset = {}, Vec3 albedo = {1, 1, 1}, const Placement &frame = {});
     [[nodiscard]] Scene finish();
 
   private:

@@ -110,6 +110,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\app\Settings.cpp" />
     <ClCompile Include="src\assets\Actors.cpp" />
     <ClCompile Include="src\assets\Model.cpp" />
+    <ClCompile Include="src\assets\SceneryModels.cpp" />
     <ClCompile Include="src\assets\Skin.cpp" />
     <ClCompile Include="src\assets\WallPanels.cpp" />
     <ClCompile Include="src\audio\SceneryAudio.cpp" />
@@ -203,6 +204,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\app\Settings.h" />
     <ClInclude Include="src\assets\Actors.h" />
     <ClInclude Include="src\assets\Model.h" />
+    <ClInclude Include="src\assets\SceneryModels.h" />
     <ClInclude Include="src\assets\Skin.h" />
     <ClInclude Include="src\assets\WallPanels.h" />
     <ClInclude Include="src\audio\SceneryAudio.h" />

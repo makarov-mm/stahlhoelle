@@ -475,6 +475,13 @@ bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     const auto &s = snapshot.station;
     if (s.brokenLights_ || s.openPods_)
         values << "FX1 " << s.brokenLights_ << ' ' << s.openPods_ << ' ';
+    if (s.garrison_.hasReleasedSpecimens()) {
+        values << "POD1 ";
+        put(s.garrison_.podSlot(0));
+        put(s.garrison_.podLeap(0));
+        put(s.garrison_.podSlot(1));
+        put(s.garrison_.podLeap(1));
+    }
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
         return false;
@@ -607,10 +614,21 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (!values || !valid)
         return false;
     values >> std::ws;
-    if (full && !values.eof()) {
+    bool seenFx = false, seenPod = false;
+    while (full && !values.eof()) {
         std::string tag;
-        if (!(values >> tag >> s.brokenLights_ >> s.openPods_) || tag != "FX1" || s.brokenLights_ >> kLevels ||
-            s.openPods_ > 3)
+        if (!(values >> tag))
+            return false;
+        if (tag == "FX1" && !std::exchange(seenFx, true)) {
+            if (!(values >> s.brokenLights_ >> s.openPods_) || s.brokenLights_ >> kLevels || s.openPods_ > 3)
+                return false;
+        } else if (tag == "POD1" && !std::exchange(seenPod, true)) {
+            int pod0 = -1, pod1 = -1;
+            float leap0 = 0.f, leap1 = 0.f;
+            if (!(values >> pod0 >> leap0 >> pod1 >> leap1) || !std::isfinite(leap0) || !std::isfinite(leap1) ||
+                !s.garrison_.restoreSpecimens(scene, pod0, leap0, pod1, leap1))
+                return false;
+        } else
             return false;
         values >> std::ws;
     }

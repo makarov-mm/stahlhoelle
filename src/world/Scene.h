@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 class Navigation;
@@ -43,6 +44,7 @@ enum class Motion {
     Pendant,
     Cable,
     Capsule,
+    BreachedCapsule,
     Decoration, // render-only motion in the local frame of an exhibit
     PumpWater,
     PumpGate,
@@ -221,7 +223,17 @@ struct Scene {
         bool touches(Vec3 feet, float time) const;
     };
     std::vector<Machine> machines;
+    struct SceneryMount {
+        std::string model;
+        Vec3 offset{};
+        Vec3 albedo{1, 1, 1};
+        Motion motion = Motion::Fixed;
+        int firstRoom = 0, lastRoom = 0;
+        unsigned motionIndex{};
+        Placement frame{};
+    };
     std::vector<Decoration> decorations;
+    std::vector<SceneryMount> sceneryMounts;
     std::vector<SceneEmitter> emitters;
     float machineTime{}; // station elapsed time, shared by geometry, contact and light
     std::vector<Vec3> terminals;

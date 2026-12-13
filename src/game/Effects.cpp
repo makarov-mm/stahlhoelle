@@ -110,6 +110,57 @@ void Effects::shatter(Vec3 centre, bool ice) {
             centre, scatter(.8f) * (2 + 3 * random()), 1.2f + random(), 6 * random(), 12 * random(), ice ? 1u : 2u};
 }
 
+void Effects::breachCapsule(Scene &scene, Vec3 frontFace, Vec3 outward, bool mature) {
+    const Vec3 dir = normalize(outward);
+    const Vec3 side{-dir.z, 0, dir.x};
+    // Flying refractive glass cylinder shards (frame 3) and glowing bio-gel globules (frame 4 = A-07, frame 5 = A-08)
+    for (int i = 0; i < 15; ++i) {
+        const bool gel = i >= 11;
+        const float lat = (random() * 2.f - 1.f) * .88f;
+        const float vert = -.35f + random() * 1.45f;
+        const Vec3 spawnAt = frontFace + side * (lat * .72f) + Vec3{0, (random() * 2.f - 1.f) * 1.05f, 0};
+        const Vec3 vel = normalize(dir * (1.15f + .6f * random()) + side * lat + Vec3{0, .28f + .65f * vert, 0}) *
+                         (gel ? (3.4f + 4.2f * random()) : (4.8f + 6.4f * random()));
+        chunks_[chunkHead_++ % chunks_.size()] = {.at = spawnAt,
+                                                  .velocity = vel,
+                                                  .life = (gel ? 1.8f : 2.6f) + 1.1f * random(),
+                                                  .turn = 6.28f * random(),
+                                                  .spin = 8.f + 14.f * random(),
+                                                  .frame = gel ? (mature ? 4u : 5u) : 3u};
+    }
+    // Pressurized bio-fluid splash droplets that arc onto the intake walkway and leave wet splatters
+    for (int i = 0; i < 16; ++i) {
+        const float lat = (random() * 2.f - 1.f) * .95f;
+        const Vec3 spawnAt = frontFace + side * (lat * .55f) + Vec3{0, (random() - .5f) * 1.3f, 0};
+        const Vec3 vel =
+            normalize(dir * (1.1f + .5f * random()) + side * lat + Vec3{0, .15f + .55f * random(), 0}) *
+            (3.6f + 5.4f * random());
+        drops_[dropHead_++ % drops_.size()] = {.at = spawnAt, .velocity = vel, .life = 1.1f + .6f * random()};
+    }
+    // Ruptured collar electrical sparks
+    for (int i = 0; i < 22; ++i) {
+        const float collarY = (i % 2 ? 1.15f : -1.05f) + (random() - .5f) * .25f;
+        const float lat = (random() * 2.f - 1.f) * .75f;
+        sparks_[sparkHead_++ % sparks_.size()] = {
+            .at = frontFace + side * lat + Vec3{0, collarY, 0},
+            .velocity = normalize(dir + scatter(.15f) * .85f) * (4.5f + 7.5f * random()),
+            .life = .35f + .45f * random()};
+    }
+    // Billowing pressurized bio-vapor mist plumes gushing out of the shattered drum
+    for (int i = 0; i < 7; ++i) {
+        const Vec3 way = normalize(dir * 1.25f + scatter(.12f) * .65f);
+        puff({.at = frontFace + way * .18f + Vec3{0, (float(i) - 3.f) * .28f, 0},
+              .velocity = way * (2.4f + 2.2f * random()),
+              .age = 0,
+              .life = 1.05f + .65f * random(),
+              .size = .42f + .16f * random(),
+              .growth = .95f + .45f * random(),
+              .from = .70f,
+              .to = .98f});
+    }
+    tick(scene, 0.f);
+}
+
 void Effects::tick(Scene &scene, float dt) {
     bloodStep(scene, dt);
     for (std::size_t i = 0; i < puffs_.size(); ++i) {

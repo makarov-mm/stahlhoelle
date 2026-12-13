@@ -26,6 +26,7 @@ constexpr float kGravity = 9.8f;               // on a grenade, m/s^2
 constexpr float kReplan = .4f;                 // seconds between route look-ups
 constexpr float kBuild = .08f;                 // no two of a kind are the same size: up to this share either way
 constexpr float kStruck = .12f, kStart = .07f; // seconds a wounded body swells for, and by what share
+constexpr float kBreachLeapSeconds = .62f;
 
 float planar(Vec3 v) { return std::hypot(v.x, v.z); }
 
@@ -52,7 +53,7 @@ float face(float &yaw, Vec3 heading, float dt) {
 
 bool Garrison::clearStep(const Scene &scene, std::size_t i, Vec3 next, Vec3 player) const {
     const Vec3 from = enemies_[i].position;
-    const auto &breed = breedOf(spawns[i].kind);
+    const auto &breed = activeBreed(i);
     if (spawns[i].kind != Kind::Rotfish && !scene.navigation->walkable(from, next))
         return false;
     const float radius = breed.halfWidth;
@@ -75,7 +76,7 @@ bool Garrison::clearStep(const Scene &scene, std::size_t i, Vec3 next, Vec3 play
     for (auto j : levelPatrols[sectors[spawnRooms[i]].level]) {
         const Enemy &other = enemies_[j];
         if (j != i && other.placed && alive(other.mode) && std::abs(other.position.y - next.y) < 1.5f &&
-            closing(other.position, radius + breedOf(spawns[j].kind).halfWidth + .08f))
+            closing(other.position, radius + activeBreed(j).halfWidth + .08f))
             return false;
     }
     return true;
@@ -121,7 +122,7 @@ bool Garrison::advance(const Scene &scene, std::size_t i, Vec3 goal, float speed
 void Garrison::duty(const Scene &scene, std::size_t i, Vec3 player, float dt) {
     const Spawn &spawn = spawns[i];
     Enemy &enemy = enemies_[i];
-    const Breed &breed = breedOf(spawn.kind);
+    const Breed &breed = activeBreed(i);
     enemy.rest = std::max(0.f, enemy.rest - dt);
     bool moving = false;
     if (spawn.post != spawn.beat && enemy.rest <= 0) {
@@ -134,13 +135,13 @@ void Garrison::duty(const Scene &scene, std::size_t i, Vec3 player, float dt) {
     }
     if (moving != std::exchange(enemy.moving, moving))
         enemy.clock = 0;
-    enemy.picture = picture(breed, moving ? Act::Walk : Act::Stand, enemy.clock);
+    enemy.picture = pictureBase(i) + picture(breed, moving ? Act::Walk : Act::Stand, enemy.clock);
 }
 
 // An enemy on the hunt closes in along the shortest way and attacks when it can.
 void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, float dt) {
     Enemy &enemy = enemies_[i];
-    const Breed &breed = breedOf(spawns[i].kind);
+    const Breed &breed = activeBreed(i);
     const Vec3 toPlayer = player - enemy.position;
     const float range = planar(toPlayer);
     enemy.cooldown = std::max(0.f, enemy.cooldown - dt);
@@ -215,12 +216,12 @@ void Garrison::hunt(const Scene &scene, std::size_t i, Vec3 player, bool sees, f
         face(enemy.yaw, toPlayer, dt);
     if (moving != std::exchange(enemy.moving, moving))
         enemy.clock = 0;
-    enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
+    enemy.picture = pictureBase(i) + picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
 }
 
 void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
     Enemy &enemy = enemies_[i];
-    const Breed &breed = breedOf(spawns[i].kind);
+    const Breed &breed = activeBreed(i);
     const Vec3 toPlayer = player - enemy.position;
     face(enemy.yaw, toPlayer, dt);
     const unsigned at = step(enemy.clock);
@@ -236,7 +237,7 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
     if (enemy.strikes < breed.release.size() && at >= breed.release[enemy.strikes]) {
         ++enemy.strikes;
         if (breed.strike == Strike::Bite) {
-            combat.heard.push_back({Noise::Attack, enemy.position, spawns[i].kind});
+            combat.heard.push_back({Noise::Attack, enemy.position, spawns[i].kind, voiceOf(i)});
             if (planar(toPlayer) < kBiteReach + .25f && std::abs(toPlayer.y) < 1.2f) {
                 combat.damage += breed.damage;
                 combat.damageFrom = enemy.position;
@@ -256,13 +257,13 @@ void Garrison::attack(std::size_t i, Vec3 player, float dt, Combat &combat) {
                 velocity = {drop.x / time, drop.y / time + .5f * kGravity * time, drop.z / time};
             }
             *free = {muzzle, velocity, kProjectileLife, breed.damage, grenade, spawns[i].kind};
-            combat.heard.push_back({Noise::Attack, muzzle, spawns[i].kind});
+            combat.heard.push_back({Noise::Attack, muzzle, spawns[i].kind, voiceOf(i)});
         }
     }
     // Between two key frames of the attack the blended pictures run on towards the next key frame.
     const unsigned key = breed.sequence.empty() ? at : breed.sequence[at];
     const auto sub = static_cast<unsigned>(enemy.clock * kFramesPerSecond * kSubFrames) % kSubFrames;
-    enemy.picture = breed.first(Act::Attack) + key * kSubFrames + sub;
+    enemy.picture = pictureBase(i) + breed.first(Act::Attack) + key * kSubFrames + sub;
 }
 
 void Garrison::wound(std::size_t i, float damage, Combat &combat) {
@@ -271,43 +272,111 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     enemy.health -= damage;
     if (!phaseTwo && enraged(i) && enemy.health > 0) {
         enemy.cooldown = 0;
-        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
+        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind, voiceOf(i)});
     }
     enemy.struck = kStruck;
     if (!std::exchange(enemy.aware, true))
-        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
-    if (!enraged(i) || enemy.health <= 0)
+        combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind, voiceOf(i)});
+    if (!enraged(i) || enemy.health <= 0) {
         enemy.clock = 0;
+        if (enemy.health <= 0)
+            enemy.leap = 0;
+    }
     if (enemy.health <= 0) {
         enemy.mode = Mode::Dying;
-        combat.heard.push_back({Noise::Death, enemy.position, spawns[i].kind});
-        combat.falls.push_back({spawns[i].kind, enemy.position});
-    } else if (!enraged(i)) {
+        combat.heard.push_back({Noise::Death, enemy.position, spawns[i].kind, voiceOf(i)});
+        combat.falls.push_back({enemy.specimen ? Kind::Dog : spawns[i].kind, enemy.position});
+    } else if (!enraged(i) && enemy.leap <= 0) {
         enemy.mode = Mode::Pain;
-        combat.heard.push_back({Noise::Pain, enemy.position, spawns[i].kind});
+        combat.heard.push_back({Noise::Pain, enemy.position, spawns[i].kind, voiceOf(i)});
     }
 }
 
-// Reassign an unseen patrol. Portal guards, kill counts and the saved roster stay intact.
-bool Garrison::releaseSpecimen(const Scene &scene, Vec3 at, Combat &combat) {
+// Reassign an unseen patrol to the breached specimen (A-07 for pod 0, A-08 for pod 1).
+// Portal guards, kill counts and the saved roster stay intact.
+bool Garrison::releaseSpecimen(Scene &scene, unsigned pod, Vec3 at, Combat &combat) {
+    if (pod >= kSpecimenBreeds.size())
+        return false;
+    const auto &specimenBreed = kSpecimenBreeds[pod];
     for (auto i : levelPatrols[0]) {
         const auto &spawn = spawns[i];
         auto &enemy = enemies_[i];
-        if (spawn.portalGuard || spawn.kind == Kind::Rotfish || !enemy.placed || enemy.aware ||
+        if (spawn.portalGuard || spawn.kind == Kind::Rotfish || enemy.specimen || !enemy.placed || enemy.aware ||
             enemy.mode != Mode::Duty || length(enemy.position - at) < 22.f)
             continue;
-        if (!scene.navigation->walkable(at, at + Vec3{.5f, 0, 0}, breedOf(spawn.kind).halfWidth))
+        if (!scene.navigation->walkable(at, at + Vec3{.5f, 0, 0}, specimenBreed.halfWidth))
             continue;
+        enemy.specimen = pod + 1;
         enemy.position = at;
+        enemy.leapFrom = at + Vec3{-2.95f, 1.28f, 0};
+        enemy.leap = kBreachLeapSeconds;
+        enemy.yaw = 0.f; // bursts +X out through the shattered cylinder
+        enemy.health = specimenBreed.health * enemyHealthScale() * healthFactor;
         enemy.aware = true;
         enemy.mode = Mode::Hunt;
-        enemy.cooldown = .85f;
+        enemy.cooldown = .45f;
         enemy.way.clear();
         enemy.replan = enemy.clock = enemy.rest = 0;
-        combat.heard.push_back({Noise::Alert, at, spawn.kind});
+        enemy.picture = pictureBase(i) + specimenBreed.pictures();
+
+        Placement placement{.shown = true, .frame = enemy.picture, .room = sectorAt(at)};
+        placement.stand(enemy.leapFrom, enemy.yaw);
+        scene.place(scene.slots.enemies + static_cast<unsigned>(i), placement);
+        Box &box = scene.collision[scene.firstMovingBox + i];
+        box.lo = enemy.leapFrom - Vec3{specimenBreed.halfWidth, 0, specimenBreed.halfWidth};
+        box.hi = enemy.leapFrom + Vec3{specimenBreed.halfWidth, specimenBreed.height, specimenBreed.halfWidth};
+
+        combat.heard.push_back({Noise::Alert, at + Vec3{-1.38f, 1.45f, 0}, spawn.kind, voiceOf(i)});
         return true;
     }
     return false;
+}
+
+bool Garrison::hasReleasedSpecimens() const {
+    return std::ranges::any_of(enemies_, [](const Enemy &e) { return e.specimen != 0; });
+}
+
+int Garrison::podSlot(unsigned pod) const {
+    for (std::size_t i = 0; i < enemies_.size(); ++i)
+        if (enemies_[i].specimen == pod + 1)
+            return static_cast<int>(i);
+    return -1;
+}
+
+float Garrison::podLeap(unsigned pod) const {
+    const int slot = podSlot(pod);
+    return slot >= 0 ? enemies_[static_cast<std::size_t>(slot)].leap : 0.f;
+}
+
+bool Garrison::restoreSpecimens(const Scene &scene, int pod0, float leap0, int pod1, float leap1) {
+    if ((pod0 >= 0 && pod0 == pod1) || leap0 < 0.f || leap0 > kBreachLeapSeconds + .05f || leap1 < 0.f ||
+        leap1 > kBreachLeapSeconds + .05f)
+        return false;
+    const auto validSlot = [&](int slot) {
+        if (slot < -1 || slot >= std::ssize(enemies_))
+            return false;
+        if (slot < 0)
+            return true;
+        const auto idx = static_cast<std::size_t>(slot);
+        return sectors[spawnRooms[idx]].level == 0 && !spawns[idx].portalGuard && spawns[idx].kind != Kind::Rotfish;
+    };
+    if (!validSlot(pod0) || !validSlot(pod1))
+        return false;
+    for (Enemy &e : enemies_) {
+        e.specimen = 0;
+        e.leap = 0;
+    }
+    const auto bind = [&](int slot, unsigned pod, float leap) {
+        if (slot < 0)
+            return;
+        auto &e = enemies_[static_cast<std::size_t>(slot)];
+        e.specimen = pod + 1;
+        e.leap = std::min(leap, kBreachLeapSeconds);
+        e.leapFrom = scene.pods[pod] + Vec3{-2.95f, 1.28f, 0};
+    };
+    bind(pod0, 0, leap0);
+    bind(pod1, 1, leap1);
+    return true;
 }
 
 void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
@@ -316,7 +385,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
     const int level = sectors[playerRoom].level;
     for (const std::size_t i : levelPatrols[level]) {
         const Spawn &spawn = spawns[i];
-        const Breed &breed = breedOf(spawn.kind);
+        const Breed &breed = activeBreed(i);
         Enemy &enemy = enemies_[i];
         if (waves_ && !enemy.placed)
             continue;
@@ -326,14 +395,29 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             // A sentry without a beat looks south, towards the door of its sector.
             enemy.yaw = spawn.post == spawn.beat ? std::numbers::pi_v<float> / 2 : std::atan2(along.z, along.x);
             enemy.health = breed.health * enemyHealthScale() * healthFactor;
-            enemy.picture = enemy.mode == Mode::Dead
-                                ? breed.first(Act::Death) + breed.clip(Act::Death).count * kSubFrames - 1
-                                : breed.first(Act::Stand);
+            enemy.picture = pictureBase(i) + (enemy.mode == Mode::Dead
+                                                  ? breed.first(Act::Death) + breed.clip(Act::Death).count * kSubFrames - 1
+                                                  : breed.first(Act::Stand));
         }
 
         const Vec3 previousPosition = enemy.position;
         int enemyRoom = sectorAt(previousPosition);
-        if (enemy.mode != Mode::Dead) {
+        Vec3 visualPos = enemy.position;
+        if (enemy.leap > 0 && alive(enemy.mode)) {
+            enemy.leap = std::max(0.f, enemy.leap - dt);
+            const float u = 1.f - enemy.leap / kBreachLeapSeconds;
+            const float smoothXZ = u * (2.f - u);
+            visualPos.x = std::lerp(enemy.leapFrom.x, enemy.position.x, smoothXZ);
+            visualPos.z = std::lerp(enemy.leapFrom.z, enemy.position.z, smoothXZ);
+            visualPos.y = std::lerp(enemy.leapFrom.y, enemy.position.y, u * u) + .54f * 4.f * u * (1.f - u);
+            if (u > .32f)
+                face(enemy.yaw, player - visualPos, dt * 2.2f);
+            constexpr unsigned leapPics = kSpecimenLeapClip.count * kSubFrames;
+            const auto leapFrame = std::min(leapPics - 1, static_cast<unsigned>(u * float(leapPics)));
+            enemy.picture = pictureBase(i) + breed.pictures() + leapFrame;
+            if (enemy.leap <= 0)
+                enemy.clock = 0;
+        } else if (enemy.mode != Mode::Dead) {
             // The player is seen from the same or the next sector with nothing between the two pairs of eyes,
             // and heard when close by on the same level.
             const Vec3 eyes = enemy.position + Vec3{0, breed.eyes, 0}, line = player + Vec3{0, kPlayerEyes, 0} - eyes;
@@ -351,7 +435,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
             }
             if (!enemy.aware && alive(enemy.mode) && (sees || hears)) {
                 enemy.aware = true;
-                combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind});
+                combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind, voiceOf(i)});
                 if (enemy.mode == Mode::Duty)
                     enemy.mode = Mode::Hunt;
                 enemy.rest = 0;
@@ -381,7 +465,7 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                 const bool ready = enemy.clock >= .12f;
                 const bool moving = ready && !enemy.way.empty() &&
                     advance(scene, i, enemy.way.front(), breed.runSpeed * 1.2f, player, dt, true);
-                enemy.picture = picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
+                enemy.picture = pictureBase(i) + picture(breed, moving ? Act::Run : Act::Stand, enemy.clock);
                 if ((ready && !moving) || enemy.clock >= .52f) {
                     enemy.mode = Mode::Hunt;
                     enemy.clock = enemy.replan = 0;
@@ -390,48 +474,53 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                 break;
             }
             case Mode::Pain:
-                enemy.picture = picture(breed, Act::Pain, enemy.clock);
+                enemy.picture = pictureBase(i) + picture(breed, Act::Pain, enemy.clock);
                 if (step(enemy.clock) >= breed.clip(Act::Pain).count) {
                     enemy.mode = Mode::Hunt;
                     enemy.clock = 0;
                 }
                 break;
             case Mode::Dying:
-                enemy.picture = picture(breed, Act::Death, enemy.clock);
+                enemy.picture = pictureBase(i) + picture(breed, Act::Death, enemy.clock);
                 if (step(enemy.clock) >= breed.clip(Act::Death).count)
                     enemy.mode = Mode::Dead;
                 break;
             case Mode::Dead:
                 break;
             }
+            visualPos = enemy.position;
         }
 
         // A body on the floor is no obstacle.
         const bool standing = alive(enemy.mode);
         const float top = standing ? breed.height : 0.f, sunk = standing ? 0.f : 100.f;
         Box &box = scene.collision[scene.firstMovingBox + i];
-        box.lo = enemy.position - Vec3{breed.halfWidth, sunk, breed.halfWidth};
-        box.hi = enemy.position + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
-        const bool dissolved = enemy.mode == Mode::Dead && (spawn.kind == Kind::OldOne || spawn.kind == Kind::Tarspawn);
+        box.lo = visualPos - Vec3{breed.halfWidth, sunk, breed.halfWidth};
+        box.hi = visualPos + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
+        const bool dissolved =
+            enemy.mode == Mode::Dead && !enemy.specimen && (spawn.kind == Kind::OldOne || spawn.kind == Kind::Tarspawn);
         if (enemy.position.x != previousPosition.x || enemy.position.z != previousPosition.z)
             enemyRoom = sectorAt(enemy.position);
         Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = enemyRoom};
-        const float hover = spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
-        placement.stand(enemy.position + Vec3{0, hover, 0}, enemy.yaw);
+        const float hover =
+            !enemy.specimen && spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
+        placement.stand(visualPos + Vec3{0, hover, 0}, enemy.yaw);
 
         box.lo.y += hover;
         box.hi.y += hover;
         enemy.struck = std::max(0.f, enemy.struck - dt);
-        const float modelScale = spawn.kind == Kind::Chthon    ? .67f
+        const float modelScale = enemy.specimen                ? 1.f
+                                 : spawn.kind == Kind::Chthon  ? .67f
                                  : spawn.kind == Kind::OldOne  ? .70f
                                  : spawn.kind == Kind::Rotfish ? .58f
                                                                : 1.f;
         const float size =
-            modelScale * (1 + kBuild * (float(i * 37 % 17) / 8 - 1)) * (1 + kStart * enemy.struck / kStruck);
+            modelScale * (1 + (enemy.specimen ? 0.f : kBuild * (float(i * 37 % 17) / 8 - 1))) *
+            (1 + kStart * enemy.struck / kStruck);
         placement.x = placement.x * size;
         placement.y = placement.y * size;
         placement.z = placement.z * size;
-        if (spawn.kind == Kind::Rotfish && standing) {
+        if (!enemy.specimen && spawn.kind == Kind::Rotfish && standing) {
             const Box &local = scene.fishFrames.at(enemy.picture);
             const Vec3 mid = placement.origin + placement.toWorld((local.lo + local.hi) * .5f);
             const Vec3 half = (local.hi - local.lo) * .5f;
@@ -512,8 +601,8 @@ void Garrison::reactToShot(const Scene &scene, Vec3 origin, Vec3 direction, floa
     const Vec3 shooter = origin - Vec3{0, kPlayerEyes, 0};
     for (auto i : levelPatrols[sectors[sectorAt(origin)].level]) {
         Enemy &enemy = enemies_[i];
-        const Breed &breed = breedOf(spawns[i].kind);
-        if (!enemy.placed || (enemy.mode != Mode::Hunt && enemy.mode != Mode::Duty) ||
+        const Breed &breed = activeBreed(i);
+        if (!enemy.placed || enemy.leap > 0 || (enemy.mode != Mode::Hunt && enemy.mode != Mode::Duty) ||
             (enemy.aware && enemy.rest > 0) || breed.runSpeed < 3.f || spawns[i].kind == Kind::Rotfish)
             continue;
         const Vec3 chest = enemy.position + Vec3{0, breed.height * .55f, 0};
@@ -546,7 +635,7 @@ void Garrison::blast(Vec3 centre, float radius, float damage, Combat &combat) {
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
         if (!enemies_[i].placed || !alive(enemies_[i].mode))
             continue;
-        const Vec3 body = enemies_[i].position + Vec3{0, breedOf(spawns[i].kind).height * .5f, 0};
+        const Vec3 body = enemies_[i].position + Vec3{0, activeBreed(i).height * .5f, 0};
         if (const float distance = length(body - centre); distance < radius) {
             wound(i, damage * (1 - distance / radius), combat);
             combat.blastWounds.push_back(body);
@@ -575,8 +664,8 @@ void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
 
 void Garrison::appendStanding(int level, std::vector<Body> &bodies) const {
     for (const auto i : levelPatrols[level])
-        if (spawns[i].kind != Kind::Rotfish && enemies_[i].placed && alive(enemies_[i].mode))
-            bodies.push_back({enemies_[i].position, breedOf(spawns[i].kind).halfWidth, breedOf(spawns[i].kind).height});
+        if (spawns[i].kind != Kind::Rotfish && enemies_[i].placed && alive(enemies_[i].mode) && enemies_[i].leap <= 0)
+            bodies.push_back({enemies_[i].position, activeBreed(i).halfWidth, activeBreed(i).height});
 }
 
 unsigned Garrison::guardsLeft(int stage) const {

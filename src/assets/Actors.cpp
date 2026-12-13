@@ -87,6 +87,8 @@ class Cast {
     struct Loaded {
         std::vector<std::uint32_t> pictures;
         Skin skin;
+        float gain = kSkinGain;
+        float reflectivity = .04f;
     };
     // Reads the clips of a model as pictures: every key frame, and after each kSubFrames - 1 cubic spline blends
     // towards the next one. The first `repeating` clips run in a circle, the others stop at their last key frame.
@@ -104,7 +106,7 @@ class Cast {
         const auto &animation = it->second;
         if (auto bound = bound_.find(&animation); bound != bound_.end())
             return bound->second;
-        Loaded loaded{animation.pictures, animation.skin.append(scene_)};
+        Loaded loaded{animation.pictures, animation.skin.append(scene_), animation.gain, animation.reflectivity};
         const auto base = static_cast<std::uint32_t>(scene_.meshes.size());
         for (auto &picture : loaded.pictures)
             picture += base;
@@ -122,6 +124,8 @@ class Cast {
         Model model = loadModel(models_ / file, palette_, stance, detail, needed, -1, subdivision);
         AssetCache::Animation loaded;
         loaded.skin = {model.width, model.height, std::move(model.texels)};
+        loaded.gain = model.gain;
+        loaded.reflectivity = model.reflectivity;
         std::map<std::tuple<unsigned, unsigned, unsigned, unsigned, unsigned>, std::uint32_t> generated;
         // The pictures are numbered here in order and filled in afterwards, side by side.
         struct Picture {
@@ -179,8 +183,8 @@ class Cast {
     void show(const Loaded &model, unsigned slot, unsigned first = 0, std::uint32_t mask = 1) {
         for (unsigned picture = 0; picture < model.pictures.size(); ++picture)
             scene_.instances.push_back({.mesh = model.pictures[picture],
-                                        .albedo = {kSkinGain, kSkinGain, kSkinGain},
-                                        .reflectivity = .04f,
+                                        .albedo = {model.gain, model.gain, model.gain},
+                                        .reflectivity = model.reflectivity,
                                         .material = gpu::kPaint,
                                         .mask = mask,
                                         .motion = Motion::Placed,
@@ -328,11 +332,24 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             }
             scene.fishFrames.push_back(b);
         }
+        std::optional<Cast::Loaded> specimenA07, specimenA08;
+        if (scene.includes(sector::intake)) {
+            specimenA07 = cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips,
+                                    static_cast<std::size_t>(Act::Run) + 1);
+            specimenA08 = cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips,
+                                    static_cast<std::size_t>(Act::Run) + 1);
+        }
         for (std::size_t i = 0; i < spawns.size(); ++i) {
             const auto &spawn = spawns[i];
             const unsigned slot = cast.slot();
-            if (scene.includes(spawnRooms[i]))
+            if (scene.includes(spawnRooms[i])) {
                 cast.show(bodies[static_cast<std::size_t>(spawn.kind)], slot);
+                if (specimenA07 && sectors[spawnRooms[i]].level == 0 && !spawn.portalGuard &&
+                    spawn.kind != Kind::Rotfish) {
+                    cast.show(*specimenA07, slot, specimenPictureBase(spawn.kind, 0));
+                    cast.show(*specimenA08, slot, specimenPictureBase(spawn.kind, 1));
+                }
+            }
             const int level = sectors[spawnRooms[i]].level;
             for (std::size_t r = 0; r < sectors.size(); ++r)
                 if (sectors[r].level == level)
@@ -508,14 +525,26 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     }),
                                     kDebris);
 
-    for (unsigned frame = 1; frame <= 2; ++frame) {
+    for (unsigned frame = 1; frame <= 5; ++frame) {
         auto shard = cast.make([&](Builder &b) {
-            const auto f = frame == 1 ? Ice : Gold;
-            const Vec3 a{-.08f, 0, -.05f}, c{.09f, 0, -.03f}, d{0, .02f, .06f}, tip{.04f, .22f, 0};
-            b.triangle(f, a, tip, c);
-            b.triangle(f, c, tip, d);
-            b.triangle(f, d, tip, a);
-            b.triangle(f, a, c, d);
+            if (frame == 3) {
+                // Curved tempered containment-glass shard
+                const Vec3 a{-.11f, 0, -.04f}, c{.12f, .02f, -.03f}, d{.02f, .04f, .05f}, tip{-.02f, .28f, .02f};
+                b.triangle(Glass, a, tip, c);
+                b.triangle(Glass, c, tip, d);
+                b.triangle(Glass, d, tip, a);
+                b.triangle(Glass, a, c, d);
+            } else if (frame >= 4) {
+                // Glowing pressurized bio-gel globule (Jade for A-07, Violet for A-08)
+                ball(b, frame == 4 ? Jade : Violet, {0, .05f, 0}, .058f);
+            } else {
+                const auto f = frame == 1 ? Ice : Gold;
+                const Vec3 a{-.08f, 0, -.05f}, c{.09f, 0, -.03f}, d{0, .02f, .06f}, tip{.04f, .22f, 0};
+                b.triangle(f, a, tip, c);
+                b.triangle(f, c, tip, d);
+                b.triangle(f, d, tip, a);
+                b.triangle(f, a, c, d);
+            }
         });
         for (unsigned n = 0; n < kDebris; ++n)
             cast.show(shard, scene.slots.debris + n, frame);

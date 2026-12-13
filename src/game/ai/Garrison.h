@@ -85,10 +85,26 @@ inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds
 // clang-format on
 [[nodiscard]] constexpr const Breed &breedOf(Kind kind) { return breeds[static_cast<std::size_t>(kind)]; }
 
+// Animated biomechanical incubator specimens (A-07 mature & A-08 juvenile) that leap from the shattered capsules.
+inline constexpr Clip kSpecimenLeapClip{50, 6};
+inline constexpr std::array<Clip, 7> kSpecimenClips{{
+    {0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}, kSpecimenLeapClip,
+}};
+// clang-format off
+inline constexpr std::array<Breed, 2> kSpecimenBreeds{{
+    {"specimen_a07_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 95, 1.4f, 5.8f, .40f, 1.82f, 1.52f, Strike::Bite, 16, 0, {4, kNever}, {}, .52f},
+    {"specimen_a08_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 55, 1.6f, 6.5f, .35f, 1.05f, .75f, Strike::Bite, 10, 0, {4, kNever}, {}, .44f},
+}};
+// clang-format on
+inline constexpr unsigned kSpecimenPictures = kSpecimenBreeds[0].pictures() + kSpecimenLeapClip.count * kSubFrames;
+[[nodiscard]] constexpr unsigned specimenPictureBase(Kind original, unsigned pod) {
+    return breedOf(original).pictures() + pod * kSpecimenPictures;
+}
+
 // An enemy stands at `post`, or walks between `post` and `beat` if the two differ.
 
 // Something that can be heard in a fight.
-enum class Noise { Attack, Pain, Death, Alert, Blast, Bounce, Ricochet, Count };
+enum class Noise { Attack, Pain, Death, Alert, Blast, Bounce, Ricochet, Breach, Count };
 
 // What a tick or a shot did, for the sound and for the player.
 struct Combat {
@@ -100,6 +116,7 @@ struct Combat {
         Noise noise;
         Vec3 at;
         Kind kind{}; // whose voice it is, if an enemy's
+        int voice = -1;
     };
     float damage{};             // dealt to the player
     bool scalded{};             // some of it by lava
@@ -113,7 +130,11 @@ struct Combat {
 class Garrison {
   public:
     // A wave reuses this level's preloaded model slots and leaves all other patrols dormant.
-    bool releaseSpecimen(const Scene &, Vec3 at, Combat &);
+    bool releaseSpecimen(Scene &, unsigned pod, Vec3 at, Combat &);
+    [[nodiscard]] bool hasReleasedSpecimens() const;
+    [[nodiscard]] int podSlot(unsigned pod) const;
+    [[nodiscard]] float podLeap(unsigned pod) const;
+    bool restoreSpecimens(const Scene &, int pod0, float leap0, int pod1, float leap1);
     unsigned wave(Scene &, Vec3 player, int level, unsigned number, bool bossRush);
     [[nodiscard]] unsigned remaining(int level) const;
     [[nodiscard]] float bossHealth() const { return boss_ ? std::max(0.f, enemies_[*boss_].health / bossMax_) : 0.f; }
@@ -165,8 +186,20 @@ class Garrison {
         float health{};
         float struck{};     // seconds left of the start that a wound gives the body
         unsigned strikes{}; // of the current attack
+        unsigned specimen{}; // 0: patrol breed, 1: A-07, 2: A-08
+        float leap{};        // seconds remaining in capsule-breach leap arc
+        Vec3 leapFrom{};
         std::vector<Vec3> way;
     };
+    [[nodiscard]] const Breed &activeBreed(std::size_t i) const {
+        return enemies_[i].specimen ? kSpecimenBreeds[enemies_[i].specimen - 1] : breedOf(spawns[i].kind);
+    }
+    [[nodiscard]] unsigned pictureBase(std::size_t i) const {
+        return enemies_[i].specimen ? specimenPictureBase(spawns[i].kind, enemies_[i].specimen - 1) : 0u;
+    }
+    [[nodiscard]] int voiceOf(std::size_t i) const {
+        return enemies_[i].specimen ? 14 + static_cast<int>(enemies_[i].specimen) : static_cast<int>(spawns[i].kind);
+    }
     struct Projectile {
         Vec3 position, velocity;
         float life{}; // seconds left; not flying at zero

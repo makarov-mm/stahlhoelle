@@ -310,13 +310,212 @@ void toneDownStains(const std::filesystem::path &name, std::span<const std::uint
     skin = storage;
 }
 
+struct Smd2Header {
+    char magic[4];
+    std::uint32_t flags;
+    std::uint32_t vertexCount;
+    std::uint32_t indexCount;
+    std::uint32_t frameCount;
+    std::uint32_t skinWidth;
+    std::uint32_t skinHeight;
+    float minX, minY, minZ;
+    float extX, extY, extZ;
+    std::uint32_t compressedBytes;
+};
+static_assert(sizeof(Smd2Header) == 56);
+
+std::uint16_t readLe16(const std::uint8_t *p) {
+    return static_cast<std::uint16_t>(p[0]) | static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[1]) << 8);
+}
+
+std::uint32_t readLe32(const std::uint8_t *p) {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+}
+
+std::vector<std::uint8_t> decompressLz4(std::span<const std::uint8_t> src, std::size_t expectedSize,
+                                        std::string_view name) {
+    std::vector<std::uint8_t> dst(expectedSize);
+    std::size_t sp = 0, dp = 0;
+    while (sp < src.size()) {
+        const std::uint8_t token = src[sp++];
+        std::size_t litLen = token >> 4;
+        if (litLen == 15) {
+            for (;;) {
+                if (sp >= src.size())
+                    throw std::runtime_error(std::format("{} has truncated LZ4 literals", name));
+                const std::uint8_t extra = src[sp++];
+                litLen += extra;
+                if (extra != 255)
+                    break;
+            }
+        }
+        if (sp + litLen > src.size() || dp + litLen > dst.size())
+            throw std::runtime_error(std::format("{} has corrupt LZ4 literals", name));
+        std::memcpy(dst.data() + dp, src.data() + sp, litLen);
+        sp += litLen;
+        dp += litLen;
+        if (sp == src.size())
+            break;
+        if (sp + 2 > src.size())
+            throw std::runtime_error(std::format("{} has truncated LZ4 match offset", name));
+        const std::size_t offset = readLe16(src.data() + sp);
+        sp += 2;
+        if (offset == 0 || offset > dp)
+            throw std::runtime_error(std::format("{} has invalid LZ4 match offset", name));
+        std::size_t matchLen = (token & 0x0Fu) + 4;
+        if ((token & 0x0Fu) == 15) {
+            for (;;) {
+                if (sp >= src.size())
+                    throw std::runtime_error(std::format("{} has truncated LZ4 match length", name));
+                const std::uint8_t extra = src[sp++];
+                matchLen += extra;
+                if (extra != 255)
+                    break;
+            }
+        }
+        if (dp + matchLen > dst.size())
+            throw std::runtime_error(std::format("{} has corrupt LZ4 match run", name));
+        for (std::size_t i = 0; i < matchLen; ++i) {
+            dst[dp] = dst[dp - offset];
+            ++dp;
+        }
+    }
+    if (dp != expectedSize)
+        throw std::runtime_error(std::format("{} decompressed size mismatch", name));
+    return dst;
+}
+
+Model loadSmd2Model(std::span<const std::uint8_t> bytes, std::string_view name,
+                    const std::filesystem::path &paletteFile, unsigned frameLimit, int shirt) {
+    if (bytes.size() < sizeof(Smd2Header))
+        throw std::runtime_error(std::format("{} is truncated", name));
+    Smd2Header h{};
+    std::memcpy(&h, bytes.data(), sizeof(h));
+    constexpr std::uint32_t kMaxVerts = 131'072, kMaxIndices = 786'432, kMaxFrames = 1024, kMaxSkin = 2048;
+    constexpr std::uint32_t kMaxComp = 64 * 1024 * 1024;
+    if (h.vertexCount < 3 || h.vertexCount > kMaxVerts || h.indexCount < 3 || h.indexCount > kMaxIndices ||
+        h.indexCount % 3 != 0 || !h.frameCount || h.frameCount > kMaxFrames || !h.skinWidth || h.skinWidth > kMaxSkin ||
+        !h.skinHeight || h.skinHeight > kMaxSkin || !std::isfinite(h.minX) || !std::isfinite(h.minY) ||
+        !std::isfinite(h.minZ) || !std::isfinite(h.extX) || !std::isfinite(h.extY) || !std::isfinite(h.extZ) ||
+        h.extX < 0.f || h.extY < 0.f || h.extZ < 0.f || h.compressedBytes > kMaxComp)
+        throw std::runtime_error(std::format("{} has an implausible SMD2 header", name));
+
+    const bool shortIdx = h.vertexCount <= 65'535u;
+    const std::size_t uvBytes = std::size_t(h.vertexCount) * 4;
+    const std::size_t indexBytes = std::size_t(h.indexCount) * (shortIdx ? 2 : 4);
+    const std::size_t texelCount = std::size_t(h.skinWidth) * h.skinHeight;
+    const std::size_t texelBytes = texelCount * 4;
+    const std::size_t maskBytes = (h.flags & 1u) ? texelCount : 0;
+    const std::size_t singleFrameBytes = std::size_t(h.vertexCount) * 12;
+    const std::size_t payloadBytes = uvBytes + indexBytes + texelBytes + maskBytes + singleFrameBytes * h.frameCount;
+
+    std::vector<std::uint8_t> storage;
+    std::span<const std::uint8_t> payload;
+    const auto body = bytes.subspan(sizeof(Smd2Header));
+    if (h.compressedBytes > 0) {
+        if (body.size() < h.compressedBytes)
+            throw std::runtime_error(std::format("{} has truncated SMD2 compressed stream", name));
+        storage = decompressLz4(body.first(h.compressedBytes), payloadBytes, name);
+        payload = storage;
+    } else {
+        if (body.size() < payloadBytes)
+            throw std::runtime_error(std::format("{} has truncated SMD2 payload", name));
+        payload = body.first(payloadBytes);
+    }
+
+    Model model;
+    model.width = h.skinWidth;
+    model.height = h.skinHeight;
+    model.gain = 1.f;
+    model.reflectivity = .08f;
+
+    std::vector<CornerUv> uvs(h.vertexCount);
+    const std::uint8_t *uvPtr = payload.data();
+    for (std::uint32_t i = 0; i < h.vertexCount; ++i) {
+        uvs[i].u = static_cast<float>(readLe16(uvPtr + std::size_t(i) * 4 + 0)) / 65535.f;
+        uvs[i].v = static_cast<float>(readLe16(uvPtr + std::size_t(i) * 4 + 2)) / 65535.f;
+    }
+
+    std::vector<std::uint32_t> sharedIndices(h.indexCount);
+    const std::uint8_t *idxPtr = uvPtr + uvBytes;
+    for (std::uint32_t i = 0; i < h.indexCount; ++i) {
+        const std::uint32_t v = shortIdx ? readLe16(idxPtr + std::size_t(i) * 2) : readLe32(idxPtr + std::size_t(i) * 4);
+        if (v >= h.vertexCount)
+            throw std::runtime_error(std::format("{} has out-of-range SMD2 index", name));
+        sharedIndices[i] = v;
+    }
+
+    model.texels.resize(texelCount);
+    const std::uint8_t *texPtr = idxPtr + indexBytes;
+    for (std::size_t i = 0; i < texelCount; ++i)
+        model.texels[i] = readLe32(texPtr + i * 4);
+
+    const std::uint8_t *maskPtr = texPtr + texelBytes;
+    if (shirt >= 0 && (h.flags & 1u)) {
+        const auto palette = readFile(paletteFile);
+        if (palette.size() != 768)
+            throw std::runtime_error(std::format("{} is not a 256-colour palette", displayPath(paletteFile)));
+        const int swatch = std::clamp(shirt + (shirt >= 128 ? 3 : 12), 0, 255);
+        const float tr = static_cast<float>(palette[static_cast<std::size_t>(swatch) * 3 + 0]);
+        const float tg = static_cast<float>(palette[static_cast<std::size_t>(swatch) * 3 + 1]);
+        const float tb = static_cast<float>(palette[static_cast<std::size_t>(swatch) * 3 + 2]);
+        for (std::size_t i = 0; i < texelCount; ++i) {
+            const std::uint8_t w = maskPtr[i];
+            if (!w)
+                continue;
+            const std::uint32_t px = model.texels[i];
+            const float r = static_cast<float>(px & 255u);
+            const float g = static_cast<float>((px >> 8) & 255u);
+            const float b = static_cast<float>((px >> 16) & 255u);
+            const float lum = std::clamp((.299f * r + .587f * g + .114f * b) / 170.f, .12f, 1.45f);
+            const float a = static_cast<float>(w) / 255.f;
+            const auto nr = static_cast<std::uint32_t>(std::clamp(std::lround(std::lerp(r, tr * lum, a)), 0l, 255l));
+            const auto ng = static_cast<std::uint32_t>(std::clamp(std::lround(std::lerp(g, tg * lum, a)), 0l, 255l));
+            const auto nb = static_cast<std::uint32_t>(std::clamp(std::lround(std::lerp(b, tb * lum, a)), 0l, 255l));
+            model.texels[i] = (px & 0xFF000000u) | (nb << 16) | (ng << 8) | nr;
+        }
+    }
+
+    const std::uint32_t wantedFrames = frameLimit ? std::min<std::uint32_t>(h.frameCount, frameLimit) : h.frameCount;
+    model.frames.resize(wantedFrames);
+    const std::uint8_t *framesPtr = maskPtr + maskBytes;
+    std::vector<std::uint16_t> accum(std::size_t(h.vertexCount) * 6, 0);
+
+    for (std::uint32_t f = 0; f < wantedFrames; ++f) {
+        const std::uint8_t *fp = framesPtr + std::size_t(f) * singleFrameBytes;
+        Mesh &mesh = model.frames[f];
+        mesh.vertices.resize(h.vertexCount);
+        mesh.indices = sharedIndices;
+        for (std::uint32_t v = 0; v < h.vertexCount; ++v) {
+            const std::size_t base = std::size_t(v) * 6;
+            for (std::size_t c = 0; c < 6; ++c)
+                accum[base + c] = static_cast<std::uint16_t>(accum[base + c] + readLe16(fp + (base + c) * 2));
+
+            const float px = h.minX + (static_cast<float>(accum[base + 0]) / 65535.f) * h.extX;
+            const float py = h.minY + (static_cast<float>(accum[base + 1]) / 65535.f) * h.extY;
+            const float pz = h.minZ + (static_cast<float>(accum[base + 2]) / 65535.f) * h.extZ;
+            Vec3 n{static_cast<float>(static_cast<std::int16_t>(accum[base + 3])) / 32767.f,
+                   static_cast<float>(static_cast<std::int16_t>(accum[base + 4])) / 32767.f,
+                   static_cast<float>(static_cast<std::int16_t>(accum[base + 5])) / 32767.f};
+            const float nLen = length(n);
+            n = nLen > 1e-4f ? n * (1.f / nLen) : Vec3{0, 1, 0};
+            mesh.vertices[v] = {{px, py, pz}, n, uvs[v].u, uvs[v].v};
+        }
+    }
+    return model;
+}
+
 } // namespace
 
 Model loadModel(const std::filesystem::path &file, const std::filesystem::path &paletteFile, Stance stance,
                 unsigned detail, unsigned frameLimit, int shirt, unsigned subdivisions) {
     const auto bytes = readFile(file);
+    const auto pathName = displayPath(file);
+    if (bytes.size() >= 4 && std::memcmp(bytes.data(), "SMD2", 4) == 0)
+        return loadSmd2Model(bytes, pathName, paletteFile, frameLimit, shirt);
     auto palette = readFile(paletteFile);
-    Reader in{bytes, displayPath(file)};
+    Reader in{bytes, pathName};
     if (palette.size() != 768)
         throw std::runtime_error(std::format("{} is not a 256-colour palette", displayPath(paletteFile)));
 

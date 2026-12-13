@@ -1,6 +1,7 @@
 #include "levels/BuildLevel.h"
 #include "assets/Actors.h"
 #include "assets/AssetCache.h"
+#include "assets/SceneryModels.h"
 #include "assets/WallPanels.h"
 #include "game/Items.h"
 #include "game/ai/Garrison.h"
@@ -322,6 +323,7 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
             fitPatrols(scene);
     }
     addWallPanels(scene, assets, cache);
+    addSceneryModels(scene, assets, cache);
     // Most of the time goes into the models: their skins are refined and their frames blended.
     addActors(scene, assets, smoothCharacters, cache, [&](float done) { report(.06f + .84f * done); });
     report(.9f);

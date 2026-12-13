@@ -52,6 +52,7 @@ enum class Cue {
     Fall,
     Attack,
     Siren,
+    Breach,
     Count
 };
 

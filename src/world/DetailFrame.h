@@ -18,9 +18,10 @@ struct DetailFrame {
 
     DetailFrame at(Vec3 offset) const { return {b, facing(point(offset), f.n)}; }
     // Applies to the following geometry until the next animate() or still().
-    void animate(Decoration::Sample sample, Vec3 pivot, float phase = 0) const;
+    void animate(Decoration::Sample sample, Vec3 pivot, float phase = 0, float roll = 0, float scale = 1) const;
     void still() const { b.group(b.room); }
     void oval(Finish m, Vec3 p, Vec3 radii, int sides = 12) const;
     void bend(Finish m, Vec3 a, Vec3 control, Vec3 end, float radius, float tip) const;
     void ring(Finish m, Vec3 p, float radius, float width, int sides = 48) const;
+    void model(std::string_view name, Vec3 offset = {}, Vec3 albedo = {1, 1, 1}) const;
 };

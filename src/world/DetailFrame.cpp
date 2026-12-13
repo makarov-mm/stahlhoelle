@@ -2,9 +2,12 @@
 
 #include <cmath>
 
-void DetailFrame::animate(Decoration::Sample sample, Vec3 pivot, float phase) const {
+void DetailFrame::animate(Decoration::Sample sample, Vec3 pivot, float phase, float roll, float scale) const {
+    const float c = std::cos(roll) * scale, s = std::sin(roll) * scale;
+    const Vec3 right = f.u * c + Vec3{0, s, 0};
+    const Vec3 up = Vec3{0, c, 0} - f.u * s;
     const auto slot = static_cast<unsigned>(b.scene.decorations.size());
-    b.scene.decorations.push_back({{.origin = point(pivot), .x = f.u, .z = f.n}, sample, phase});
+    b.scene.decorations.push_back({{.origin = point(pivot), .x = right, .y = up, .z = f.n * scale}, sample, phase});
     b.group(b.room, Motion::Decoration, -1, slot);
 }
 
@@ -71,4 +74,8 @@ void DetailFrame::ring(Finish m, Vec3 p, float radius, float width, int sides) c
         b.quad(m, point(p + u * radius), point(p + v * radius), point(p + v * (radius - width)),
                point(p + u * (radius - width)));
     }
+}
+
+void DetailFrame::model(std::string_view name, Vec3 offset, Vec3 albedo) const {
+    b.model(name, offset, albedo, {.origin = f.origin, .x = f.u, .z = f.n});
 }
