@@ -223,8 +223,8 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 weight*=h.albedo;o=p+n*eps;d=reflect(d,n);
             } else {
                 float reflectivity=0.;
-                if(branch==0 && depth==0 && h.reflectivity>.08 && h.t<42.)
-                    reflectivity=h.reflectivity*(.31+.69*pow(1.-clamp(dot(-d,n),0.,1.),3.));
+                if(branch==0 && depth==0 && h.reflectivity>.04 && h.t<44.)
+                    reflectivity=h.reflectivity*(.36+.64*pow(1.-clamp(dot(-d,n),0.,1.),2.6));
                 vec3 surface=finish(h,p-h.materialOffset);
                 sum+=weight*(1.-reflectivity)*(illuminate(h,p,d,surface,rng,branch==0 && depth==0)+surface*h.glow*2.4);
                 if(reflectivity==0.)break;

@@ -442,7 +442,7 @@ vec3 industrialProfile(uint m,vec2 uv,bool horizontal) {
 // slope of the height, taken over a step that grows with the distance so that far walls do not sparkle.
 void dress(inout HitPayload h,vec3 p,vec3 d) {
     if(h.material==kMirror) {
-        float haze=.07+.17*smoothstep(.34,.78,noise3(p*2.7))+.05*noise3(p*vec3(17.,.8,17.));
+        float haze=.035+.085*smoothstep(.42,.82,noise3(p*2.7))+.025*noise3(p*vec3(17.,.8,17.));
         h.glow=haze;
         h.albedo*=1.-haze;
         return;
@@ -467,8 +467,14 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
             if(dot(tilted,d)<0.)h.normal=tilted;
             h.reflectivity*=mix(.85,1.25,here.y)*(1.-.72*here.z);
         }
-        if(n.y>.85 && h.normal.y>.85 && (h.material==kSteel || h.material==kDeck || h.material==kCeramic || h.material==kBasinTile))
-            h.reflectivity*=.36;
+        if(n.y>.85 && h.normal.y>.85 && (h.material==kSteel || h.material==kDeck || h.material==kCeramic || h.material==kBasinTile)) {
+            float damp=smoothstep(.58,.82,noise3(vec3(p.xz*.23,31.))+.32*noise3(vec3(p.xz*.61,13.)));
+            float baseScale=(h.material==kCeramic || h.material==kBasinTile)?.72:.58;
+            h.reflectivity=mix(h.reflectivity*baseScale,max(h.reflectivity*1.35,.26),damp);
+            vec3 flatUp=vec3(0.,sign(h.normal.y),0.);
+            vec3 smoothed=normalize(mix(h.normal,flatUp,.76*damp));
+            if(dot(smoothed,d)<0.)h.normal=smoothed;
+        }
         return;
     }
     vec3 right=n.y>.68?vec3(1,0,0):(n.x>n.z?vec3(0,0,1):vec3(1,0,0));
@@ -496,7 +502,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
         c=mix(c,vec3(.05,.045,.04),.5*smoothstep(.55,.9,noise3(vec3(uv.x*.6,uv.y*.25,21.)))); // soot runs down
     } else if(h.material==kWood) {
         c*=(.42+.95*tone)*mix(1.,.22,joint);
-        shine=.02+.05*(1.-joint)*tone;
+        shine=.04+.08*(1.-joint)*tone;
     } else if(h.material==kRust) {
         float rust=smoothstep(.5,.85,tone+.25*noise3(vec3(uv*17.,9.)));
         c=mix(vec3(.21,.22,.23),c*vec3(.95,.55,.32),rust)*(.6+.5*height)*mix(1.,.3,joint);
@@ -510,7 +516,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
         // On a floor dark and light slabs alternate; both are polished enough to mirror the room.
         bool dark=n.y>.68&&mod(floor(uv.x/.92)+floor(uv.y/.92),2.)>.5;
         c=mix(dark?c*vec3(.16,.22,.2):c,dark?vec3(.75,.72,.6):c*vec3(.35,.33,.36),tone*.8)*mix(1.,.3,joint);
-        shine=.2*(1.-joint);
+        shine=.28*(1.-joint);
     } else if(h.material==kMossy) {
         c=mix(c*(.55+.6*height)*mix(1.,.4,joint),vec3(.10,.19,.05)*(.6+.8*height),tone);
     } else if(h.material==kSnow) {
@@ -520,7 +526,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
         height=1.;
     } else if(h.material==kIce) {
         c=mix(c*(.5+.6*tone),vec3(.86,.95,1.),joint*.75);
-        shine=.3*(1.-.6*joint);
+        shine=.34*(1.-.6*joint);
         height=1.;
     } else if(h.material==kBasalt) {
         // Something still burns in the joints, and breathes.
@@ -537,7 +543,7 @@ void dress(inout HitPayload h,vec3 p,vec3 d) {
     }
     // Light does not reach the bottom of a joint.
     h.albedo=c*(.55+.45*smoothstep(0.,.5,height));
-    h.reflectivity=shine*(n.y>.85?(h.material==kIce?.62:.35):1.);
+    h.reflectivity=shine*(n.y>.85?(h.material==kIce?.74:h.material==kMarble?.72:.45):1.);
     h.glow=glow;
 }
 // How tight the highlight of a material is.

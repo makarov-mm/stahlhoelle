@@ -92,8 +92,8 @@ inline constexpr std::array<Clip, 7> kSpecimenClips{{
 }};
 // clang-format off
 inline constexpr std::array<Breed, 2> kSpecimenBreeds{{
-    {"specimen_a07_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 95, 1.4f, 5.8f, .40f, 1.82f, 1.52f, Strike::Bite, 16, 0, {4, kNever}, {}, .52f},
-    {"specimen_a08_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 55, 1.6f, 6.5f, .35f, 1.05f, .75f, Strike::Bite, 10, 0, {4, kNever}, {}, .44f},
+    {"specimen_a07_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 285, 1.4f, 5.8f, .40f, 1.82f, 1.52f, Strike::Bite, 16, 0, {4, kNever}, {}, .52f},
+    {"specimen_a08_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 165, 1.6f, 6.5f, .35f, 1.05f, .75f, Strike::Bite, 10, 0, {4, kNever}, {}, .44f},
 }};
 // clang-format on
 inline constexpr unsigned kSpecimenPictures = kSpecimenBreeds[0].pictures() + kSpecimenLeapClip.count * kSubFrames;

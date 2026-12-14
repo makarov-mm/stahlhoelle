@@ -98,6 +98,7 @@ void permafrost(const DetailFrame &f) {
     }
     f.still();
     f.light({-.88f, 4.07f, 1.56f}, {2.4f, 4.8f, 6.7f}, .6f);
+    f.box(Glass, {0, 2.62f, 1.425f}, {9.34f, 5.02f, .041f});
 }
 
 void adrift(const DetailFrame &f) {
@@ -126,6 +127,7 @@ void adrift(const DetailFrame &f) {
     }
     f.light({-2.47f, 3.69f, 1.18f}, {3, 5, 9}, .26f);
     f.light({1.34f, 1.48f, -.34f}, {9, 3, 1}, .43f);
+    f.box(Glass, {0, 2.32f, 1.425f}, {9.74f, 4.42f, .041f});
 }
 
 // A heart hanging between the ribs of something far too big for this hall.
@@ -213,6 +215,7 @@ void memory(const DetailFrame &f) {
     f.light({.15f, 1.37f, 1.07f}, {.45f, 5, 4.1f}, .21f);
     f.light({-1.42f, 3.32f, 1.07f}, {7.4f, 3.08f, .7f}, .38f);
     f.light({2.27f, 2.26f, .84f}, {5, 1.99f, .41f}, .34f);
+    f.box(Glass, {0, 2.17f, 1.425f}, {6.74f, 4.12f, .041f});
 }
 
 // A vacant throne. The suspended crown and two points of light are all that remains of its occupant.

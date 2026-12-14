@@ -260,7 +260,9 @@ void buildIntakeLaboratory(Builder &b) {
     const Bay surgery = bayAt(kPierSpacing);
     enclosure(surgery, "02  AUTOPSY", Red);
     autopsy(surgery);
+    surgery.box(Glass, {0, 2.07f, kFront}, {4.44f, 3.64f, .042f});
     const Bay optics = bayAt(0);
     enclosure(optics, "03  OBSERVER", Amber);
     observer(optics);
+    optics.box(Glass, {0, 2.07f, kFront}, {4.44f, 3.64f, .042f});
 }

@@ -39,9 +39,18 @@ void serviceBench(Builder &b, const Frame &f, unsigned variant) {
     case 0:
         desk(b, facing(f.at(-.65f, 0, .56f), f.n), Jade);
         rack(b, facing(f.at(1.38f, 0, .45f), f.n));
-        b.box(Panel, f.at(-.65f, 2.45f, .09f), f.size(3.55f, .86f, .16f));
-        for (int i = 0; i < 6; ++i)
-            b.box(i % 3 ? Gunmetal : Jade, f.at(-1.85f + i * .47f, 2.45f, .19f), f.size(.28f, .34f, .06f));
+        if (currentLayout >= kLatestLayout) {
+            // Eye-level cleanroom mirror above the desk + upper telemetry strip.
+            b.box(Iron, f.at(-.65f, 1.62f, .08f), f.size(2.46f, 1.48f, .14f));
+            b.box(Silver, f.at(-.65f, 1.62f, .16f), f.size(2.26f, 1.30f, .04f));
+            b.box(Panel, f.at(-.65f, 2.68f, .09f), f.size(2.46f, .44f, .16f));
+            for (int i = 0; i < 5; ++i)
+                b.box(i % 2 ? Gunmetal : Jade, f.at(-1.45f + i * .4f, 2.68f, .19f), f.size(.24f, .22f, .06f));
+        } else {
+            b.box(Panel, f.at(-.65f, 2.45f, .09f), f.size(3.55f, .86f, .16f));
+            for (int i = 0; i < 6; ++i)
+                b.box(i % 3 ? Gunmetal : Jade, f.at(-1.85f + i * .47f, 2.45f, .19f), f.size(.28f, .34f, .06f));
+        }
         break;
     case 1:
         container(b, f.at(0, 0, 1.32f), f.u.x != 0, variant & 4 ? Slate : Olive);
@@ -182,9 +191,15 @@ void citadelFixture(Builder &b, const Frame &f, unsigned variant) {
         b.box(Violet, f.at(x, 2.55f, 1.02f), f.size(.08f, 2.2f, .04f));
     }
     b.box(Iron, f.at(0, 4.85f, .5f), f.size(4.5f, .55f, .9f));
-    if (variant % 3 == 1)
-        b.box(Crimson, f.at(0, 3.02f, .45f), f.size(1.4f, 3.12f, .08f));
-    else
+    if (variant % 3 == 1) {
+        if (currentLayout >= kLatestLayout) {
+            b.box(Crimson, f.at(0, 1.72f, .42f), f.size(2.28f, 2.94f, .08f));
+            b.box(Iron, f.at(0, 1.66f, .47f), f.size(2.12f, 2.76f, .10f));
+            b.box(Silver, f.at(0, 1.66f, .53f), f.size(1.92f, 2.56f, .04f));
+        } else {
+            b.box(Crimson, f.at(0, 3.02f, .45f), f.size(1.4f, 3.12f, .08f));
+        }
+    } else
         for (int i = -3; i <= 3; ++i)
             b.tube(Iron, f.at(i * .49f, .17f, .4f), f.at(i * .49f, 4.62f, .4f), .07f, 6);
 }
@@ -258,12 +273,23 @@ void hallWallDetail(Builder &b, const Frame &f, const Palette &p, int stage, uns
         b.box(p.lamp, f.at(0, 3.18f, .26f), f.size(.97f, .07f, .20f));
         break;
     case 1:
-        b.box(frame, f.at(0, 2.55f, .12f), f.size(3.5f, 1.65f, .24f));
-        for (int i = -3; i <= 3; ++i) {
-            if (masonry || library)
-                b.box(p.trim, f.at(.40f * i, 2.55f, .28f), f.size(.12f, 1.27f, .12f));
-            else
-                b.box(Black, f.at(0, 2.55f + .18f * i, .27f), f.size(3.16f, .09f, .10f));
+        if (currentLayout >= kLatestLayout) {
+            // Full-body reflective wall mirror / scrying triptych centred on standing eye level (1.44 m above floor).
+            b.box(frame, f.at(0, 1.44f, .11f), f.size(3.84f, 2.44f, .20f));
+            b.box(Silver, f.at(0, 1.44f, .22f), f.size(3.56f, 2.18f, .045f));
+            b.box(masonry || library ? p.trim : Iron, f.at(0, .26f, .24f), f.size(3.92f, .13f, .28f));
+            b.box(masonry || library ? p.trim : Iron, f.at(0, 2.64f, .25f), f.size(3.92f, .14f, .30f));
+            for (const float x : {-1.18f, 1.18f})
+                b.box(masonry ? Gold : frame, f.at(x, 1.44f, .245f), f.size(.075f, 2.20f, .06f));
+            b.box(p.lamp, f.at(0, 2.57f, .31f), f.size(2.4f, .045f, .10f));
+        } else {
+            b.box(frame, f.at(0, 2.55f, .12f), f.size(3.5f, 1.65f, .24f));
+            for (int i = -3; i <= 3; ++i) {
+                if (masonry || library)
+                    b.box(p.trim, f.at(.40f * i, 2.55f, .28f), f.size(.12f, 1.27f, .12f));
+                else
+                    b.box(Black, f.at(0, 2.55f + .18f * i, .27f), f.size(3.16f, .09f, .10f));
+            }
         }
         break;
     default:

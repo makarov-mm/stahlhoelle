@@ -138,11 +138,25 @@ void galleries(Builder &b) {
 }
 void mechanicalDetails(Builder &b) {
     for (float side : {-1.f, 1.f}) {
-        // Recessed ventilation banks fill the bays between the load-bearing piers.
+        // Recessed ventilation banks and eye-level decontamination mirrors fill the bays between piers.
         for (float z = -12.f; z < 17.f; z += 6.f) {
             if ((side > 0 && z == -6.f) || (side < 0 && z >= 0))
                 continue;
             float x = side * 10.78f;
+            if ((side > 0 && (z == 12.f || z == 0.f)) || (side < 0 && z == -12.f)) {
+                // Full-body stainless inspection mirror mounted at standing height above the 1.20 m deck.
+                constexpr float mirrorY = floorY + 1.44f;
+                b.box(Iron, {x - side * .06f, mirrorY, z}, {.16f, 2.42f, 3.34f});
+                b.box(Silver, {x - side * .15f, mirrorY, z}, {.045f, 2.18f, 3.08f});
+                b.box(Gunmetal, {x - side * .18f, floorY + .25f, z}, {.22f, .12f, 3.42f});
+                b.box(Gunmetal, {x - side * .19f, floorY + 2.66f, z}, {.24f, .11f, 2.76f});
+                b.box(Ivory, {x - side * .23f, floorY + 2.59f, z}, {.09f, .045f, 2.48f});
+                for (float edge : {-1.42f, 1.42f}) {
+                    b.box(Black, {x - side * .19f, floorY + .48f, z + edge}, {.04f, .12f, .12f});
+                    b.box(Black, {x - side * .19f, floorY + 2.40f, z + edge}, {.04f, .12f, .12f});
+                }
+                continue;
+            }
             b.box(Black, {x, 3.92f, z}, {.20f, 1.96f, 2.68f});
             for (int i = 0; i < 9; i++)
                 b.box(Gunmetal, {x - side * .14f, 3.12f + i * .195f, z}, {.125f, .09f, 2.40f});

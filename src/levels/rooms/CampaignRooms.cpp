@@ -15,12 +15,61 @@ namespace {
     }
 
     void inspectionGlass(Builder &b, const Frame &wall) {
-        const float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
-        b.box(Iron, wall.at(along, 3.8f, .12f), wall.size(4.5f, 2.4f, .18f));
-        b.box(Silver, wall.at(along, 3.8f, .24f), wall.size(4.26f, 2.16f, .055f));
+        float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
+        if (currentLayout >= kLatestLayout) {
+            // Pick a clear span along this wall that stays inside the room and away from doorways.
+            const Sector &s = sectors[b.room];
+            const bool alongX = std::abs(wall.u.x) > .5f;
+            float halfSpan = .5f * (alongX ? (s.x1 - s.x0) : (s.z1 - s.z0)) - 2.9f;
+            if (s.mainSection.x1 > s.mainSection.x0) {
+                float longest = 0.f;
+                s.perimeter([&](bool axis, float, float lo, float hi, float normal) {
+                    if (axis == alongX && std::abs((alongX ? wall.n.z : wall.n.x) - normal) < .1f && hi - lo > longest)
+                        longest = hi - lo;
+                });
+                if (longest > 6.f)
+                    halfSpan = .5f * longest - 2.9f;
+            }
+            const auto clearOfDoors = [&](float candidate) {
+                if (std::abs(candidate) > std::max(0.f, halfSpan))
+                    return false;
+                const Vec3 pos = wall.at(candidate, floorY, 0);
+                if (!s.contains(pos.x + wall.n.x * .6f, pos.z + wall.n.z * .6f, -.4f))
+                    return false;
+                for (const auto index : roomDoors[b.room]) {
+                    const Door &d = doors[index];
+                    if (std::hypot(pos.x - d.x, pos.z - d.z) < doorHalfWidth + 2.65f)
+                        return false;
+                }
+                return true;
+            };
+            bool found = false;
+            for (const float candidate : {along, -along, 0.f, 4.8f, -4.8f, 11.f, -11.f}) {
+                if (clearOfDoors(candidate)) {
+                    along = candidate;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+                return;
+            // Reserve a shallow 0.34 m strip in front of the mirror so wall furniture never blocks it.
+            b.block(wall.at(along - 2.28f, floorY + .05f, .02f), wall.at(along + 2.28f, floorY + 2.58f, .34f));
+        }
 
-        for (const float end : {along - 2, along + 2}) {
-            b.box(Black, wall.at(end, 2.8f, .3f), wall.size(.13f, .13f, .035f));
+        // Full-body / eye-level mounting: floorY + 0.34 m .. floorY + 2.54 m (player eyes are at floorY + 1.50 m).
+        constexpr float centerY = floorY + 1.44f;
+        b.box(Iron, wall.at(along, centerY, .11f), wall.size(4.52f, 2.44f, .18f));
+        b.box(Silver, wall.at(along, centerY, .22f), wall.size(4.28f, 2.20f, .05f));
+        b.box(Gunmetal, wall.at(along, floorY + .24f, .25f), wall.size(4.56f, .12f, .26f));
+
+        for (const float end : {along - 2.02f, along + 2.02f}) {
+            b.box(Black, wall.at(end, floorY + .48f, .27f), wall.size(.13f, .13f, .035f));
+            b.box(Black, wall.at(end, floorY + 2.40f, .27f), wall.size(.13f, .13f, .035f));
+        }
+        if (currentLayout >= kLatestLayout) {
+            b.box(Gunmetal, wall.at(along, floorY + 2.66f, .26f), wall.size(3.4f, .11f, .28f));
+            b.box(Ivory, wall.at(along, floorY + 2.59f, .31f), wall.size(3.1f, .045f, .11f));
         }
     }
 }
@@ -101,12 +150,20 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         break;
 
     case Chamber::Gallery:
+        if (currentLayout >= kLatestLayout && s.plots == 1)
+            inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xLo));
         if ((s.plots > 1 && currentLayout >= LayoutVersion::HallInteriors) ||
             (currentLayout >= LayoutVersion::Strongholds && !s.compound() && s.x1-s.x0 >= 21.f))
             break; // The merged hall has its own set pieces distributed across the original plots.
         for (float x : {-6.f, 6.f}) {
             b.box(p.trim, c + Vec3{x, 2.6f, -4}, {.65f, 5.2f, .65f}, true);
             b.box(p.trim, c + Vec3{x, 2.6f, 4}, {.65f, 5.2f, .65f}, true);
+            if (currentLayout >= kLatestLayout) {
+                for (float z : {-4.f, 4.f}) {
+                    const float face = x < 0 ? .335f : -.335f;
+                    b.box(Silver, c + Vec3{x + face, 1.44f, z}, {.025f, 2.15f, .44f});
+                }
+            }
         }
         deck(b, c.x - 6.5f, c.x + 6.5f, c.z - 5, c.z - 3, floorY + 3.15f, floorY);
         ladder(b, c + Vec3{4, 0, -2.52f});
@@ -117,6 +174,8 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         const Vec3 origin = currentLayout >= LayoutVersion::Shaped && s.compound() ? c + Vec3{2.5f, 0, 1.5f} : c;
         deck(b, origin.x - 8, origin.x - 3, origin.z - 8, origin.z - 4, floorY + 3.15f, floorY);
         freightLift(b, origin + Vec3{-1.58f, 0, -6});
+        if (currentLayout >= kLatestLayout)
+            inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
     }
 
@@ -159,6 +218,8 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         break;
 
     case Chamber::Tanks:
+        if (currentLayout >= kLatestLayout)
+            inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xLo));
         for (float side : {-6.f, 6.f}) {
             const Vec3 foot = c + Vec3{side, 0, 3};
             if (!fitsChamberFeature(room, foot, 1.45f, 1.45f))
@@ -189,6 +250,8 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
     case Chamber::Arena:
         for (const float x : {-5.f, 5.f})
             barrier(b, c + Vec3{x, 0, -4}, true, 2.8f);
+        if (currentLayout >= kLatestLayout)
+            inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
 
     case Chamber::Portal:

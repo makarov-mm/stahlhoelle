@@ -136,9 +136,9 @@ void buildLaboratory(Builder &b) {
     pipes(b, east, -11.f, 2.f, 5.6f, 2);
     plaque(b, "LABORATORY", south, 0, 6.2f, .18f);
     plaque(b, "BIOHAZARD", west, 0, 5.4f, .12f);
-    // A mirror over the wash basin of the laboratory.
-    b.box(Gunmetal, west.at(0, F + 1.6f, .03f), west.size(3.4f, 2.2f, .06f));
-    b.box(Silver, west.at(0, F + 1.6f, .07f), west.size(3.2f, 2.f, .04f));
+    // A mirror over the wash basin of the laboratory, centred on standing eye height (F + 1.50 m).
+    b.box(Gunmetal, west.at(0, F + 1.48f, .03f), west.size(3.4f, 2.12f, .06f));
+    b.box(Silver, west.at(0, F + 1.48f, .07f), west.size(3.2f, 1.92f, .04f));
     b.box(Pearl, west.at(0, F + .85f, .3f), west.size(1.2f, .14f, .5f));
 
     for (const float x : {50.f, 61.15f, 72.3f})
