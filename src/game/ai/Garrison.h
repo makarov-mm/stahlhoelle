@@ -129,12 +129,16 @@ struct Combat {
 
 class Garrison {
   public:
+    struct SavedSpecimen {
+        int slot = -1;
+        unsigned variant = 1;
+        float leap{};
+        Vec3 leapFrom{};
+    };
     // A wave reuses this level's preloaded model slots and leaves all other patrols dormant.
-    bool releaseSpecimen(Scene &, unsigned pod, Vec3 at, Combat &);
-    [[nodiscard]] bool hasReleasedSpecimens() const;
-    [[nodiscard]] int podSlot(unsigned pod) const;
-    [[nodiscard]] float podLeap(unsigned pod) const;
-    bool restoreSpecimens(const Scene &, int pod0, float leap0, int pod1, float leap1);
+    bool releaseSpecimen(Scene &, int podRoom, Vec3 podCentre, Vec3 podForward, Vec3 podLanding, bool mature, Combat &);
+    [[nodiscard]] std::vector<SavedSpecimen> activeSpecimens() const;
+    bool restoreSpecimens(std::span<const SavedSpecimen> list);
     unsigned wave(Scene &, Vec3 player, int level, unsigned number, bool bossRush);
     [[nodiscard]] unsigned remaining(int level) const;
     [[nodiscard]] float bossHealth() const { return boss_ ? std::max(0.f, enemies_[*boss_].health / bossMax_) : 0.f; }

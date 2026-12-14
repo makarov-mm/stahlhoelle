@@ -41,24 +41,39 @@ void enclosure(const Bay &bay, std::string_view name, Finish accent) {
     bay.box(accent, {0, 3.89f, kFront}, {3.2f, .027f, .28f});
 }
 
-void specimen(const Bay &pod, bool mature) {
-    pod.animate(scenery::specimen, {0, 2, 0}, mature ? 0.f : .43f);
+void specimen(const Bay &pod, bool mature, float phaseShift = 0.f) {
+    pod.animate(scenery::specimen, {0, 2, 0}, (mature ? 0.f : .43f) + phaseShift);
     pod.model(mature ? "specimen_a07" : "specimen_a08", {}, {1.25f, 1.25f, 1.25f});
     pod.still();
 }
 
-void incubator(const Bay &pod, bool mature) {
-    const unsigned id = mature ? 0 : 1;
+} // namespace
+
+void buildIncubatorPod(const DetailFrame &pod, bool mature, std::string_view code, float landingOffset, bool solidBody,
+                       float soundZ) {
     auto &scene = pod.b.scene;
-    scene.pods[id] = pod.point({0, 0, kFront + 1.6f});
+    if (scene.pods.size() >= Scene::kMaxPods)
+        return;
+    const auto id = static_cast<unsigned>(scene.pods.size());
+    const Vec3 baseCentre = pod.point({});
+    scene.pods.push_back({.room = pod.b.room,
+                          .centre = baseCentre,
+                          .forward = pod.f.n,
+                          .landing = pod.point({0, 0, landingOffset}),
+                          .mature = mature,
+                          .behindWall = !solidBody});
+    if (solidBody)
+        pod.b.block(baseCentre - Vec3{.58f, 0, .58f}, baseCentre + Vec3{.58f, 3.78f, .58f});
+
     const auto first = scene.decorations.size();
-    pod.sound(mature ? SceneLoop::IncubatorA : SceneLoop::IncubatorB, {0, 1.76f, kSoundFace}, 3.2f);
+    pod.sound(mature ? SceneLoop::IncubatorA : SceneLoop::IncubatorB, {0, 1.76f, soundZ}, 3.2f, static_cast<int>(id));
     constexpr float radius = .84f;
     const Finish glow = mature ? Jade : Violet;
     const auto drum = [&](Finish m, float y, float top, float r) { pod.rod(m, {0, y, 0}, {0, top, 0}, r, 40); };
+    const float roofLift = std::max(4.5f, sectors[pod.b.room].roof - baseCentre.y);
     drum(Gunmetal, 0, .47f, .98f);
     drum(Gunmetal, 3.44f, 3.81f, .98f);
-    drum(Iron, 3.8f, kBayHeight, .5f);
+    drum(Iron, 3.8f, std::min(roofLift, 6.2f), solidBody ? .28f : .5f);
     pod.b.group(pod.b.room, Motion::Capsule, -1, id);
     drum(Glass, .46f, 3.45f, radius);
     drum(Water, 3.31f, 3.33f, radius - .008f);
@@ -70,7 +85,7 @@ void incubator(const Bay &pod, bool mature) {
         const float a0 = tau * float(t) / kRimTeeth;
         const float a1 = tau * float(t + 1) / kRimTeeth;
         const float am = .5f * (a0 + a1);
-        const float frontExposure = std::max(0.f, std::cos(am)); // +Z faces the gallery breach
+        const float frontExposure = std::max(0.f, std::cos(am)); // +Z faces the room breach
         const float lowH = .47f + (.16f + .44f * (1.f - .72f * frontExposure)) *
                                       (.45f + .55f * std::abs(std::sin(t * 2.7f + (mature ? .4f : 1.9f))));
         const float flare = radius + .045f * frontExposure;
@@ -89,21 +104,21 @@ void incubator(const Bay &pod, bool mature) {
         pod.b.triangle(Glass, t0, tTip, t1);
         pod.b.triangle(Glass, t1, tTip, t0);
     }
-    // Severed dorsal conduits & torn arterial umbilical dangling inside the drained chamber
     for (float s : {-1.f, 1.f})
         pod.bend(Black, {s * .22f, 3.44f, -.18f}, {s * .32f, 2.65f, .08f}, {s * .16f, 1.92f + .18f * s, .24f}, .032f,
                  .022f);
     pod.bend(Blood, {-.24f, .47f, -.12f}, {-.34f, .86f, .22f}, {-.14f, .54f, .64f}, .034f, .020f);
-    // Drained glowing bio-gel residue in the lower pan, spilling over the front sill onto the gallery deck
+    const float puddleZ = solidBody ? 1.45f : (kFront + 1.05f);
     drum(glow, .472f, .484f, radius - .03f);
-    pod.oval(glow, {.04f, .263f, kFront + .02f}, {.52f, .008f, .16f}, 18);
-    pod.oval(Water, {-.06f, .005f, kFront + 1.05f}, {.92f, .005f, .74f}, 24);
-    pod.oval(glow, {.05f, .007f, kFront + .96f}, {.62f, .006f, .48f}, 20);
-    pod.oval(glow, {-.42f, .007f, kFront + 1.48f}, {.26f, .005f, .21f}, 14);
-    pod.oval(glow, {.48f, .007f, kFront + 1.32f}, {.22f, .005f, .18f}, 14);
+    if (!solidBody)
+        pod.oval(glow, {.04f, .263f, kFront + .02f}, {.52f, .008f, .16f}, 18);
+    pod.oval(Water, {-.06f, .005f, puddleZ}, {.92f, .005f, .74f}, 24);
+    pod.oval(glow, {.05f, .007f, puddleZ - .09f}, {.62f, .006f, .48f}, 20);
+    pod.oval(glow, {-.42f, .007f, puddleZ + .43f}, {.26f, .005f, .21f}, 14);
+    pod.oval(glow, {.48f, .007f, puddleZ + .27f}, {.22f, .005f, .18f}, 14);
     for (int g = 0; g < 9; ++g) {
         const float gx = -.74f + .185f * g + .06f * std::sin(g * 4.1f);
-        const float gz = kFront + .46f + .16f * (g % 5) + .08f * std::cos(g * 2.9f);
+        const float gz = (puddleZ - .55f) + .16f * (g % 5) + .08f * std::cos(g * 2.9f);
         const Vec3 s0 = pod.point({gx, .006f, gz});
         const Vec3 s1 = pod.point({gx + .11f, .006f, gz + .04f});
         const Vec3 s2 = pod.point({gx + .03f, .034f, gz + .12f});
@@ -118,14 +133,14 @@ void incubator(const Bay &pod, bool mature) {
     for (float s : {-1.f, 1.f}) {
         pod.rod(Iron, {s * radius, .43f, 0}, {s * radius, 3.49f, 0}, .082f);
         pod.rod(glow, {s * .56f, .44f, -.67f}, {s * .56f, 3.45f, -.67f}, .047f);
-        pod.bend(Copper, {s * .64f, 3.75f, 0}, {s * .83f, 4.23f, -.68f}, {s * .4f, 4.5f, -.72f}, .081f, .081f);
-        // Uneven trails of gas under the meniscus. These are highlights, not extra refracting shells.
-        constexpr int bubbles = 21;
+        if (!solidBody)
+            pod.bend(Copper, {s * .64f, 3.75f, 0}, {s * .83f, 4.23f, -.68f}, {s * .4f, 4.5f, -.72f}, .081f, .081f);
+        constexpr int bubbles = 15;
         for (int i = 0; i < bubbles; ++i) {
-            const float a = i * 2.4f + s;
+            const float a = i * 2.4f + s + float(id);
             const float r = .009f + .014f * (.5f + .5f * std::sin(i * 3.7f + s));
             const Vec3 start{s * .53f + .095f * std::sin(a), .49f, .44f + .057f * std::cos(a)};
-            pod.animate(scenery::bubble, start, float(i) / bubbles + s * .13f + (mature ? 0.f : .37f));
+            pod.animate(scenery::bubble, start, float(i) / bubbles + s * .13f + (mature ? 0.f : .37f) + id * .19f);
             pod.oval(i % 4 ? Enamel : glow, start, {r, r, r}, 6);
         }
         pod.still();
@@ -138,12 +153,18 @@ void incubator(const Bay &pod, bool mature) {
         pod.rod(Black, bolt + out * 1.03f, bolt + out * 1.04f, .032f);
     }
     pod.box(Black, {0, .25f, .99f}, {.93f, .29f, .06f});
-    pod.text(glow, mature ? "A-07" : "A-08", {0, .25f, 1.03f}, .029f);
+    pod.text(glow, code, {0, .25f, 1.03f}, .029f);
     pod.light({0, 2.95f, .66f}, mature ? Vec3{.74f, 3.8f, 3.2f} : Vec3{2.8f, 1.3f, 4.8f}, .18f);
     pod.light({0, .61f, -.34f}, mature ? Vec3{.1f, 5, 4} : Vec3{2, .4f, 6}, .21f);
-    specimen(pod, mature);
+    specimen(pod, mature, float(id) * .31f);
     for (auto i = first; i < scene.decorations.size(); ++i)
-        scene.decorations[i].podMask = 1u << id;
+        scene.decorations[i].podMask = 1ull << id;
+}
+
+namespace {
+
+void incubator(const Bay &pod, bool mature) {
+    buildIncubatorPod(pod, mature, mature ? "A-07" : "A-08", kFront + 1.6f, false, kSoundFace);
 }
 
 // A recovery suit left on the slab. The head is still sealed in its helmet.

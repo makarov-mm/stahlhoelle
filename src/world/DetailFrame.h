@@ -12,8 +12,8 @@ struct DetailFrame {
     void rod(Finish m, Vec3 a, Vec3 end, float r, int sides = 10) const { b.tube(m, point(a), point(end), r, sides); }
     void text(Finish m, std::string_view s, Vec3 p, float pixel) const { label(b, s, point(p), f.n, pixel, m); }
     void light(Vec3 p, Vec3 colour, float r) const { b.light(point(p), colour, r); }
-    void sound(SceneLoop loop, Vec3 p, float halfDistance) const {
-        b.scene.emitters.push_back({loop, point(p), halfDistance});
+    void sound(SceneLoop loop, Vec3 p, float halfDistance, int podId = -1) const {
+        b.scene.emitters.push_back({loop, point(p), halfDistance, podId});
     }
 
     DetailFrame at(Vec3 offset) const { return {b, facing(point(offset), f.n)}; }

@@ -141,7 +141,10 @@ class Station {
     std::vector<Vec3> trodden_; // where the enemies stood a tick ago
     Vec3 feet_{}, beamFrom_{}, beamEnd_{};
     void updateRig(Scene &, Vec3 feet, Vec3 velocity, float dt);
-    unsigned brokenLights_{}, openPods_{};
+    bool breachPod(Scene &, unsigned index, bool forceBreak = false);
+    unsigned brokenLights_{};
+    std::uint64_t openPods_{};
+    std::array<float, 64> podDamage_{};
     float swing_{}, swingRate_{}, incubation_{};
     unsigned marks_{}, shots_{}, flashHead_{}, packHead_{};
     float sinceShot_ = 10, messageLife_{}, spin_{}; // seconds; seconds; radians

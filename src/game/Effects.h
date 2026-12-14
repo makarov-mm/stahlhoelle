@@ -11,6 +11,7 @@ class Effects {
   public:
     // A fireball of about `radius` metres with sparks, wreckage and the smoke that is left of it.
     void shatter(Vec3 centre, bool ice);
+    void crackCapsule(Scene &scene, Vec3 hit, Vec3 normal, bool mature);
     void breachCapsule(Scene &scene, Vec3 frontFace, Vec3 outward, bool mature);
     void burst(Vec3 centre, float radius);
     // A wisp of smoke, as behind a rocket.

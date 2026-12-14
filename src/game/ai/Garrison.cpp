@@ -292,90 +292,132 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     }
 }
 
-// Reassign an unseen patrol to the breached specimen (A-07 for pod 0, A-08 for pod 1).
-// Portal guards, kill counts and the saved roster stay intact.
-bool Garrison::releaseSpecimen(Scene &scene, unsigned pod, Vec3 at, Combat &combat) {
-    if (pod >= kSpecimenBreeds.size())
+// Reassign an unseen (or fallen) patrol on the pod's level to the breached specimen (A-07 mature / A-08 juvenile).
+// Portal guards, Rotfish and the saved roster size stay intact.
+bool Garrison::releaseSpecimen(Scene &scene, int podRoom, Vec3 podCentre, Vec3 podForward, Vec3 podLanding, bool mature,
+                               Combat &combat) {
+    if (podRoom < 0 || static_cast<std::size_t>(podRoom) >= sectors.size())
         return false;
-    const auto &specimenBreed = kSpecimenBreeds[pod];
-    for (auto i : levelPatrols[0]) {
-        const auto &spawn = spawns[i];
-        auto &enemy = enemies_[i];
-        if (spawn.portalGuard || spawn.kind == Kind::Rotfish || enemy.specimen || !enemy.placed || enemy.aware ||
-            enemy.mode != Mode::Duty || length(enemy.position - at) < 22.f)
-            continue;
-        if (!scene.navigation->walkable(at, at + Vec3{.5f, 0, 0}, specimenBreed.halfWidth))
-            continue;
-        enemy.specimen = pod + 1;
-        enemy.position = at;
-        enemy.leapFrom = at + Vec3{-2.95f, 1.28f, 0};
-        enemy.leap = kBreachLeapSeconds;
-        enemy.yaw = 0.f; // bursts +X out through the shattered cylinder
-        enemy.health = specimenBreed.health * enemyHealthScale() * healthFactor;
-        enemy.aware = true;
-        enemy.mode = Mode::Hunt;
-        enemy.cooldown = .45f;
-        enemy.way.clear();
-        enemy.replan = enemy.clock = enemy.rest = 0;
-        enemy.picture = pictureBase(i) + specimenBreed.pictures();
+    const int stage = sectors[static_cast<std::size_t>(podRoom)].level;
+    if (stage < 0 || static_cast<std::size_t>(stage) >= levelPatrols.size())
+        return false;
+    const unsigned variant = mature ? 0u : 1u;
+    const auto &specimenBreed = kSpecimenBreeds[variant];
+    const Vec3 dir = planar(podForward) > .01f ? normalize(Vec3{podForward.x, 0, podForward.z}) : Vec3{1, 0, 0};
+    const Vec3 side{-dir.z, 0, dir.x};
 
-        Placement placement{.shown = true, .frame = enemy.picture, .room = sectorAt(at)};
-        placement.stand(enemy.leapFrom, enemy.yaw);
-        scene.place(scene.slots.enemies + static_cast<unsigned>(i), placement);
-        Box &box = scene.collision[scene.firstMovingBox + i];
-        box.lo = enemy.leapFrom - Vec3{specimenBreed.halfWidth, 0, specimenBreed.halfWidth};
-        box.hi = enemy.leapFrom + Vec3{specimenBreed.halfWidth, specimenBreed.height, specimenBreed.halfWidth};
-
-        combat.heard.push_back({Noise::Alert, at + Vec3{-1.38f, 1.45f, 0}, spawn.kind, voiceOf(i)});
-        return true;
+    Vec3 landing{podLanding.x, scene.navigation->ground(podLanding), podLanding.z};
+    constexpr std::array<std::pair<float, float>, 7> kLandingOffsets{{
+        {0.f, 0.f}, {.38f, 0.f}, {-.32f, 0.f}, {.22f, .52f}, {.22f, -.52f}, {.75f, 0.f}, {-.62f, 0.f},
+    }};
+    for (const auto [along, across] : kLandingOffsets) {
+        Vec3 cand = podLanding + dir * along + side * across;
+        cand.y = scene.navigation->ground(cand);
+        const int candRoom = sectorAt(cand);
+        if (candRoom >= 0 && sectors[static_cast<std::size_t>(candRoom)].level == stage &&
+            scene.navigation->walkable(cand, cand + dir * .32f, specimenBreed.halfWidth)) {
+            landing = cand;
+            break;
+        }
     }
-    return false;
-}
 
-bool Garrison::hasReleasedSpecimens() const {
-    return std::ranges::any_of(enemies_, [](const Enemy &e) { return e.specimen != 0; });
-}
-
-int Garrison::podSlot(unsigned pod) const {
-    for (std::size_t i = 0; i < enemies_.size(); ++i)
-        if (enemies_[i].specimen == pod + 1)
-            return static_cast<int>(i);
-    return -1;
-}
-
-float Garrison::podLeap(unsigned pod) const {
-    const int slot = podSlot(pod);
-    return slot >= 0 ? enemies_[static_cast<std::size_t>(slot)].leap : 0.f;
-}
-
-bool Garrison::restoreSpecimens(const Scene &scene, int pod0, float leap0, int pod1, float leap1) {
-    if ((pod0 >= 0 && pod0 == pod1) || leap0 < 0.f || leap0 > kBreachLeapSeconds + .05f || leap1 < 0.f ||
-        leap1 > kBreachLeapSeconds + .05f)
+    std::optional<std::size_t> chosen;
+    float bestScore = -1.f;
+    for (int pass = 0; pass < 4 && !chosen; ++pass) {
+        for (const auto i : levelPatrols[static_cast<std::size_t>(stage)]) {
+            if (i >= enemies_.size())
+                continue;
+            const auto &spawn = spawns[i];
+            const auto &enemy = enemies_[i];
+            if (spawn.portalGuard || spawn.kind == Kind::Rotfish)
+                continue;
+            const Vec3 curPos = enemy.placed ? enemy.position : spawn.post;
+            const float dist = length(curPos - landing);
+            if (pass == 0) {
+                if (enemy.specimen || enemy.aware || enemy.mode != Mode::Duty || dist < 18.f)
+                    continue;
+            } else if (pass == 1) {
+                if (enemy.specimen || enemy.aware || enemy.mode != Mode::Duty || dist < 6.5f)
+                    continue;
+            } else if (pass == 2) {
+                if (alive(enemy.mode))
+                    continue;
+            } else {
+                if (enemy.specimen || enemy.aware || enemy.mode != Mode::Duty)
+                    continue;
+            }
+            if (dist > bestScore) {
+                bestScore = dist;
+                chosen = i;
+            }
+        }
+    }
+    if (!chosen)
         return false;
-    const auto validSlot = [&](int slot) {
-        if (slot < -1 || slot >= std::ssize(enemies_))
+
+    const std::size_t i = *chosen;
+    auto &enemy = enemies_[i];
+    enemy.placed = true;
+    enemy.specimen = variant + 1;
+    enemy.position = landing;
+    enemy.leapFrom = podCentre + Vec3{0, 1.28f, 0};
+    enemy.leap = kBreachLeapSeconds;
+    enemy.yaw = std::atan2(dir.z, dir.x);
+    enemy.health = specimenBreed.health * enemyHealthScale() * healthFactor;
+    enemy.aware = true;
+    enemy.mode = Mode::Hunt;
+    enemy.cooldown = .45f;
+    enemy.strikes = 0;
+    enemy.struck = 0;
+    enemy.way.clear();
+    enemy.replan = enemy.clock = enemy.rest = 0;
+    enemy.picture = pictureBase(i) + specimenBreed.pictures();
+
+    Placement placement{.shown = true, .frame = enemy.picture, .room = sectorAt(landing)};
+    placement.stand(enemy.leapFrom, enemy.yaw);
+    scene.place(scene.slots.enemies + static_cast<unsigned>(i), placement);
+    Box &box = scene.collision[scene.firstMovingBox + i];
+    box.lo = enemy.leapFrom - Vec3{specimenBreed.halfWidth, 0, specimenBreed.halfWidth};
+    box.hi = enemy.leapFrom + Vec3{specimenBreed.halfWidth, specimenBreed.height, specimenBreed.halfWidth};
+
+    combat.heard.push_back({Noise::Alert, podCentre + dir * 1.35f + Vec3{0, 1.45f, 0}, spawns[i].kind, voiceOf(i)});
+    return true;
+}
+
+std::vector<Garrison::SavedSpecimen> Garrison::activeSpecimens() const {
+    std::vector<SavedSpecimen> out;
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        const Enemy &e = enemies_[i];
+        if (e.specimen != 0)
+            out.push_back({static_cast<int>(i), e.specimen, e.leap, e.leapFrom});
+    }
+    return out;
+}
+
+bool Garrison::restoreSpecimens(std::span<const SavedSpecimen> list) {
+    for (std::size_t a = 0; a < list.size(); ++a) {
+        const auto &s = list[a];
+        if (s.slot < 0 || s.slot >= std::ssize(enemies_) || s.variant < 1 || s.variant > kSpecimenBreeds.size() ||
+            s.leap < 0.f || s.leap > kBreachLeapSeconds + .05f)
             return false;
-        if (slot < 0)
-            return true;
-        const auto idx = static_cast<std::size_t>(slot);
-        return sectors[spawnRooms[idx]].level == 0 && !spawns[idx].portalGuard && spawns[idx].kind != Kind::Rotfish;
-    };
-    if (!validSlot(pod0) || !validSlot(pod1))
-        return false;
+        const auto idx = static_cast<std::size_t>(s.slot);
+        if (idx >= spawns.size() || spawns[idx].portalGuard || spawns[idx].kind == Kind::Rotfish)
+            return false;
+        for (std::size_t b = a + 1; b < list.size(); ++b)
+            if (list[b].slot == s.slot)
+                return false;
+    }
     for (Enemy &e : enemies_) {
         e.specimen = 0;
         e.leap = 0;
+        e.leapFrom = {};
     }
-    const auto bind = [&](int slot, unsigned pod, float leap) {
-        if (slot < 0)
-            return;
-        auto &e = enemies_[static_cast<std::size_t>(slot)];
-        e.specimen = pod + 1;
-        e.leap = std::min(leap, kBreachLeapSeconds);
-        e.leapFrom = scene.pods[pod] + Vec3{-2.95f, 1.28f, 0};
-    };
-    bind(pod0, 0, leap0);
-    bind(pod1, 1, leap1);
+    for (const auto &s : list) {
+        auto &e = enemies_[static_cast<std::size_t>(s.slot)];
+        e.specimen = s.variant;
+        e.leap = std::min(s.leap, kBreachLeapSeconds);
+        e.leapFrom = s.leapFrom;
+    }
     return true;
 }
 

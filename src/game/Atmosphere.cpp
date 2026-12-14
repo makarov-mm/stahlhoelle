@@ -3,6 +3,27 @@
 #include <algorithm>
 #include <cmath>
 
+bool Station::breachPod(Scene &scene, unsigned index, bool forceBreak) {
+    if (index >= scene.pods.size() || index >= Scene::kMaxPods || (openPods_ & (1ull << index)))
+        return false;
+    const auto &pod = scene.pods[index];
+    const bool released =
+        garrison_.releaseSpecimen(scene, pod.room, pod.centre, pod.forward, pod.landing, pod.mature, combat);
+    if (!released && !forceBreak)
+        return false;
+    scene.openPods = openPods_ |= (1ull << index);
+    ++scene.revision;
+    const Vec3 outward =
+        std::hypot(pod.forward.x, pod.forward.z) > .01f ? normalize(Vec3{pod.forward.x, 0, pod.forward.z}) : Vec3{1, 0, 0};
+    // For sealed-bay intake capsules, emit just inside the gallery (-10.825) so shards & audio aren't blocked by the wall.
+    const Vec3 breach = pod.centre + outward * (pod.behindWall ? 1.53f : .96f) + Vec3{0, 1.55f, 0};
+    flash(breach, pod.mature ? Vec3{.8f, 9.5f, 7.8f} : Vec3{7.2f, 2.2f, 10.5f}, .55f);
+    effects_.breachCapsule(scene, breach, outward, pod.mature);
+    combat.heard.push_back({Noise::Breach, breach});
+    notify("CONTAINMENT BREACH");
+    return true;
+}
+
 void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     scene.brokenLights = brokenLights_;
     scene.openPods = openPods_;
@@ -13,25 +34,28 @@ void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     swingRate_ += (impulse * 2.f - 14.f * swing_ - 1.65f * swingRate_) * step;
     swing_ = std::clamp(swing_ + swingRate_ * step, -.72f, .72f);
     scene.cableAngle = swing_;
-    if (level() != 0 || match || waves || fieldMission || dead || complete || dt <= 0 || openPods_ == 3)
+    if (match || waves || fieldMission || dead || complete || dt <= 0)
         return;
-    const unsigned index = openPods_ & 1u;
-    const auto at = scene.pods[index];
-    const auto distance = length(at - feet);
-    if (at == Vec3{} || distance < 2.1f || distance > 11.f)
+    const int playerRoom = sectorAt(feet);
+    unsigned candidate = Scene::kMaxPods;
+    for (unsigned id = 0; id < scene.pods.size(); ++id) {
+        if (openPods_ & (1ull << id))
+            continue;
+        const auto &pod = scene.pods[id];
+        if (pod.room != playerRoom)
+            continue;
+        const float distance = length(pod.landing - feet);
+        if (distance >= 2.1f && distance <= 11.f) {
+            candidate = id;
+            break;
+        }
+    }
+    if (candidate >= scene.pods.size())
         return;
     constexpr float interval = 10.f;
     incubation_ += dt;
     if (incubation_ < interval)
         return;
     incubation_ = 0;
-    if (!garrison_.releaseSpecimen(scene, index, at, combat))
-        return;
-    scene.openPods = openPods_ |= 1u << index;
-    // Emit right in front of the sealed bay wall (-10.825) so shards fly across the gallery and audio isn't muffled.
-    const auto breach = at + Vec3{-1.42f, 1.55f, 0};
-    flash(breach, index == 0 ? Vec3{.8f, 9.5f, 7.8f} : Vec3{7.2f, 2.2f, 10.5f}, .55f);
-    effects_.breachCapsule(scene, breach, {1, 0, 0}, index == 0);
-    combat.heard.push_back({Noise::Breach, breach});
-    notify("CONTAINMENT BREACH");
+    breachPod(scene, candidate);
 }

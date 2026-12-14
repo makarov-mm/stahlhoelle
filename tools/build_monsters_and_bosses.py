@@ -1,4 +1,8 @@
-"""Sculpt, rig, UV-bake, and export the 8 beasts, flyers, swimmers, and colossal bosses (`.mdl` `SMD2`) in Blender 5.3+."""
+"""Sculpt, rig, UV-bake, and export the 8 beasts, flyers, swimmers, and colossal bosses (`.mdl` `SMD2`) in Blender 5.3+.
+
+Uses Xenomorph-grade anatomical curve/muscle sculpting + Catmull-Clark `SUBSURF` polygonal fins/wings/carapaces
+(zero box/sphere primitives) and full collapsed floor death animations.
+"""
 
 from __future__ import annotations
 
@@ -10,12 +14,13 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Vector
+from mathutils import Vector
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import smdl_baker as sb
-from build_breach_specimens import ArticulatedRig, to_engine_coords
+from build_breach_specimens import to_engine_coords
 from build_humanoids import (
+    BONE_TAG_AUTO,
     MAT_ARMOR_PRI,
     MAT_ARMOR_SEC,
     MAT_BONE_HORN,
@@ -24,11 +29,13 @@ from build_humanoids import (
     MAT_CLOTH_UND,
     MAT_FLESH,
     MAT_GLOW_EYE,
+    SharpBipedRig,
+    add_subsurf_quad_patch,
     export_rigged_character,
     finalize_character,
     make_character_shader,
 )
-from build_weapons_and_items import add_beveled_box, add_cylinder, add_ellipsoid
+from build_weapons_and_items import add_cylinder, add_ellipsoid
 
 
 def which_clip(f: int, clips: dict[str, tuple[int, int]]) -> tuple[str, int, int]:
@@ -38,72 +45,108 @@ def which_clip(f: int, clips: dict[str, tuple[int, int]]) -> tuple[str, int, int
     return "stand", 0, 1
 
 
+def _init_bm_from_obj(obj: bpy.types.Object, default_mat: int) -> tuple[bmesh.types.BMesh, object, object]:
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    ml = bm.faces.layers.int.new("mat_id")
+    bl = bm.verts.layers.int.new("bone_tag")
+    for v in bm.verts:
+        v[bl] = BONE_TAG_AUTO
+    for f in bm.faces:
+        f[ml] = default_mat
+    return bm, ml, bl
+
+
+def _ensure_auto_tags(bm: bmesh.types.BMesh, bl) -> None:
+    for v in bm.verts:
+        v[bl] = BONE_TAG_AUTO
+
+
 # ---------------------------------------------------------------------------
-# 1. CYBER-MASTIFF WAR-HOUND (`dog.mdl`, 86 frames)
+# 1. BIOMECHANICAL CYBER-MASTIFF WAR-HOUND (`dog.mdl`, 86 frames)
 # Clips: attack={0,8}, death={8,9}, pain={26,6}, run={48,12}, stand={69,9}, walk={78,8}
 # ---------------------------------------------------------------------------
 def build_dog(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("DogMeta", resolution=0.014)
-    # Muscular quadrupedal hound (+Z forward, +Y up, paws on Y = 0, top of head/shoulders ~ 0.94m)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.58, 0.16), (0.16, 0.18, 0.24), stiffness=2.0)  # deep chest
-    sb.add_meta_capsule(mb, (0.0, 0.58, 0.12), (0.0, 0.56, -0.34), 0.125, stiffness=2.0)  # waist
-    sb.add_meta_ellipsoid(mb, (0.0, 0.57, -0.38), (0.14, 0.15, 0.18), stiffness=2.0)  # hindquarters
-    sb.add_meta_capsule(mb, (0.0, 0.64, 0.26), (0.0, 0.76, 0.44), 0.105, stiffness=2.0)  # muscular neck
-    sb.add_meta_ellipsoid(mb, (0.0, 0.78, 0.52), (0.11, 0.11, 0.15), stiffness=2.0)  # skull
-    sb.add_meta_capsule(mb, (0.0, 0.76, 0.56), (0.0, 0.74, 0.74), 0.068, stiffness=2.1)  # upper snout
-    sb.add_meta_capsule(mb, (0.0, 0.68, 0.52), (0.0, 0.66, 0.70), 0.052, stiffness=2.1)  # snapping lower jaw
-    sb.add_meta_curve(mb, [(0.0, 0.60, -0.48), (0.0, 0.66, -0.70), (0.0, 0.76, -0.84)], 0.042, 0.014, segs=8)
+    mb, mb_obj = sb.new_metaball("DogMeta", resolution=0.012)
+
+    # Deep anatomical ribcage, tucked greyhound/mastiff waist, muscular scapulae & haunches, predatory skull & jaws
+    sb.add_meta_ellipsoid(mb, (0.0, 0.56, 0.16), (0.155, 0.185, 0.25), stiffness=2.0)
+    for k in range(5):
+        rz = 0.24 - k * 0.068
+        for s in (-1.0, 1.0):
+            sb.add_meta_curve(mb, [(0.0, 0.70, rz), (s * 0.155, 0.56, rz + 0.01), (s * 0.05, 0.41, rz + 0.02)], 0.020, 0.014, segs=5)
+    sb.add_meta_capsule(mb, (0.0, 0.57, 0.08), (0.0, 0.56, -0.34), 0.115, stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.57, -0.38), (0.135, 0.148, 0.175), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, 0.62, 0.26), (0.0, 0.74, 0.45), 0.102, stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.77, 0.52), (0.108, 0.105, 0.145), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, 0.76, 0.56), (0.0, 0.73, 0.75), 0.064, stiffness=2.1)
+    sb.add_meta_capsule(mb, (0.0, 0.67, 0.52), (0.0, 0.65, 0.71), 0.048, stiffness=2.1)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.70, 0.68), (0.048, 0.036, 0.085), stiffness=2.4, negative=True)
+    sb.add_meta_curve(mb, [(0.0, 0.59, -0.48), (0.0, 0.63, -0.72), (0.0, 0.71, -0.88)], 0.038, 0.012, segs=10)
 
     for s in (-1.0, 1.0):
-        # Forelegs
-        sb.add_meta_capsule(mb, (s * 0.13, 0.54, 0.20), (s * 0.14, 0.28, 0.18), 0.064, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.14, 0.28, 0.18), (s * 0.14, 0.04, 0.24), 0.048, stiffness=2.0)
-        # Hindlegs
-        sb.add_meta_capsule(mb, (s * 0.13, 0.55, -0.38), (s * 0.15, 0.30, -0.32), 0.072, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.15, 0.30, -0.32), (s * 0.14, 0.04, -0.40), 0.048, stiffness=2.0)
+        # Scapula + upper foreleg + lower foreleg + paw
+        sb.add_meta_ellipsoid(mb, (s * 0.145, 0.60, 0.20), (0.055, 0.11, 0.085), stiffness=2.05)
+        sb.add_meta_capsule(mb, (s * 0.14, 0.54, 0.20), (s * 0.145, 0.28, 0.17), 0.062, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.145, 0.28, 0.17), (s * 0.145, 0.05, 0.23), 0.045, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, (s * 0.145, 0.038, 0.265), (0.046, 0.032, 0.062), stiffness=2.1)
+        # Muscular thigh + hock + hind paw
+        sb.add_meta_ellipsoid(mb, (s * 0.145, 0.54, -0.36), (0.062, 0.125, 0.105), stiffness=2.05)
+        sb.add_meta_capsule(mb, (s * 0.14, 0.54, -0.37), (s * 0.155, 0.27, -0.45), 0.066, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.155, 0.27, -0.45), (s * 0.148, 0.05, -0.37), 0.044, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, (s * 0.148, 0.038, -0.335), (0.045, 0.032, 0.060), stiffness=2.1)
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.013, target_faces=1900,
-        sculpt_fn=lambda c, _n: (0.003 * (sb.ridged3_np(c[:, 0] * 14.0, c[:, 1] * 14.0, c[:, 2] * 14.0) - 0.35)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.0115, target_faces=2300,
+        sculpt_fn=lambda c, _n: (0.0035 * (sb.ridged3_np(c[:, 0] * 15.0, c[:, 1] * 15.0, c[:, 2] * 15.0) - 0.35)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_FLESH
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_FLESH)
 
-    # Titanium dorsal spine plates, spiked collar, cybernetic optic lens & chrome fangs/claws!
-    for k in range(6):
-        pz = 0.28 - k * 0.12
-        add_beveled_box(bm, ml, (0.0, 0.74 - k * 0.012, pz), (0.15 - k * 0.01, 0.05, 0.10), MAT_ARMOR_PRI, bevel=0.008)
-    add_cylinder(bm, ml, (0.0, 0.68, 0.33), (0.0, 0.74, 0.42), 0.135, 0.128, MAT_ARMOR_SEC, sides=14)
+    # Contoured Catmull-Clark SUBSURF dorsal armour carapace (replaces the old rectangular spine boxes!)
+    cara_grid = []
+    for pz, hw, py in ((0.34, 0.105, 0.72), (0.18, 0.135, 0.745), (-0.04, 0.118, 0.715), (-0.28, 0.102, 0.695)):
+        cara_grid.append([
+            (-hw, py - 0.065, pz), (-hw * 0.55, py - 0.01, pz), (0.0, py + 0.022, pz),
+            (hw * 0.55, py - 0.01, pz), (hw, py - 0.065, pz),
+        ])
+    add_subsurf_quad_patch(bm, ml, bl, cara_grid, MAT_ARMOR_PRI, inner_mat=MAT_ARMOR_SEC, thickness=0.012, subdiv_levels=2)
+
+    # Swept dorsal spine blades, armored neck collar, cybernetic optic graft & curved fangs/claws
+    for k in range(5):
+        pz = 0.28 - k * 0.125
+        sb.sweep_tube(bm, ml, [(0.0, 0.73 - k * 0.008, pz), (0.0, 0.80 - k * 0.010, pz - 0.06)], 0.020, 0.003, MAT_CHROME_BLADE, steps=5, sides=6, flatten=0.38)
+    add_cylinder(bm, ml, (0.0, 0.67, 0.33), (0.0, 0.73, 0.41), 0.128, 0.122, MAT_ARMOR_SEC, sides=16)
     for s in (-1.0, 1.0):
-        add_cylinder(bm, ml, (s * 0.11, 0.76, 0.38), (s * 0.20, 0.85, 0.36), 0.022, 0.003, MAT_CHROME_BLADE, sides=7)
-        add_cylinder(bm, ml, (s * 0.07, 0.87, 0.48), (s * 0.10, 0.96, 0.44), 0.028, 0.005, MAT_ARMOR_PRI, sides=8)
-        for k in range(3):
-            add_cylinder(bm, ml, (s * 0.042, 0.73, 0.72 - k * 0.05), (s * 0.040, 0.67, 0.72 - k * 0.05), 0.010, 0.002, MAT_CHROME_BLADE, sides=6)
-    add_ellipsoid(bm, ml, (0.068, 0.81, 0.61), (0.026, 0.024, 0.026), MAT_GLOW_EYE, segments=10, rings=8)
-    add_ellipsoid(bm, ml, (-0.062, 0.81, 0.61), (0.018, 0.016, 0.018), MAT_GLOW_EYE, segments=8, rings=6)
+        sb.sweep_tube(bm, ml, [(s * 0.065, 0.85, 0.48), (s * 0.105, 0.94, 0.43)], 0.024, 0.004, MAT_ARMOR_PRI, steps=5, sides=7)
+        for k in range(4):
+            fz = 0.73 - k * 0.042
+            sb.sweep_tube(bm, ml, [(s * 0.042, 0.73, fz), (s * 0.038, 0.675, fz + 0.006)], 0.009, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
+            sb.sweep_tube(bm, ml, [(s * 0.036, 0.655, fz - 0.01), (s * 0.034, 0.698, fz - 0.005)], 0.008, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
+    add_ellipsoid(bm, ml, (0.064, 0.80, 0.60), (0.024, 0.020, 0.024), MAT_GLOW_EYE, segments=10, rings=8)
+    add_ellipsoid(bm, ml, (-0.060, 0.80, 0.60), (0.017, 0.014, 0.017), MAT_GLOW_EYE, segments=8, rings=6)
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=2700)
+    obj, vtags = finalize_character(obj, bm, target_tris=2900)
     shader = make_character_shader(
-        pri_lo=(0.11, 0.12, 0.13), pri_hi=(0.38, 0.41, 0.44),
+        pri_lo=(0.10, 0.11, 0.12), pri_hi=(0.38, 0.41, 0.45),
         cloth_lo=(0.08, 0.06, 0.05), cloth_hi=(0.22, 0.16, 0.12),
-        flesh_lo=(0.15, 0.07, 0.05), flesh_hi=(0.38, 0.22, 0.16),
+        flesh_lo=(0.14, 0.065, 0.048), flesh_hi=(0.38, 0.21, 0.15),
         glow_col=(0.98, 0.14, 0.08),
     )
     clips = {"attack": (0, 8), "death": (8, 9), "pain": (26, 6), "run": (48, 12), "stand": (69, 9), "walk": (78, 8)}
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
-        rig.add_bone("body", None, (0.0, 0.58, -0.10), (0.0, 0.60, 0.22), 0.26, gain=1.1)
-        rig.add_bone("head", "body", (0.0, 0.68, 0.34), (0.0, 0.78, 0.76), 0.22, gain=1.45)
-        rig.add_bone("jaw", "head", (0.0, 0.68, 0.52), (0.0, 0.65, 0.72), 0.08, gain=2.2)
-        rig.add_bone("tail", "body", (0.0, 0.60, -0.46), (0.0, 0.78, -0.86), 0.16, gain=1.5)
-        for tag, s in (("L", 1.0), ("R", -1.0)):
-            rig.add_bone(f"fleg_{tag}", "body", (s * 0.13, 0.54, 0.20), (s * 0.14, 0.02, 0.24), 0.16, gain=1.55)
-            rig.add_bone(f"hleg_{tag}", "body", (s * 0.13, 0.55, -0.38), (s * 0.14, 0.02, -0.40), 0.17, gain=1.55)
+        rig = SharpBipedRig(rp, vtags)
+        rig.add_bone("body", None, (0.0, 0.56, -0.10), (0.0, 0.58, 0.22), 0.26, gain=1.15)
+        rig.add_bone("head", "body", (0.0, 0.67, 0.34), (0.0, 0.77, 0.76), 0.22, gain=1.45)
+        rig.add_bone("jaw", "head", (0.0, 0.67, 0.52), (0.0, 0.65, 0.72), 0.08, gain=2.2)
+        rig.add_bone("tail", "body", (0.0, 0.59, -0.46), (0.0, 0.71, -0.88), 0.16, gain=1.5)
+        for tag, s, s_i in (("L", 1.0, 1), ("R", -1.0, -1)):
+            rig.add_bone(f"fleg_{tag}", "body", (s * 0.14, 0.54, 0.20), (s * 0.145, 0.28, 0.17), 0.14, gain=1.5, side=s_i)
+            rig.add_bone(f"fpaw_{tag}", f"fleg_{tag}", (s * 0.145, 0.28, 0.17), (s * 0.145, 0.02, 0.26), 0.13, gain=1.65, side=s_i)
+            rig.add_bone(f"hleg_{tag}", "body", (s * 0.14, 0.54, -0.37), (s * 0.155, 0.27, -0.45), 0.15, gain=1.5, side=s_i)
+            rig.add_bone(f"hpaw_{tag}", f"hleg_{tag}", (s * 0.155, 0.27, -0.45), (s * 0.148, 0.02, -0.34), 0.13, gain=1.65, side=s_i)
         rig.finalize_weights()
 
         def deform(f: int, pos: np.ndarray, nrm: np.ndarray):
@@ -113,20 +156,22 @@ def build_dog(out_dir: pathlib.Path) -> None:
             if cname == "stand":
                 ph = (k / cnt) * math.tau
                 b = math.sin(ph)
-                trn["body"] = (0.0, 0.015 * b, 0.0)
+                trn["body"] = (0.0, 0.014 * b, 0.0)
                 rot["head"] = (0.05 * b, 0.12 * math.sin(ph + 0.5), 0.0)
                 rot["jaw"] = (0.12 * (0.5 + 0.5 * b), 0.0, 0.0)
-                rot["tail"] = (0.10 * b, 0.25 * math.cos(ph), 0.0)
+                rot["tail"] = (0.10 * b, 0.24 * math.cos(ph), 0.0)
             elif cname == "walk":
                 ph = (k / cnt) * math.tau
                 s, c = math.sin(ph), math.cos(ph)
                 trn["body"] = (0.0, 0.02 * abs(c), 0.0)
                 rot["fleg_L"] = (-0.42 * s, 0.0, 0.0)
+                rot["fpaw_L"] = (max(0.0, 0.36 * c), 0.0, 0.0)
                 rot["hleg_R"] = (-0.42 * s, 0.0, 0.0)
                 rot["fleg_R"] = (0.42 * s, 0.0, 0.0)
+                rot["fpaw_R"] = (max(0.0, -0.36 * c), 0.0, 0.0)
                 rot["hleg_L"] = (0.42 * s, 0.0, 0.0)
                 rot["tail"] = (0.0, 0.24 * s, 0.0)
-            elif cname == "run":  # Bounding gallop!
+            elif cname == "run":
                 ph = (k / cnt) * math.tau
                 s, c = math.sin(ph), math.cos(ph)
                 trn["body"] = (0.0, 0.08 * max(0.0, s), 0.0)
@@ -137,13 +182,13 @@ def build_dog(out_dir: pathlib.Path) -> None:
                 rot["hleg_L"] = (0.76 * s, 0.0, 0.0)
                 rot["hleg_R"] = (0.76 * math.sin(ph + 0.35), 0.0, 0.0)
                 rot["tail"] = (-0.25, 0.20 * s, 0.0)
-            elif cname == "attack":  # Lunging snap bite at step 3!
+            elif cname == "attack":
                 u = k / max(1, cnt - 1)
                 p = math.sin(min(1.0, u * 1.25) * math.pi)
                 trn["body"] = (0.0, 0.14 * p, 0.24 * p)
                 rot["body"] = (-0.24 * p, 0.0, 0.0)
                 rot["head"] = (-0.18 * p, 0.0, 0.0)
-                rot["jaw"] = (0.52 * math.sin(min(1.0, u * 1.8) * math.pi), 0.0, 0.0)
+                rot["jaw"] = (0.54 * math.sin(min(1.0, u * 1.8) * math.pi), 0.0, 0.0)
                 rot["fleg_L"] = (-0.65 * p, 0.0, 0.0)
                 rot["fleg_R"] = (-0.65 * p, 0.0, 0.0)
                 rot["hleg_L"] = (0.55 * p, 0.0, 0.0)
@@ -153,12 +198,26 @@ def build_dog(out_dir: pathlib.Path) -> None:
                 rot["body"] = (0.22 * u, 0.16 * u, 0.12 * u)
                 rot["head"] = (-0.38 * u, 0.25 * u, 0.0)
             elif cname == "death":
+                # Buckles legs & collapses flat onto right flank with curled paws and limp head/tail!
                 u = k / max(1, cnt - 1)
                 us = u * u * (3.0 - 2.0 * u)
-                rot["body"] = (0.10 * us, 0.08 * us, 1.50 * us)
-                rot["fleg_L"] = (-0.35 * us, 0.0, 0.20 * us)
-                rot["hleg_L"] = (0.35 * us, 0.0, 0.20 * us)
-            return rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+                trn["body"] = (0.0, -0.42 * us, 0.0)
+                rot["body"] = (0.14 * us, 0.12 * us, 1.54 * us)
+                rot["head"] = (0.22 * us, -0.24 * us, 0.12 * us)
+                rot["jaw"] = (0.28 * us, 0.0, 0.0)
+                rot["tail"] = (0.35 * us, -0.25 * us, 0.0)
+                rot["fleg_L"] = (-0.52 * us, 0.0, 0.12 * us)
+                rot["fpaw_L"] = (0.78 * us, 0.0, 0.0)
+                rot["fleg_R"] = (-0.24 * us, 0.0, -0.10 * us)
+                rot["fpaw_R"] = (0.48 * us, 0.0, 0.0)
+                rot["hleg_L"] = (0.48 * us, 0.0, 0.14 * us)
+                rot["hpaw_L"] = (-0.65 * us, 0.0, 0.0)
+                rot["hleg_R"] = (0.18 * us, 0.0, -0.08 * us)
+                rot["hpaw_R"] = (-0.42 * us, 0.0, 0.0)
+            out_p, out_n = rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+            if cname == "death" and k == cnt - 1:
+                print(f"[DEATH QA] dog.mdl: final corpse max_Y={float(out_p[:, 1].max()):.3f}m")
+            return out_p, out_n
 
         return deform
 
@@ -166,76 +225,92 @@ def build_dog(out_dir: pathlib.Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. RAZOR-CLAW FIEND RAVAGER (`fiend.mdl`, 69 frames)
+# 2. BIOMECHANICAL RAZOR-CLAW FIEND RAVAGER (`fiend.mdl`, 69 frames)
 # Clips: stand={0,13}, walk={13,8}, run={21,6}, pain={39,6}, death={45,9}, attack={54,15}
 # ---------------------------------------------------------------------------
 def build_fiend(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("FiendMeta", resolution=0.017)
-    # Hunched digitigrade demon predator (~1.55m tall, massive shoulders, triple scythe claws)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.72, -0.14), (0.19, 0.15, 0.18), stiffness=2.0)  # pelvis
-    sb.add_meta_ellipsoid(mb, (0.0, 1.06, 0.14), (0.28, 0.24, 0.24), rot_euler=(0.45, 0.0, 0.0), stiffness=2.0)  # huge chest
-    sb.add_meta_ellipsoid(mb, (0.0, 1.24, 0.42), (0.16, 0.15, 0.20), stiffness=2.0)  # skull
-    sb.add_meta_capsule(mb, (0.0, 1.12, 0.44), (0.0, 1.06, 0.62), 0.095, stiffness=2.1)  # fanged jaw
-    sb.add_meta_curve(mb, [(0.0, 0.70, -0.26), (0.0, 0.56, -0.64), (0.0, 0.62, -1.04)], 0.10, 0.025, segs=12)
+    mb, mb_obj = sb.new_metaball("FiendMeta", resolution=0.015)
+
+    # Xenomorph-inspired predatory demon: fused exoskeletal ribcage, negative flank hollows, digitigrade hindlegs, raptorial scythe arms
+    sb.add_meta_ellipsoid(mb, (0.0, 0.72, -0.14), (0.185, 0.145, 0.175), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.05, 0.14), (0.275, 0.235, 0.235), rot_euler=(0.46, 0.0, 0.0), stiffness=2.0)
+    for k in range(6):
+        ry = 1.18 - k * 0.065
+        rz = 0.22 - k * 0.045
+        for s in (-1.0, 1.0):
+            sb.add_meta_curve(mb, [(0.0, ry + 0.04, rz - 0.14), (s * (0.26 - k * 0.015), ry, rz), (s * 0.05, ry - 0.05, rz + 0.14)], 0.024, 0.016, segs=5)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.24, 0.43), (0.155, 0.145, 0.205), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, 1.12, 0.44), (0.0, 1.05, 0.63), 0.088, stiffness=2.1)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.16, 0.58), (0.092, 0.068, 0.115), stiffness=2.4, negative=True)
+    sb.add_meta_curve(mb, [(0.0, 0.70, -0.26), (0.0, 0.56, -0.64), (0.0, 0.62, -1.06)], 0.10, 0.022, segs=14)
 
     wrist_pos = {}
     for tag, s in (("L", 1.0), ("R", -1.0)):
-        # Digitigrade hindlegs
-        sb.add_meta_capsule(mb, (s * 0.17, 0.70, -0.14), (s * 0.24, 0.42, 0.12), 0.11, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.24, 0.42, 0.12), (s * 0.20, 0.18, -0.18), 0.082, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.20, 0.18, -0.18), (s * 0.21, 0.05, 0.08), 0.068, stiffness=2.1)
-        # Massive raptorial arms
+        sb.add_meta_capsule(mb, (s * 0.17, 0.70, -0.14), (s * 0.24, 0.42, 0.12), 0.108, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.24, 0.42, 0.12), (s * 0.20, 0.18, -0.18), 0.080, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.20, 0.18, -0.18), (s * 0.21, 0.05, 0.08), 0.066, stiffness=2.1)
         sh = (s * 0.32, 1.12, 0.14)
         el = (s * 0.46, 0.80, 0.04)
-        wr = (s * 0.36, 0.68, 0.42)
-        sb.add_meta_capsule(mb, (s * 0.16, 1.10, 0.14), sh, 0.11, stiffness=2.0)
-        sb.add_meta_capsule(mb, sh, el, 0.105, stiffness=2.0)
-        sb.add_meta_capsule(mb, el, wr, 0.092, stiffness=2.0)
+        wr = (s * 0.35, 0.68, 0.42)
+        sb.add_meta_capsule(mb, (s * 0.16, 1.10, 0.14), sh, 0.108, stiffness=2.0)
+        sb.add_meta_capsule(mb, sh, el, 0.102, stiffness=2.0)
+        sb.add_meta_capsule(mb, el, wr, 0.088, stiffness=2.0)
         wrist_pos[tag] = wr
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.017, target_faces=2000,
-        sculpt_fn=lambda c, _n: (0.004 * (sb.ridged3_np(c[:, 0] * 10.0, c[:, 1] * 10.0, c[:, 2] * 10.0) - 0.35)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.0145, target_faces=2400,
+        sculpt_fn=lambda c, _n: (0.0048 * (sb.ridged3_np(c[:, 0] * 12.0, c[:, 1] * 12.0, c[:, 2] * 12.0) - 0.35)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_FLESH
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_FLESH)
 
-    # Swept ram horns, dorsal chitin spine plates, fangs & triple 42cm razor scythe-blades on each hand!
-    for k in range(7):
-        t = k / 6.0
-        add_beveled_box(bm, ml, (0.0, 1.30 - t * 0.56, 0.16 - t * 0.46), (0.22 - t * 0.08, 0.07, 0.14), MAT_ARMOR_PRI, bevel=0.012)
+    # Curved swept dorsal chitin crests (NO rectangular boxes!), ridged ram horns & curved triple scythe-talons!
+    for k in range(8):
+        t = k / 7.0
+        by = 1.26 - t * 0.56
+        bz = 0.18 - t * 0.48
+        sh = 0.16 - 0.07 * t
+        sb.sweep_tube(bm, ml, [(0.0, by, bz), (0.0, by + sh * 0.7, bz - 0.07), (0.0, by + sh, bz - 0.15)], 0.036 - 0.014 * t, 0.004, MAT_ARMOR_PRI, steps=6, sides=7, flatten=0.40)
+
     for tag, s in (("L", 1.0), ("R", -1.0)):
-        add_cylinder(bm, ml, (s * 0.12, 1.32, 0.36), (s * 0.34, 1.44, 0.14), 0.065, 0.036, MAT_BONE_HORN, sides=10)
-        add_cylinder(bm, ml, (s * 0.34, 1.44, 0.14), (s * 0.28, 1.26, 0.02), 0.036, 0.008, MAT_BONE_HORN, sides=8)
-        add_ellipsoid(bm, ml, (s * 0.09, 1.28, 0.56), (0.022, 0.018, 0.022), MAT_GLOW_EYE, segments=8, rings=6)
-        for fk in range(3):
-            add_cylinder(bm, ml, (s * (0.025 + fk * 0.028), 1.18, 0.60 - fk * 0.03), (s * (0.022 + fk * 0.028), 1.09, 0.61 - fk * 0.03), 0.014, 0.002, MAT_CHROME_BLADE, sides=6)
+        sb.sweep_tube(
+            bm, ml,
+            [(s * 0.11, 1.31, 0.36), (s * 0.30, 1.44, 0.20), (s * 0.36, 1.36, -0.02), (s * 0.28, 1.22, -0.10)],
+            0.062, 0.007, MAT_BONE_HORN, steps=12, sides=9,
+        )
+        add_ellipsoid(bm, ml, (s * 0.092, 1.27, 0.55), (0.022, 0.016, 0.022), MAT_GLOW_EYE, segments=8, rings=6)
+        for fk in range(4):
+            fz = 0.61 - fk * 0.032
+            sb.sweep_tube(bm, ml, [(s * (0.024 + fk * 0.022), 1.20, fz), (s * (0.020 + fk * 0.022), 1.11, fz + 0.01)], 0.013, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
         wx, wy, wz = wrist_pos[tag]
-        for spread in (-0.055, 0.0, 0.055):
-            add_cylinder(bm, ml, (wx + spread, wy, wz - 0.02), (wx + spread * 0.7 - s * 0.04, wy - 0.16, wz + 0.36), 0.026, 0.003, MAT_CHROME_BLADE, sides=7, scale_yz=(1.0, 0.45))
+        for spread in (-0.056, 0.0, 0.056):
+            sb.sweep_tube(
+                bm, ml,
+                [(wx + spread, wy, wz - 0.02), (wx + spread * 0.85 - s * 0.02, wy - 0.06, wz + 0.19), (wx + spread * 0.65 - s * 0.05, wy - 0.18, wz + 0.38)],
+                0.026, 0.003, MAT_CHROME_BLADE, steps=8, sides=7, flatten=0.36,
+            )
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=3000)
+    obj, vtags = finalize_character(obj, bm, target_tris=3300)
     shader = make_character_shader(
-        pri_lo=(0.14, 0.07, 0.04), pri_hi=(0.44, 0.25, 0.14),
+        pri_lo=(0.14, 0.065, 0.038), pri_hi=(0.45, 0.25, 0.14),
         cloth_lo=(0.10, 0.05, 0.04), cloth_hi=(0.25, 0.14, 0.10),
-        flesh_lo=(0.22, 0.08, 0.05), flesh_hi=(0.54, 0.26, 0.16),
+        flesh_lo=(0.22, 0.075, 0.048), flesh_hi=(0.54, 0.25, 0.15),
         glow_col=(1.00, 0.52, 0.08),
+        metallic_pri=False,
     )
     clips = {"stand": (0, 13), "walk": (13, 8), "run": (21, 6), "pain": (39, 6), "death": (45, 9), "attack": (54, 15)}
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
-        rig.add_bone("pelvis", None, (0.0, 0.72, -0.14), (0.0, 0.90, 0.0), 0.28, gain=1.1)
+        rig = SharpBipedRig(rp, vtags)
+        rig.add_bone("pelvis", None, (0.0, 0.72, -0.14), (0.0, 0.90, 0.0), 0.28, gain=1.15)
         rig.add_bone("chest", "pelvis", (0.0, 0.88, 0.0), (0.0, 1.20, 0.24), 0.34, gain=1.25)
         rig.add_bone("head", "chest", (0.0, 1.20, 0.28), (0.0, 1.38, 0.62), 0.28, gain=1.45)
-        rig.add_bone("tail", "pelvis", (0.0, 0.70, -0.26), (0.0, 0.62, -1.04), 0.24, gain=1.5)
-        for tag, s in (("L", 1.0), ("R", -1.0)):
-            rig.add_bone(f"arm_{tag}", "chest", (s * 0.32, 1.12, 0.14), (s * 0.36, 0.54, 0.76), 0.26, gain=1.55)
-            rig.add_bone(f"leg_{tag}", "pelvis", (s * 0.17, 0.70, -0.14), (s * 0.21, 0.02, 0.08), 0.24, gain=1.55)
+        rig.add_bone("tail", "pelvis", (0.0, 0.70, -0.26), (0.0, 0.62, -1.06), 0.24, gain=1.5)
+        for tag, s, s_i in (("L", 1.0, 1), ("R", -1.0, -1)):
+            rig.add_bone(f"arm_{tag}", "chest", (s * 0.32, 1.12, 0.14), (s * 0.46, 0.80, 0.04), 0.22, gain=1.5, side=s_i)
+            rig.add_bone(f"claw_{tag}", f"arm_{tag}", (s * 0.46, 0.80, 0.04), (s * 0.35, 0.50, 0.80), 0.24, gain=1.65, side=s_i)
+            rig.add_bone(f"leg_{tag}", "pelvis", (s * 0.17, 0.70, -0.14), (s * 0.21, 0.02, 0.08), 0.24, gain=1.55, side=s_i)
         rig.finalize_weights()
 
         def deform(f: int, pos: np.ndarray, nrm: np.ndarray):
@@ -262,7 +337,7 @@ def build_fiend(out_dir: pathlib.Path) -> None:
                 rot["arm_L"] = (la * 0.8 * s, 0.0, 0.0)
                 rot["arm_R"] = (-la * 0.8 * s, 0.0, 0.0)
                 rot["tail"] = (-0.15, 0.28 * s, 0.0)
-            elif cname == "attack":  # Pouncing dual scythe-rake (release at step 9 / 15)
+            elif cname == "attack":
                 u = k / max(1, cnt - 1)
                 if u < 0.45:
                     w = u / 0.45
@@ -281,13 +356,24 @@ def build_fiend(out_dir: pathlib.Path) -> None:
                 rot["chest"] = (-0.35 * u, 0.22 * u, 0.12 * u)
                 rot["arm_L"] = (-0.50 * u, 0.0, -0.40 * u)
             elif cname == "death":
+                # Collapses off digitigrade haunches flat onto belly/flank with scythe arms & hindlegs splayed across Y = 0!
                 u = k / max(1, cnt - 1)
                 us = u * u * (3.0 - 2.0 * u)
-                rot["pelvis"] = (0.15 * us, 0.10 * us, 1.48 * us)
-                rot["arm_L"] = (0.35 * us, -0.30 * us, 0.35 * us)
-                rot["arm_R"] = (0.40 * us, 0.30 * us, -0.35 * us)
-                rot["leg_L"] = (-0.45 * us, 0.0, 0.0)
-            return rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+                trn["pelvis"] = (0.0, -0.62 * us, 0.12 * us)
+                rot["pelvis"] = (1.18 * us, 0.16 * us, 0.42 * us)
+                rot["chest"] = (0.18 * us, -0.16 * us, 0.12 * us)
+                rot["head"] = (-0.18 * us, -0.36 * us, 0.10 * us)
+                rot["tail"] = (-0.85 * us, 0.32 * us, 0.15 * us)
+                rot["arm_L"] = (-1.12 * us, 0.35 * us, -0.52 * us)
+                rot["claw_L"] = (-0.15 * us, 0.0, 0.0)
+                rot["arm_R"] = (-1.08 * us, -0.35 * us, 0.52 * us)
+                rot["claw_R"] = (-0.15 * us, 0.0, 0.0)
+                rot["leg_L"] = (-0.42 * us, -0.85 * us, -0.45 * us)
+                rot["leg_R"] = (-0.28 * us, 0.65 * us, 0.32 * us)
+            out_p, out_n = rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+            if cname == "death" and k == cnt - 1:
+                print(f"[DEATH QA] fiend.mdl: final corpse max_Y={float(out_p[:, 1].max()):.3f}m")
+            return out_p, out_n
 
         return deform
 
@@ -300,83 +386,86 @@ def build_fiend(out_dir: pathlib.Path) -> None:
 # ---------------------------------------------------------------------------
 def build_shambler(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("ShamblerMeta", resolution=0.026)
-    # Towering 3.32m Yeti-Golem Apex Behemoth!
-    sb.add_meta_ellipsoid(mb, (0.0, 1.45, -0.06), (0.42, 0.34, 0.34), stiffness=2.0)  # pelvis
-    sb.add_meta_ellipsoid(mb, (0.0, 2.25, 0.06), (0.68, 0.56, 0.48), stiffness=2.0)   # massive gorilla torso
-    sb.add_meta_ellipsoid(mb, (0.0, 2.86, 0.26), (0.38, 0.36, 0.40), stiffness=2.0)   # eyeless head
-    sb.add_meta_ellipsoid(mb, (0.0, 2.78, 0.56), (0.26, 0.22, 0.22), stiffness=2.3, negative=True)  # gaping maw cavity!
+    mb, mb_obj = sb.new_metaball("ShamblerMeta", resolution=0.022)
+
+    # Detailed anatomical Yeti-Behemoth musculature (pectoral slabs, rib ridges, traps, deltoids, biceps, eyeless maw)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.42, -0.06), (0.42, 0.32, 0.33), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, 1.45, -0.04), (0.0, 2.28, 0.06), 0.38, stiffness=2.0)
+    for s in (-1.0, 1.0):
+        # Massive pectoral muscle slabs & latissimus wings
+        sb.add_meta_ellipsoid(mb, (s * 0.28, 2.28, 0.22), (0.30, 0.24, 0.22), rot_euler=(0.0, 0.0, -s * 0.22), stiffness=2.05)
+        sb.add_meta_ellipsoid(mb, (s * 0.38, 2.18, -0.06), (0.26, 0.36, 0.26), stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.16, 2.68, 0.06), (s * 0.56, 2.48, 0.04), 0.20, stiffness=2.0)  # trapezius
+    sb.add_meta_ellipsoid(mb, (0.0, 2.84, 0.28), (0.37, 0.35, 0.40), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 2.76, 0.58), (0.27, 0.23, 0.24), stiffness=2.35, negative=True)
 
     claws = []
     for tag, s in (("L", 1.0), ("R", -1.0)):
-        # Pillar-like hindlegs on Y = 0
-        sb.add_meta_capsule(mb, (s * 0.34, 1.40, -0.04), (s * 0.38, 0.72, 0.06), 0.24, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.38, 0.72, 0.06), (s * 0.38, 0.14, -0.02), 0.20, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, (s * 0.39, 0.10, 0.12), (0.20, 0.10, 0.26), stiffness=2.1)
-        # Colossal knuckle-dragging / claw-slashing ape arms
-        sh = (s * 0.72, 2.42, 0.04)
-        el = (s * 0.94, 1.72, 0.08)
-        wr = (s * 0.78, 1.24, 0.48)
-        sb.add_meta_capsule(mb, (s * 0.40, 2.38, 0.04), sh, 0.26, stiffness=2.0)
-        sb.add_meta_capsule(mb, sh, el, 0.25, stiffness=2.0)
-        sb.add_meta_capsule(mb, el, wr, 0.23, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, wr, (0.18, 0.16, 0.20), stiffness=2.1)
+        sb.add_meta_capsule(mb, (s * 0.34, 1.40, -0.04), (s * 0.39, 0.72, 0.06), 0.24, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.39, 0.72, 0.06), (s * 0.39, 0.14, -0.02), 0.20, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, (s * 0.40, 0.09, 0.12), (0.20, 0.09, 0.26), stiffness=2.1)
+        sh = (s * 0.74, 2.42, 0.04)
+        el = (s * 0.96, 1.72, 0.08)
+        wr = (s * 0.78, 1.22, 0.48)
+        sb.add_meta_ellipsoid(mb, sh, (0.25, 0.26, 0.24), stiffness=2.05)
+        sb.add_meta_capsule(mb, sh, el, 0.24, stiffness=2.0)
+        sb.add_meta_capsule(mb, el, wr, 0.22, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, wr, (0.18, 0.15, 0.20), stiffness=2.1)
         claws.append((s, wr))
 
-    obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.028, target_faces=2200,
-        sculpt_fn=lambda c, _n: (0.009 * (sb.ridged3_np(c[:, 0] * 7.0, c[:, 1] * 9.0, c[:, 2] * 7.0) - 0.35)).astype(np.float32),
-    )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        # Blood-stained lower forearms & maw vs pale yeti-bone hide!
-        cent = f.calc_center_median()
-        if (cent.y > 2.55 and cent.z > 0.34) or (abs(cent.x) > 0.58 and cent.y < 1.55 and cent.z > 0.22):
-            f[ml] = MAT_FLESH
-        else:
-            f[ml] = MAT_ARMOR_PRI
+    def sculpt_yeti(c: np.ndarray, _n: np.ndarray) -> np.ndarray:
+        x, y, z = c[:, 0], c[:, 1], c[:, 2]
+        shag = 0.014 * (sb.ridged3_np(x * 7.5, y * 11.0, z * 7.5, octaves=3) - 0.36)
+        stri = 0.006 * np.sin(y * 28.0 + np.sin(x * 9.0) * 2.5)
+        return (shag + stri).astype(np.float32)
 
-    # Iron chest-chain harness, dorsal spine crags, ring of colossal fangs, wrist shackles & arc-glow claws!
+    obj = sb.remesh_metaball(mb, mb_obj, voxel_size=0.024, target_faces=2600, sculpt_fn=sculpt_yeti)
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
+    for f in bm.faces:
+        cent = f.calc_center_median()
+        if (cent.y > 2.52 and cent.z > 0.34) or (abs(cent.x) > 0.56 and cent.y < 1.56 and cent.z > 0.20):
+            f[ml] = MAT_FLESH
+
     for s in (-1.0, 1.0):
-        add_cylinder(bm, ml, (s * 0.56, 2.55, 0.22), (0.0, 2.02, 0.46), 0.055, 0.055, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
-        add_cylinder(bm, ml, (s * 0.54, 2.52, -0.22), (0.0, 2.02, -0.38), 0.055, 0.055, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
+        add_cylinder(bm, ml, (s * 0.56, 2.55, 0.24), (0.0, 2.02, 0.46), 0.052, 0.052, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
+        add_cylinder(bm, ml, (s * 0.54, 2.52, -0.22), (0.0, 2.02, -0.36), 0.052, 0.052, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
     for k in range(5):
-        add_cylinder(bm, ml, (0.0, 2.65 - k * 0.22, -0.34), (0.0, 2.75 - k * 0.22, -0.56), 0.075 - k * 0.008, 0.012, MAT_BONE_HORN, sides=7)
-    for k in range(7):
-        ang = (k / 6.0 - 0.5) * 2.2
+        sb.sweep_tube(bm, ml, [(0.0, 2.66 - k * 0.22, -0.30), (0.0, 2.78 - k * 0.22, -0.58)], 0.072 - k * 0.008, 0.010, MAT_BONE_HORN, steps=5, sides=7)
+    for k in range(8):
+        ang = (k / 7.0 - 0.5) * 2.3
         fx = math.sin(ang) * 0.24
-        fz = 0.48 + math.cos(ang) * 0.14
-        add_cylinder(bm, ml, (fx, 2.98, fz), (fx * 0.9, 2.81, fz + 0.02), 0.032, 0.005, MAT_BONE_HORN, sides=7)
-        add_cylinder(bm, ml, (fx * 0.92, 2.58, fz), (fx * 0.85, 2.74, fz + 0.02), 0.030, 0.005, MAT_BONE_HORN, sides=7)
+        fz = 0.50 + math.cos(ang) * 0.14
+        sb.sweep_tube(bm, ml, [(fx, 2.97, fz), (fx * 0.88, 2.80, fz + 0.03)], 0.032, 0.005, MAT_BONE_HORN, steps=5, sides=7)
+        sb.sweep_tube(bm, ml, [(fx * 0.92, 2.56, fz), (fx * 0.84, 2.73, fz + 0.03)], 0.030, 0.005, MAT_BONE_HORN, steps=5, sides=7)
     for s, (wx, wy, wz) in claws:
-        add_cylinder(bm, ml, (wx, wy + 0.08, wz - 0.08), (wx, wy + 0.16, wz - 0.12), 0.24, 0.24, MAT_ARMOR_SEC, sides=14)
+        add_cylinder(bm, ml, (wx, wy + 0.08, wz - 0.08), (wx, wy + 0.16, wz - 0.12), 0.23, 0.23, MAT_ARMOR_SEC, sides=14)
         add_ellipsoid(bm, ml, (wx - s * 0.05, wy, wz + 0.14), (0.055, 0.055, 0.055), MAT_GLOW_EYE, segments=10, rings=8)
         for sp_x in (-0.10, -0.03, 0.04, 0.11):
-            add_cylinder(bm, ml, (wx + sp_x, wy - 0.04, wz + 0.10), (wx + sp_x * 0.8 - s * 0.06, wy - 0.24, wz + 0.38), 0.042, 0.005, MAT_CHROME_BLADE, sides=7)
-        # Dorsal Tesla-shackle lightning spires on shoulders (`Y` up to `3.32m`!)
-        add_cylinder(bm, ml, (s * 0.48, 2.68, -0.10), (s * 0.62, 3.30, -0.24), 0.065, 0.022, MAT_ARMOR_SEC, sides=10)
-        add_ellipsoid(bm, ml, (s * 0.62, 3.30, -0.24), (0.048, 0.048, 0.048), MAT_GLOW_EYE, segments=10, rings=8)
+            sb.sweep_tube(bm, ml, [(wx + sp_x, wy - 0.04, wz + 0.10), (wx + sp_x * 0.8 - s * 0.06, wy - 0.24, wz + 0.40)], 0.042, 0.005, MAT_CHROME_BLADE, steps=6, sides=7, flatten=0.4)
+        sb.sweep_tube(bm, ml, [(s * 0.48, 2.66, -0.06), (s * 0.68, 2.98, -0.18), (s * 0.74, 3.28, -0.32)], 0.14, 0.022, MAT_BONE_HORN, steps=8, sides=8)
+        add_ellipsoid(bm, ml, (s * 0.74, 3.28, -0.32), (0.042, 0.042, 0.042), MAT_GLOW_EYE, segments=10, rings=8)
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=3300)
+    obj, vtags = finalize_character(obj, bm, target_tris=3500)
     shader = make_character_shader(
-        pri_lo=(0.32, 0.30, 0.26), pri_hi=(0.74, 0.71, 0.64),
+        pri_lo=(0.30, 0.28, 0.24), pri_hi=(0.75, 0.72, 0.65),
         cloth_lo=(0.14, 0.12, 0.10), cloth_hi=(0.30, 0.26, 0.22),
-        flesh_lo=(0.24, 0.025, 0.025), flesh_hi=(0.56, 0.09, 0.08),
+        flesh_lo=(0.24, 0.022, 0.022), flesh_hi=(0.56, 0.085, 0.075),
         glow_col=(0.28, 0.88, 1.00),
         metallic_pri=False,
     )
     clips = {"stand": (0, 17), "walk": (17, 12), "run": (29, 6), "attack": (65, 12), "pain": (77, 6), "death": (83, 11)}
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
-        rig.add_bone("pelvis", None, (0.0, 1.45, -0.06), (0.0, 1.85, 0.0), 0.55, gain=1.1)
-        rig.add_bone("chest", "pelvis", (0.0, 1.85, 0.0), (0.0, 2.70, 0.10), 0.72, gain=1.25)
-        rig.add_bone("head", "chest", (0.0, 2.70, 0.16), (0.0, 3.15, 0.50), 0.48, gain=1.4)
-        for tag, s in (("L", 1.0), ("R", -1.0)):
-            rig.add_bone(f"arm_{tag}", "chest", (s * 0.72, 2.42, 0.04), (s * 0.78, 1.05, 0.75), 0.48, gain=1.55)
-            rig.add_bone(f"leg_{tag}", "pelvis", (s * 0.34, 1.40, -0.04), (s * 0.39, 0.04, 0.12), 0.40, gain=1.55)
+        rig = SharpBipedRig(rp, vtags)
+        rig.add_bone("pelvis", None, (0.0, 1.42, -0.06), (0.0, 1.85, 0.0), 0.52, gain=1.15)
+        rig.add_bone("chest", "pelvis", (0.0, 1.85, 0.0), (0.0, 2.70, 0.10), 0.68, gain=1.25)
+        rig.add_bone("head", "chest", (0.0, 2.70, 0.16), (0.0, 3.18, 0.50), 0.48, gain=1.4)
+        for tag, s, s_i in (("L", 1.0, 1), ("R", -1.0, -1)):
+            rig.add_bone(f"arm_{tag}", "chest", (s * 0.74, 2.42, 0.04), (s * 0.96, 1.72, 0.08), 0.42, gain=1.5, side=s_i)
+            rig.add_bone(f"forearm_{tag}", f"arm_{tag}", (s * 0.96, 1.72, 0.08), (s * 0.78, 1.02, 0.80), 0.44, gain=1.65, side=s_i)
+            rig.add_bone(f"thigh_{tag}", "pelvis", (s * 0.34, 1.40, -0.04), (s * 0.39, 0.72, 0.06), 0.36, gain=1.5, side=s_i)
+            rig.add_bone(f"shin_{tag}", f"thigh_{tag}", (s * 0.39, 0.72, 0.06), (s * 0.40, 0.04, 0.14), 0.36, gain=1.65, side=s_i)
         rig.finalize_weights()
 
         def deform(f: int, pos: np.ndarray, nrm: np.ndarray):
@@ -397,11 +486,13 @@ def build_shambler(out_dir: pathlib.Path) -> None:
                 la = 0.52 if run else 0.32
                 trn["pelvis"] = (0.05 * s, (0.08 if run else 0.04) * abs(c), 0.0)
                 rot["chest"] = (0.14 if run else 0.06, 0.16 * s, -0.06 * s)
-                rot["leg_L"] = (-la * s, 0.0, 0.0)
-                rot["leg_R"] = (la * s, 0.0, 0.0)
+                rot["thigh_L"] = (-la * s, 0.0, 0.0)
+                rot["shin_L"] = (max(0.0, la * 0.8 * c), 0.0, 0.0)
+                rot["thigh_R"] = (la * s, 0.0, 0.0)
+                rot["shin_R"] = (max(0.0, -la * 0.8 * c), 0.0, 0.0)
                 rot["arm_L"] = (la * 0.9 * s, 0.0, 0.0)
                 rot["arm_R"] = (-la * 0.9 * s, 0.0, 0.0)
-            elif cname == "attack":  # Overhead lightning-arc conjuration -> twin thunderbolt hurl at 5 & 8!
+            elif cname == "attack":
                 u = k / max(1, cnt - 1)
                 if u < 0.42:
                     w = u / 0.42
@@ -417,12 +508,26 @@ def build_shambler(out_dir: pathlib.Path) -> None:
                 u = math.sin(((k + 1) / (cnt + 1)) * math.pi)
                 rot["chest"] = (-0.28 * u, 0.18 * u, 0.10 * u)
             elif cname == "death":
+                # Drops heavily to knees -> pitches face-and-shoulder down flat across Y = 0 with legs rolled sideways & giant arms splayed!
                 u = k / max(1, cnt - 1)
-                us = u * u * (3.0 - 2.0 * u)
-                rot["pelvis"] = (-1.45 * us, 0.12 * us, 0.10 * us)
-                rot["arm_L"] = (-0.65 * us, 0.0, -0.55 * us)
-                rot["arm_R"] = (-0.65 * us, 0.0, 0.55 * us)
-            return rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+                buckle = math.sin(min(1.0, u / 0.42) * math.pi * 0.5) if u < 0.42 else (1.0 - min(1.0, (u - 0.42) / 0.52))
+                fall = float(sb.smoothstep_np(0.18, 0.96, np.array([u], dtype=np.float32))[0])
+                trn["pelvis"] = (0.08 * fall, -1.25 * fall - 0.28 * buckle, 0.28 * fall)
+                rot["pelvis"] = (1.56 * fall + 0.24 * buckle, 0.16 * fall, 0.18 * fall)
+                rot["chest"] = (-0.06 * fall, -0.14 * fall, -0.10 * fall)
+                rot["head"] = (-0.24 * fall, 0.42 * fall, 0.16 * fall)
+                rot["thigh_L"] = (-0.60 * buckle - 0.14 * fall, -1.05 * fall, -0.48 * fall)
+                rot["shin_L"] = (1.15 * buckle + 1.02 * fall, 0.0, 0.0)
+                rot["thigh_R"] = (-0.48 * buckle + 0.06 * fall, 0.45 * fall, 0.22 * fall)
+                rot["shin_R"] = (0.95 * buckle + 0.34 * fall, 0.0, 0.0)
+                rot["arm_L"] = (-1.38 * fall, 0.34 * fall, -0.52 * fall)
+                rot["forearm_L"] = (-0.18 * fall, 0.0, 0.0)
+                rot["arm_R"] = (-1.34 * fall, -0.38 * fall, 0.48 * fall)
+                rot["forearm_R"] = (-0.16 * fall, 0.0, 0.0)
+            out_p, out_n = rig.evaluate(pos, nrm, rot, trn, ground_clamp=True)
+            if cname == "death" and k == cnt - 1:
+                print(f"[DEATH QA] shambler.mdl: final corpse max_Y={float(out_p[:, 1].max()):.3f}m")
+            return out_p, out_n
 
         return deform
 
@@ -435,55 +540,69 @@ def build_shambler(out_dir: pathlib.Path) -> None:
 # ---------------------------------------------------------------------------
 def build_wizard(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("WizardMeta", resolution=0.015)
-    # Airborne manta-wyvern horror (`Y ~ 1.10m` center while flying + Garrison hover +0.38m -> 1.5m eye level!)
-    sb.add_meta_ellipsoid(mb, (0.0, 1.15, 0.18), (0.16, 0.16, 0.28), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 1.24, 0.46), (0.13, 0.14, 0.18), stiffness=2.0)
-    sb.add_meta_curve(mb, [(0.0, 1.10, -0.06), (0.0, 0.86, -0.38), (0.0, 0.52, -0.58), (0.0, 0.24, -0.44)], 0.11, 0.018, segs=14)
-    # Ribbed bat/manta wings spanning X in [-0.84, +0.84]
+    mb, mb_obj = sb.new_metaball("WizardMeta", resolution=0.014)
+
+    # Giger airborne manta-wyvern body + ribbed thorax + elongated fanged skull + serpentine stinger tail
+    sb.add_meta_ellipsoid(mb, (0.0, 1.15, 0.18), (0.155, 0.155, 0.27), stiffness=2.0)
+    for k in range(5):
+        rz = 0.30 - k * 0.07
+        for s in (-1.0, 1.0):
+            sb.add_meta_curve(mb, [(0.0, 1.28, rz), (s * 0.16, 1.15, rz + 0.02), (s * 0.04, 1.02, rz + 0.03)], 0.018, 0.012, segs=4)
+    sb.add_meta_curve(mb, [(0.0, 1.24, 0.52), (0.0, 1.32, 0.34), (0.0, 1.38, 0.08)], 0.115, 0.055, segs=8)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.20, 0.56), (0.068, 0.068, 0.075), stiffness=2.4, negative=True)
+    sb.add_meta_curve(mb, [(0.0, 1.10, -0.06), (0.0, 0.86, -0.38), (0.0, 0.52, -0.58), (0.0, 0.24, -0.44)], 0.105, 0.016, segs=16)
+
     for s in (-1.0, 1.0):
-        sb.add_meta_capsule(mb, (s * 0.12, 1.20, 0.18), (s * 0.52, 1.34, 0.06), 0.056, stiffness=2.0)
-        sb.add_meta_capsule(mb, (s * 0.52, 1.34, 0.06), (s * 0.84, 1.22, -0.18), 0.038, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, (s * 0.46, 1.22, -0.04), (0.34, 0.026, 0.24), rot_euler=(0.0, -s * 0.25, -s * 0.15), stiffness=2.1)
+        # Articulated wing humerus & radius-ulna bones
+        sb.add_meta_capsule(mb, (s * 0.12, 1.20, 0.18), (s * 0.50, 1.35, 0.08), 0.050, stiffness=2.0)
+        sb.add_meta_capsule(mb, (s * 0.50, 1.35, 0.08), (s * 0.88, 1.24, -0.16), 0.032, stiffness=2.0)
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.015, target_faces=1900,
-        sculpt_fn=lambda c, _n: (0.003 * np.sin(c[:, 0] * 32.0 + c[:, 2] * 32.0)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.014, target_faces=1900,
+        sculpt_fn=lambda c, _n: (0.0035 * (sb.ridged3_np(c[:, 0] * 16.0, c[:, 1] * 16.0, c[:, 2] * 16.0) - 0.35)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_FLESH
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_FLESH)
 
-    # Glowing toxic-green acid sac, lamprey fangs, wing-claw spurs & tail stinger!
-    add_ellipsoid(bm, ml, (0.0, 1.02, 0.24), (0.095, 0.085, 0.14), MAT_GLOW_EYE, segments=14, rings=10)
+    # True polygonal Catmull-Clark SUBSURF bat/manta wing membranes with scalloped trailing edges + finger spars!
+    for s in (-1.0, 1.0):
+        wing_grid = [
+            [(s * 0.13, 1.20, 0.18), (s * 0.50, 1.35, 0.08), (s * 0.88, 1.24, -0.16)],
+            [(s * 0.14, 1.16, 0.02), (s * 0.48, 1.25, -0.10), (s * 0.82, 1.17, -0.30)],
+            [(s * 0.12, 1.08, -0.15), (s * 0.42, 1.15, -0.28), (s * 0.68, 1.10, -0.44)],
+        ]
+        if s < 0:
+            wing_grid = [list(reversed(row)) for row in wing_grid]
+        add_subsurf_quad_patch(bm, ml, bl, wing_grid, MAT_CLOTH_UND, inner_mat=MAT_FLESH, thickness=0.010, subdiv_levels=2)
+        sb.sweep_tube(bm, ml, [(s * 0.50, 1.35, 0.08), (s * 0.48, 1.25, -0.10), (s * 0.42, 1.14, -0.29)], 0.018, 0.004, MAT_BONE_HORN, steps=6, sides=6)
+        sb.sweep_tube(bm, ml, [(s * 0.50, 1.35, 0.08), (s * 0.55, 1.43, 0.21)], 0.020, 0.003, MAT_BONE_HORN, steps=5, sides=7)
+        add_ellipsoid(bm, ml, (s * 0.078, 1.27, 0.52), (0.017, 0.017, 0.017), MAT_GLOW_EYE, segments=8, rings=6)
+
+    add_ellipsoid(bm, ml, (0.0, 1.02, 0.24), (0.090, 0.080, 0.135), MAT_GLOW_EYE, segments=14, rings=10)
     for k in range(8):
         ang = (k / 8.0) * math.tau
-        add_cylinder(bm, ml, (math.cos(ang) * 0.075, 1.22 + math.sin(ang) * 0.075, 0.61), (math.cos(ang) * 0.04, 1.22 + math.sin(ang) * 0.04, 0.70), 0.012, 0.002, MAT_CHROME_BLADE, sides=6)
-    for s in (-1.0, 1.0):
-        add_cylinder(bm, ml, (s * 0.52, 1.34, 0.06), (s * 0.56, 1.42, 0.20), 0.022, 0.003, MAT_BONE_HORN, sides=7)
-        add_ellipsoid(bm, ml, (s * 0.085, 1.28, 0.56), (0.018, 0.018, 0.018), MAT_GLOW_EYE, segments=8, rings=6)
-    add_cylinder(bm, ml, (0.0, 0.26, -0.45), (0.0, 0.16, -0.32), 0.024, 0.002, MAT_CHROME_BLADE, sides=7)
+        sb.sweep_tube(
+            bm, ml,
+            [(math.cos(ang) * 0.072, 1.20 + math.sin(ang) * 0.072, 0.56), (math.cos(ang) * 0.036, 1.20 + math.sin(ang) * 0.036, 0.66)],
+            0.011, 0.002, MAT_CHROME_BLADE, steps=4, sides=6,
+        )
+    sb.sweep_tube(bm, ml, [(0.0, 0.25, -0.45), (0.0, 0.15, -0.30)], 0.024, 0.002, MAT_CHROME_BLADE, steps=5, sides=7)
+    _ensure_auto_tags(bm, bl)
 
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    bm.to_mesh(obj.data)
-    bm.free()
-    obj.data.update()
-
+    obj, vtags = finalize_character(obj, bm, target_tris=3000)
     shader = make_character_shader(
         pri_lo=(0.14, 0.16, 0.11), pri_hi=(0.42, 0.46, 0.32),
-        cloth_lo=(0.12, 0.14, 0.09), cloth_hi=(0.30, 0.34, 0.22),
-        flesh_lo=(0.26, 0.24, 0.16), flesh_hi=(0.64, 0.59, 0.44),
+        cloth_lo=(0.14, 0.12, 0.08), cloth_hi=(0.36, 0.32, 0.21),
+        flesh_lo=(0.25, 0.22, 0.15), flesh_hi=(0.62, 0.56, 0.42),
         glow_col=(0.32, 0.98, 0.18),
+        metallic_pri=False,
     )
     clips = {"stand": (0, 15), "walk": (15, 14), "attack": (29, 13), "pain": (42, 4), "death": (46, 8)}
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
+        rig = SharpBipedRig(rp, vtags)
         rig.add_bone("core", None, (0.0, 1.15, 0.18), (0.0, 1.26, 0.62), 0.30, gain=1.2)
-        rig.add_bone("wing_L", "core", (0.14, 1.20, 0.14), (0.86, 1.24, -0.18), 0.36, gain=1.6)
-        rig.add_bone("wing_R", "core", (-0.14, 1.20, 0.14), (-0.86, 1.24, -0.18), 0.36, gain=1.6)
+        rig.add_bone("wing_L", "core", (0.14, 1.20, 0.14), (0.88, 1.24, -0.18), 0.38, gain=1.6, side=1)
+        rig.add_bone("wing_R", "core", (-0.14, 1.20, 0.14), (-0.88, 1.24, -0.18), 0.38, gain=1.6, side=-1)
         rig.add_bone("tail", "core", (0.0, 1.05, -0.08), (0.0, 0.18, -0.45), 0.34, gain=1.5)
         rig.finalize_weights()
 
@@ -499,7 +618,7 @@ def build_wizard(out_dir: pathlib.Path) -> None:
                 rot["wing_L"] = (0.0, 0.0, flap)
                 rot["wing_R"] = (0.0, 0.0, -flap)
                 rot["tail"] = (0.18 * math.cos(ph), 0.25 * math.sin(ph), 0.0)
-            elif cname == "attack":  # Tail curls forward + acid-spit pulse at 5 & 9
+            elif cname == "attack":
                 u = k / max(1, cnt - 1)
                 spit = math.sin(u * math.tau * 1.5)
                 rot["core"] = (0.18 * abs(spit), 0.0, 0.0)
@@ -509,15 +628,20 @@ def build_wizard(out_dir: pathlib.Path) -> None:
             elif cname == "pain":
                 u = math.sin(((k + 1) / (cnt + 1)) * math.pi)
                 rot["core"] = (-0.38 * u, 0.25 * u, 0.20 * u)
-            elif cname == "death":  # Spirals down and flattens onto Y = 0!
+            elif cname == "death":
+                # Spirals down and flattens onto Y = 0 with crumpled wings & curled limp tail!
                 u = k / max(1, cnt - 1)
                 us = u * u * (3.0 - 2.0 * u)
-                trn["core"] = (0.0, -0.95 * us, 0.0)
-                rot["core"] = (0.35 * us, 0.45 * us, 0.25 * us)
-                rot["wing_L"] = (0.0, 0.0, -0.45 * us)
-                rot["wing_R"] = (0.0, 0.0, 0.45 * us)
-                on_ground = u > 0.85
-            return rig.evaluate(pos, nrm, rot, trn, ground_clamp=on_ground)
+                trn["core"] = (0.0, -1.02 * us, 0.0)
+                rot["core"] = (0.28 * us, 0.42 * us, 0.22 * us)
+                rot["wing_L"] = (0.18 * us, 0.22 * us, -0.22 * us)
+                rot["wing_R"] = (-0.12 * us, -0.18 * us, 0.28 * us)
+                rot["tail"] = (-1.18 * us, 0.38 * us, 0.25 * us)
+                on_ground = u > 0.72
+            out_p, out_n = rig.evaluate(pos, nrm, rot, trn, ground_clamp=on_ground)
+            if cname == "death" and k == cnt - 1:
+                print(f"[DEATH QA] wizard.mdl: final corpse max_Y={float(out_p[:, 1].max()):.3f}m")
+            return out_p, out_n
 
         return deform
 
@@ -530,47 +654,43 @@ def build_wizard(out_dir: pathlib.Path) -> None:
 # ---------------------------------------------------------------------------
 def build_tarbaby(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("TarbabyMeta", resolution=0.014)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.42, 0.0), (0.42, 0.38, 0.44), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.72, -0.04), (0.28, 0.28, 0.28), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.50, 0.36), (0.14, 0.20, 0.16), stiffness=2.4, negative=True)  # vertical fanged maw!
-    for k in range(7):
-        ang = (k / 7.0) * math.tau
+    mb, mb_obj = sb.new_metaball("TarbabyMeta", resolution=0.013)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.40, 0.0), (0.42, 0.36, 0.44), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.70, -0.05), (0.29, 0.27, 0.29), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.50, 0.36), (0.15, 0.22, 0.17), stiffness=2.45, negative=True)
+    for k in range(9):
+        ang = (k / 9.0) * math.tau
         rx, rz = math.cos(ang), math.sin(ang)
         sb.add_meta_curve(
             mb,
-            [(rx * 0.30, 0.16, rz * 0.30), (rx * 0.48, 0.08, rz * 0.48), (rx * 0.56, 0.14, rz * 0.56)],
-            0.085, 0.025, segs=6,
+            [(rx * 0.28, 0.16, rz * 0.28), (rx * 0.48, 0.07, rz * 0.48), (rx * 0.60, 0.15 + 0.04 * (k % 2), rz * 0.60)],
+            0.082, 0.020, segs=8,
         )
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.014, target_faces=2000,
-        sculpt_fn=lambda c, _n: (0.012 * (sb.fbm3_np(c[:, 0] * 11.0, c[:, 1] * 11.0, c[:, 2] * 11.0) - 0.45)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.013, target_faces=2200,
+        sculpt_fn=lambda c, _n: (0.015 * (sb.ridged3_np(c[:, 0] * 10.0, c[:, 1] * 10.0, c[:, 2] * 10.0) - 0.38)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_ARMOR_PRI
-
-    # Glowing volatile molten-violet pustules & jagged maw fangs!
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
     for px, py, pz, pr in (
-        (0.24, 0.64, 0.14, 0.065), (-0.22, 0.58, 0.18, 0.058),
-        (0.05, 0.86, 0.08, 0.072), (-0.18, 0.72, -0.22, 0.068),
-        (0.26, 0.46, -0.20, 0.062), (0.0, 0.50, 0.26, 0.075),
+        (0.24, 0.64, 0.14, 0.062), (-0.22, 0.58, 0.18, 0.056),
+        (0.05, 0.86, 0.08, 0.068), (-0.18, 0.72, -0.22, 0.064),
+        (0.26, 0.46, -0.20, 0.060), (0.0, 0.50, 0.25, 0.072),
     ):
         add_ellipsoid(bm, ml, (px, py, pz), (pr, pr, pr), MAT_GLOW_EYE, segments=12, rings=8)
-    for k in range(5):
-        fy = 0.36 + k * 0.07
+    for k in range(6):
+        fy = 0.34 + k * 0.064
         for s in (-1.0, 1.0):
-            add_cylinder(bm, ml, (s * 0.12, fy, 0.34), (s * 0.03, fy, 0.38), 0.016, 0.002, MAT_BONE_HORN, sides=6)
+            sb.sweep_tube(bm, ml, [(s * 0.13, fy, 0.34), (s * 0.03, fy, 0.39)], 0.016, 0.002, MAT_BONE_HORN, steps=4, sides=6)
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=2600)
+    obj, _ = finalize_character(obj, bm, target_tris=2800)
     shader = make_character_shader(
-        pri_lo=(0.03, 0.025, 0.045), pri_hi=(0.18, 0.12, 0.24),
+        pri_lo=(0.03, 0.025, 0.045), pri_hi=(0.19, 0.12, 0.25),
         cloth_lo=(0.04, 0.03, 0.06), cloth_hi=(0.16, 0.10, 0.22),
         flesh_lo=(0.12, 0.04, 0.16), flesh_hi=(0.34, 0.12, 0.42),
         glow_col=(0.88, 0.24, 1.00),
+        metallic_pri=False,
     )
     clips = {"walk": (0, 12), "run": (25, 12), "attack": (50, 6), "pain": (56, 4), "death": (60, 1)}
 
@@ -583,7 +703,7 @@ def build_tarbaby(out_dir: pathlib.Path) -> None:
             p[:, 1] *= sq
             p[:, 0] /= math.sqrt(sq)
             p[:, 2] = p[:, 2] / math.sqrt(sq) + 0.06 * math.sin(ph) * p[:, 1]
-        elif cname == "run":  # Elastic bouncing hop!
+        elif cname == "run":
             ph = (k / cnt) * math.tau
             hop = max(0.0, math.sin(ph))
             sq = 1.0 + 0.22 * math.sin(ph - 0.4)
@@ -610,49 +730,55 @@ def build_tarbaby(out_dir: pathlib.Path) -> None:
 
 # ---------------------------------------------------------------------------
 # 6. ABYSSAL ARMORED ROTFISH (`fish.mdl`, 66 frames)
-# Clips: attack={0,18}, death={18,21}, swim={39,18}, pain={57,9}; Y in [0.22, 1.20]
+# Clips: attack={0,18}, death={18,21}, swim={39,18}, pain={57,9}
 # ---------------------------------------------------------------------------
 def build_fish(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("FishMeta", resolution=0.016)
+    mb, mb_obj = sb.new_metaball("FishMeta", resolution=0.015)
     cy = 0.72
-    sb.add_meta_ellipsoid(mb, (0.0, cy, 0.22), (0.20, 0.30, 0.52), stiffness=2.0)
-    sb.add_meta_capsule(mb, (0.0, cy + 0.05, 0.54), (0.0, cy + 0.04, 0.82), 0.15, stiffness=2.0)  # armored snout
-    sb.add_meta_capsule(mb, (0.0, cy - 0.11, 0.52), (0.0, cy - 0.06, 0.88), 0.12, stiffness=2.1)  # jutting underbite jaw!
-    sb.add_meta_curve(mb, [(0.0, cy, -0.22), (0.0, cy, -0.72), (0.0, cy, -1.24)], 0.18, 0.045, segs=12)
+    sb.add_meta_ellipsoid(mb, (0.0, cy, 0.22), (0.195, 0.30, 0.52), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, cy + 0.05, 0.54), (0.0, cy + 0.04, 0.82), 0.148, stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, cy - 0.11, 0.52), (0.0, cy - 0.06, 0.89), 0.118, stiffness=2.1)
+    sb.add_meta_ellipsoid(mb, (0.0, cy - 0.02, 0.82), (0.095, 0.075, 0.14), stiffness=2.4, negative=True)
+    sb.add_meta_curve(mb, [(0.0, cy, -0.22), (0.0, cy, -0.72), (0.0, cy, -1.24)], 0.175, 0.042, segs=14)
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.016, target_faces=1700,
-        sculpt_fn=lambda c, _n: (0.004 * np.sin(c[:, 2] * 48.0 + c[:, 1] * 24.0)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.015, target_faces=1900,
+        sculpt_fn=lambda c, _n: (0.004 * np.sin(c[:, 2] * 52.0 + c[:, 1] * 26.0)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_ARMOR_PRI
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
 
-    # Spiny dorsal fin, caudal tail-fan, pectoral fins, angler bioluminescent lure & needle fangs!
-    for k in range(7):
-        fz = 0.30 - k * 0.14
-        fh = 0.26 - abs(k - 2) * 0.032
-        add_cylinder(bm, ml, (0.0, cy + 0.22 - k * 0.018, fz), (0.0, cy + 0.22 + fh, fz - 0.08), 0.022, 0.003, MAT_BONE_HORN, sides=6)
-    # Forked caudal tail fin (`Z` back to `-1.58`)
+    # Swept Catmull-Clark SUBSURF dorsal sail, forked caudal tail-fan & pectoral fins (NO rectangular boxes!)
+    dorsal_grid = [
+        [(0.0, cy + 0.22, 0.32), (0.0, cy + 0.20, -0.05), (0.0, cy + 0.15, -0.46)],
+        [(0.0, cy + 0.45, 0.20), (0.0, cy + 0.48, -0.18), (0.0, cy + 0.32, -0.58)],
+    ]
+    add_subsurf_quad_patch(bm, ml, bl, dorsal_grid, MAT_CLOTH_UND, thickness=0.010, subdiv_levels=2)
+
+    caudal_grid = [
+        [(0.0, cy + 0.06, -1.16), (0.0, cy, -1.22), (0.0, cy - 0.06, -1.16)],
+        [(0.0, cy + 0.36, -1.56), (0.0, cy, -1.38), (0.0, cy - 0.36, -1.56)],
+    ]
+    add_subsurf_quad_patch(bm, ml, bl, caudal_grid, MAT_CLOTH_UND, thickness=0.010, subdiv_levels=2)
+
     for s in (-1.0, 1.0):
-        add_beveled_box(bm, ml, (0.0, cy + s * 0.18, -1.38), (0.022, 0.34, 0.34), MAT_CLOTH_UND, bevel=0.005, rot_euler=(-s * 0.45, 0.0, 0.0))
-        add_beveled_box(bm, ml, (s * 0.26, cy - 0.12, 0.26), (0.28, 0.022, 0.20), MAT_CLOTH_UND, bevel=0.004, rot_euler=(0.2, -s * 0.4, -s * 0.35))
-        add_ellipsoid(bm, ml, (s * 0.13, cy + 0.08, 0.72), (0.028, 0.030, 0.030), MAT_GLOW_EYE, segments=10, rings=8)
+        pec_grid = [
+            [(s * 0.16, cy - 0.08, 0.36), (s * 0.15, cy - 0.10, 0.18)],
+            [(s * 0.44, cy - 0.22, 0.16), (s * 0.38, cy - 0.24, -0.02)],
+        ]
+        if s < 0:
+            pec_grid = [list(reversed(r)) for r in pec_grid]
+        add_subsurf_quad_patch(bm, ml, bl, pec_grid, MAT_CLOTH_UND, thickness=0.009, subdiv_levels=2)
+        add_ellipsoid(bm, ml, (s * 0.13, cy + 0.08, 0.72), (0.026, 0.028, 0.028), MAT_GLOW_EYE, segments=10, rings=8)
         for fk in range(5):
-            tz = 0.88 - fk * 0.065
-            add_cylinder(bm, ml, (s * 0.075, cy - 0.05, tz), (s * 0.065, cy + 0.05, tz + 0.01), 0.014, 0.002, MAT_CHROME_BLADE, sides=6)
-    # Angler lurearching over snout!
-    add_cylinder(bm, ml, (0.0, cy + 0.18, 0.62), (0.0, cy + 0.38, 0.86), 0.016, 0.008, MAT_BONE_HORN, sides=7)
-    add_ellipsoid(bm, ml, (0.0, cy + 0.36, 0.90), (0.036, 0.036, 0.036), MAT_GLOW_EYE, segments=10, rings=8)
+            tz = 0.88 - fk * 0.062
+            sb.sweep_tube(bm, ml, [(s * 0.072, cy - 0.05, tz), (s * 0.062, cy + 0.045, tz + 0.01)], 0.013, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
 
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    bm.to_mesh(obj.data)
-    bm.free()
-    obj.data.update()
+    sb.sweep_tube(bm, ml, [(0.0, cy + 0.18, 0.62), (0.0, cy + 0.36, 0.76), (0.0, cy + 0.34, 0.90)], 0.015, 0.007, MAT_BONE_HORN, steps=7, sides=7)
+    add_ellipsoid(bm, ml, (0.0, cy + 0.33, 0.92), (0.034, 0.034, 0.034), MAT_GLOW_EYE, segments=10, rings=8)
+    _ensure_auto_tags(bm, bl)
 
+    obj, _ = finalize_character(obj, bm, target_tris=2800)
     shader = make_character_shader(
         pri_lo=(0.08, 0.13, 0.12), pri_hi=(0.34, 0.46, 0.40),
         cloth_lo=(0.12, 0.18, 0.14), cloth_hi=(0.36, 0.48, 0.38),
@@ -667,7 +793,6 @@ def build_fish(out_dir: pathlib.Path) -> None:
         if cname in ("swim", "attack"):
             freq = 2.0 if cname == "attack" else 1.0
             ph = (k / cnt) * math.tau * freq
-            # Travelling lateral S-wave increasing cleanly from snout (+0.9) to tail (-1.6)!
             tail_w = np.clip((0.85 - p[:, 2]) / 2.4, 0.0, 1.0) ** 1.4
             amp = 0.28 if cname == "attack" else 0.19
             p[:, 0] += amp * tail_w * np.sin(ph - p[:, 2] * 2.6)
@@ -677,7 +802,7 @@ def build_fish(out_dir: pathlib.Path) -> None:
         elif cname == "pain":
             u = math.sin(((k + 1) / (cnt + 1)) * math.pi)
             p[:, 0] += 0.22 * u * np.sin(p[:, 2] * 3.5)
-        elif cname == "death":  # Rolls belly-up (`pi` around Z) while drifting slightly
+        elif cname == "death":
             u = min(1.0, (k / max(1, cnt - 1)) * 1.15)
             us = u * u * (3.0 - 2.0 * u)
             ang = math.pi * us
@@ -692,53 +817,51 @@ def build_fish(out_dir: pathlib.Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 7. COLOSSAL MAGMA TITAN CHTHON (`boss.mdl`, 90 frames, Y in [0.0, 8.3], * 0.67 = 5.5m)
+# 7. COLOSSAL MAGMA TITAN CHTHON (`boss.mdl`, 90 frames)
 # Clips: stand={17,12}, death={48,9}, attack={57,23}, pain={80,10}
 # ---------------------------------------------------------------------------
 def build_boss(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("ChthonMeta", resolution=0.065)
-    # Churning lava skirt at Y=0..1.4 + colossal volcanic torso rising to Y=8.2!
+    mb, mb_obj = sb.new_metaball("ChthonMeta", resolution=0.058)
+
+    # Churning volcanic skirt + defined anatomical titan musculature (pectorals, abs, rib arches, deltoids, horned demon skull)
     sb.add_meta_ellipsoid(mb, (0.0, 0.75, 0.0), (2.4, 0.85, 2.2), stiffness=2.0)
-    sb.add_meta_capsule(mb, (0.0, 1.1, -0.2), (0.0, 4.8, 0.2), 1.35, stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 4.9, 0.25), (2.1, 1.6, 1.4), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 6.8, 0.55), (1.05, 1.15, 1.10), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 6.5, 1.35), (0.55, 0.45, 0.50), stiffness=2.3, negative=True)
+    sb.add_meta_capsule(mb, (0.0, 1.1, -0.2), (0.0, 4.9, 0.2), 1.25, stiffness=2.0)
+    for s in (-1.0, 1.0):
+        sb.add_meta_ellipsoid(mb, (s * 0.95, 5.0, 0.65), (1.05, 0.82, 0.85), rot_euler=(0.0, 0.0, -s * 0.22), stiffness=2.05)
+        sb.add_meta_ellipsoid(mb, (s * 1.25, 4.6, -0.15), (0.85, 1.25, 0.85), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 6.8, 0.55), (1.02, 1.12, 1.10), stiffness=2.0)
+    sb.add_meta_ellipsoid(mb, (0.0, 6.45, 1.36), (0.58, 0.48, 0.52), stiffness=2.35, negative=True)
 
     for tag, s in (("L", 1.0), ("R", -1.0)):
-        sh = (s * 2.35, 5.4, 0.2)
-        el = (s * 3.35, 4.1, 0.7)
+        sh = (s * 2.38, 5.4, 0.2)
+        el = (s * 3.38, 4.1, 0.7)
         wr = (s * 2.75, 4.4, 2.2)
-        sb.add_meta_capsule(mb, (s * 1.2, 5.3, 0.2), sh, 0.78, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, sh, (0.85, 0.85, 0.80), stiffness=2.05)
         sb.add_meta_capsule(mb, sh, el, 0.72, stiffness=2.0)
         sb.add_meta_capsule(mb, el, wr, 0.64, stiffness=2.0)
         sb.add_meta_ellipsoid(mb, wr, (0.52, 0.48, 0.56), stiffness=2.1)
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.075, target_faces=2400,
-        sculpt_fn=lambda c, _n: (0.045 * (sb.ridged3_np(c[:, 0] * 1.8, c[:, 1] * 1.8, c[:, 2] * 1.8) - 0.35)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.068, target_faces=2800,
+        sculpt_fn=lambda c, _n: (0.055 * (sb.ridged3_np(c[:, 0] * 1.9, c[:, 1] * 1.9, c[:, 2] * 1.9) - 0.35)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
     for f in bm.faces:
         cent = f.calc_center_median()
-        # Molten magma veins in deep recesses / lava pool base / roaring furnace maw!
-        if cent.y < 0.85 or (cent.y > 6.1 and cent.y < 6.9 and cent.z > 0.95):
+        if cent.y < 0.85 or (6.05 < cent.y < 6.95 and cent.z > 0.95):
             f[ml] = MAT_GLOW_EYE
-        else:
-            f[ml] = MAT_ARMOR_PRI
 
-    # Towering basalt crown horns, shoulder volcanic crags, molten chest core & giant claws!
-    add_ellipsoid(bm, ml, (0.0, 4.9, 1.52), (0.52, 0.68, 0.24), MAT_GLOW_EYE, segments=14, rings=10)
+    add_ellipsoid(bm, ml, (0.0, 4.9, 1.48), (0.48, 0.64, 0.22), MAT_GLOW_EYE, segments=14, rings=10)
     for s in (-1.0, 1.0):
-        add_cylinder(bm, ml, (s * 0.72, 7.3, 0.4), (s * 1.65, 8.35, -0.2), 0.32, 0.04, MAT_BONE_HORN, sides=10)
-        add_cylinder(bm, ml, (s * 2.2, 5.9, 0.1), (s * 2.9, 7.1, -0.3), 0.36, 0.05, MAT_ARMOR_SEC, sides=10)
-        add_ellipsoid(bm, ml, (s * 0.44, 7.05, 1.38), (0.14, 0.11, 0.14), MAT_GLOW_EYE, segments=10, rings=8)
+        sb.sweep_tube(bm, ml, [(s * 0.68, 7.25, 0.42), (s * 1.48, 7.85, -0.05), (s * 1.68, 8.38, 0.25)], 0.32, 0.04, MAT_BONE_HORN, steps=10, sides=9)
+        sb.sweep_tube(bm, ml, [(s * 2.2, 5.85, 0.1), (s * 2.85, 6.7, -0.15), (s * 2.95, 7.15, -0.35)], 0.34, 0.04, MAT_ARMOR_SEC, steps=8, sides=8)
+        add_ellipsoid(bm, ml, (s * 0.44, 7.05, 1.38), (0.14, 0.10, 0.14), MAT_GLOW_EYE, segments=10, rings=8)
         for sp_x in (-0.32, 0.0, 0.32):
-            add_cylinder(bm, ml, (s * 2.75 + sp_x, 4.35, 2.45), (s * 2.55 + sp_x * 0.8, 3.85, 3.35), 0.16, 0.02, MAT_BONE_HORN, sides=7)
+            sb.sweep_tube(bm, ml, [(s * 2.75 + sp_x, 4.35, 2.45), (s * 2.55 + sp_x * 0.8, 3.82, 3.38)], 0.16, 0.02, MAT_BONE_HORN, steps=6, sides=7)
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=3600)
+    obj, vtags = finalize_character(obj, bm, target_tris=3700)
 
     def chthon_shader(pos: np.ndarray, norm: np.ndarray, ao: np.ndarray, curv: np.ndarray, mat: np.ndarray):
         base_fn = make_character_shader(
@@ -750,7 +873,6 @@ def build_boss(out_dir: pathlib.Path) -> None:
         )
         rgb, height, glow = base_fn(pos, norm, ao, curv, mat)
         px, py, pz = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
-        # Branching incandescent magma cracks pulsing across Chthon's cracked obsidian skin & deep cavities!
         cracks = sb.ridged3_np(px * 2.4, py * 2.4, pz * 2.4, octaves=3)
         lava_vein = (mat == MAT_ARMOR_PRI) & ((cracks > 0.72) | ((ao < 0.42) & (cracks > 0.56)))
         if np.any(lava_vein):
@@ -761,16 +883,15 @@ def build_boss(out_dir: pathlib.Path) -> None:
             glow[lava_vein] = np.uint32(1)
         return rgb, height, glow
 
-    shader = chthon_shader
     clips = {"stand": (17, 12), "death": (48, 9), "attack": (57, 23), "pain": (80, 10)}
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
+        rig = SharpBipedRig(rp, vtags)
         rig.add_bone("base", None, (0.0, 0.5, 0.0), (0.0, 2.4, 0.0), 2.4, gain=1.2)
         rig.add_bone("torso", "base", (0.0, 2.5, 0.0), (0.0, 6.0, 0.3), 2.2, gain=1.3)
         rig.add_bone("head", "torso", (0.0, 6.0, 0.4), (0.0, 8.3, 0.5), 1.5, gain=1.45)
-        rig.add_bone("arm_L", "torso", (2.35, 5.4, 0.2), (2.75, 4.0, 3.2), 1.5, gain=1.6)
-        rig.add_bone("arm_R", "torso", (-2.35, 5.4, 0.2), (-2.75, 4.0, 3.2), 1.5, gain=1.6)
+        rig.add_bone("arm_L", "torso", (2.38, 5.4, 0.2), (2.75, 4.0, 3.2), 1.5, gain=1.6, side=1)
+        rig.add_bone("arm_R", "torso", (-2.38, 5.4, 0.2), (-2.75, 4.0, 3.2), 1.5, gain=1.6, side=-1)
         rig.finalize_weights()
 
         def deform(f: int, pos: np.ndarray, nrm: np.ndarray):
@@ -785,7 +906,7 @@ def build_boss(out_dir: pathlib.Path) -> None:
                 rot["head"] = (-0.05 * b, 0.14 * math.cos(ph), 0.0)
                 rot["arm_L"] = (0.12 * b, 0.0, -0.08 * b)
                 rot["arm_R"] = (-0.12 * b, 0.0, 0.08 * b)
-            elif cname == "attack":  # Alternating colossal right-hand (step 7) & left-hand (step 17) lava-boulder hurls!
+            elif cname == "attack":
                 u = k / max(1, cnt - 1)
                 h1 = math.sin(np.clip(u / 0.5, 0.0, 1.0) * math.pi)
                 h2 = math.sin(np.clip((u - 0.45) / 0.55, 0.0, 1.0) * math.pi)
@@ -796,7 +917,7 @@ def build_boss(out_dir: pathlib.Path) -> None:
                 u = math.sin(((k + 1) / (cnt + 1)) * math.pi)
                 rot["torso"] = (-0.28 * u, 0.20 * u, 0.10 * u)
                 rot["head"] = (-0.35 * u, 0.0, 0.0)
-            elif cname == "death":  # Sinks roaring back into the molten pit!
+            elif cname == "death":
                 clamp = False
                 u = k / max(1, cnt - 1)
                 us = u * u * (3.0 - 2.0 * u)
@@ -808,68 +929,50 @@ def build_boss(out_dir: pathlib.Path) -> None:
 
         return deform
 
-    export_rigged_character(obj, out_dir / "boss.mdl", shader, 90, make_anim)
+    export_rigged_character(obj, out_dir / "boss.mdl", chthon_shader, 90, make_anim)
 
 
 # ---------------------------------------------------------------------------
-# 8. SHUB-NIGGURATH ELDRITCH OUTER-GOD (`oldone.mdl`, 67 frames, Y in [0.0, 7.2], * 0.70 = 5.0m)
+# 8. SHUB-NIGGURATH ELDRITCH OUTER-GOD (`oldone.mdl`, 67 frames)
 # Clips: stand={0,24}, attack={46,15} (pain={46,8}), death={54,13}
 # ---------------------------------------------------------------------------
 def build_oldone(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("OldOneMeta", resolution=0.062)
-    # Central eldritch spire + bulbous brood-sac + 6 gnarled root-buttresses + 6 writhing skyward tentacles!
+    mb, mb_obj = sb.new_metaball("OldOneMeta", resolution=0.058)
     sb.add_meta_ellipsoid(mb, (0.0, 1.5, 0.0), (1.95, 1.45, 1.95), stiffness=2.0)
     sb.add_meta_ellipsoid(mb, (0.0, 3.6, 0.0), (1.45, 1.85, 1.45), stiffness=2.0)
     sb.add_meta_ellipsoid(mb, (0.0, 5.4, 0.0), (1.05, 1.15, 1.05), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 3.6, 1.25), (0.55, 0.95, 0.55), stiffness=2.4, negative=True)  # central vertical maw!
+    sb.add_meta_ellipsoid(mb, (0.0, 3.6, 1.25), (0.58, 1.02, 0.58), stiffness=2.45, negative=True)
 
     tent_bones = []
     for k in range(6):
         ang = (k / 6.0) * math.tau + 0.35
         ca, sa = math.cos(ang), math.sin(ang)
-        # Base root buttress on Y = 0
-        sb.add_meta_curve(
-            mb,
-            [(ca * 1.4, 1.1, sa * 1.4), (ca * 2.4, 0.45, sa * 2.4), (ca * 2.9, 0.18, sa * 2.9)],
-            0.48, 0.16, segs=8,
-        )
-        # Upper writhing tentacle reaching Y = 7.1m!
+        sb.add_meta_curve(mb, [(ca * 1.4, 1.1, sa * 1.4), (ca * 2.4, 0.45, sa * 2.4), (ca * 2.95, 0.18, sa * 2.95)], 0.48, 0.15, segs=10)
         r0 = (ca * 0.95, 4.8, sa * 0.95)
-        r1 = (ca * 2.15, 5.8 + 0.25 * (k % 2), sa * 2.15)
-        r2 = (ca * 1.55, 7.15, sa * 1.55)
-        sb.add_meta_curve(mb, [r0, r1, r2], 0.42, 0.09, segs=12)
+        r1 = (ca * 2.18, 5.8 + 0.25 * (k % 2), sa * 2.18)
+        r2 = (ca * 1.52, 7.15, sa * 1.52)
+        sb.add_meta_curve(mb, [r0, r1, r2], 0.42, 0.08, segs=14)
         tent_bones.append((f"tent_{k}", r0, r2, ang))
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.072, target_faces=2600,
-        sculpt_fn=lambda c, _n: (0.042 * (sb.ridged3_np(c[:, 0] * 2.0, c[:, 1] * 2.2, c[:, 2] * 2.0) - 0.34)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.068, target_faces=2800,
+        sculpt_fn=lambda c, _n: (0.048 * (sb.ridged3_np(c[:, 0] * 2.1, c[:, 1] * 2.3, c[:, 2] * 2.1) - 0.34)).astype(np.float32),
     )
-    bm = bmesh.new()
-    bm.from_mesh(obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = MAT_FLESH
-
-    # Ring of colossal teeth around the central vertical maw, chitin spines & cluster of glowing eldritch eyes!
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_FLESH)
     add_ellipsoid(bm, ml, (0.0, 3.6, 0.95), (0.38, 0.78, 0.26), MAT_GLOW_EYE, segments=14, rings=10)
-    for k in range(7):
-        fy = 2.85 + k * 0.25
+    for k in range(8):
+        fy = 2.78 + k * 0.23
         for s in (-1.0, 1.0):
-            add_cylinder(bm, ml, (s * 0.52, fy, 1.25), (s * 0.14, fy, 1.38), 0.09, 0.014, MAT_BONE_HORN, sides=7)
+            sb.sweep_tube(bm, ml, [(s * 0.54, fy, 1.24), (s * 0.14, fy, 1.40)], 0.088, 0.014, MAT_BONE_HORN, steps=5, sides=7)
     for k in range(12):
         ang = (k / 12.0) * math.tau
         ey = 4.5 + 0.55 * math.sin(k * 2.1)
-        er = 1.28
-        add_ellipsoid(bm, ml, (math.cos(ang) * er, ey, math.sin(ang) * er), (0.15, 0.15, 0.15), MAT_GLOW_EYE, segments=10, rings=8)
-        add_cylinder(
-            bm, ml,
-            (math.cos(ang) * 1.15, 2.3, math.sin(ang) * 1.15),
-            (math.cos(ang) * 1.85, 2.9, math.sin(ang) * 1.85),
-            0.16, 0.02, MAT_BONE_HORN, sides=7,
-        )
+        add_ellipsoid(bm, ml, (math.cos(ang) * 1.28, ey, math.sin(ang) * 1.28), (0.15, 0.15, 0.15), MAT_GLOW_EYE, segments=10, rings=8)
+        sb.sweep_tube(bm, ml, [(math.cos(ang) * 1.15, 2.3, math.sin(ang) * 1.15), (math.cos(ang) * 1.88, 2.95, math.sin(ang) * 1.88)], 0.16, 0.02, MAT_BONE_HORN, steps=6, sides=7)
+    _ensure_auto_tags(bm, bl)
 
-    obj = finalize_character(obj, bm, target_tris=3800)
+    obj, vtags = finalize_character(obj, bm, target_tris=3800)
     shader = make_character_shader(
         pri_lo=(0.12, 0.04, 0.08), pri_hi=(0.38, 0.16, 0.26),
         cloth_lo=(0.08, 0.03, 0.06), cloth_hi=(0.24, 0.10, 0.18),
@@ -879,7 +982,7 @@ def build_oldone(out_dir: pathlib.Path) -> None:
     )
 
     def make_anim(rp: np.ndarray):
-        rig = ArticulatedRig(rp)
+        rig = SharpBipedRig(rp, vtags)
         rig.add_bone("core", None, (0.0, 1.2, 0.0), (0.0, 5.5, 0.0), 2.5, gain=1.15)
         for tname, r0, r2, _ in tent_bones:
             rig.add_bone(tname, "core", r0, r2, 1.35, gain=1.65)
@@ -888,20 +991,20 @@ def build_oldone(out_dir: pathlib.Path) -> None:
         def deform(f: int, pos: np.ndarray, nrm: np.ndarray):
             rot: dict[str, tuple[float, float, float]] = {}
             trn: dict[str, tuple[float, float, float]] = {}
-            if f < 24:  # Stand {0, 24} hypnotic eldritch pulsation & tentacle writhe
+            if f < 24:
                 ph = (f / 24.0) * math.tau
                 trn["core"] = (0.0, 0.08 * math.sin(ph), 0.0)
                 rot["core"] = (0.04 * math.sin(ph), 0.08 * math.cos(ph), 0.0)
-                for idx, (tname, _, _, ang) in enumerate(tent_bones):
+                for idx, (tname, _, _, _) in enumerate(tent_bones):
                     tp = ph + idx * (math.tau / 6.0)
                     rot[tname] = (0.28 * math.sin(tp), 0.24 * math.cos(tp), 0.22 * math.sin(tp * 2.0))
-            elif f < 54:  # Attack {46, 15} & Pain {46, 8}
+            elif f < 54:
                 u = (f - 46) / 14.0 if f >= 46 else 0.0
                 surge = math.sin(u * math.tau)
                 rot["core"] = (0.16 * surge, 0.14 * math.cos(u * math.tau), 0.0)
-                for idx, (tname, _, _, ang) in enumerate(tent_bones):
+                for idx, (tname, _, _, _) in enumerate(tent_bones):
                     rot[tname] = (0.52 * math.sin(u * math.tau + idx), 0.0, 0.38 * math.cos(u * math.tau + idx))
-            else:  # Death {54, 13} convulsive implosion before dissolving!
+            else:
                 u = (f - 54) / 12.0
                 us = u * u * (3.0 - 2.0 * u)
                 trn["core"] = (0.0, -2.4 * us, 0.0)

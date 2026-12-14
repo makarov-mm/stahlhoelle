@@ -110,6 +110,30 @@ void Effects::shatter(Vec3 centre, bool ice) {
             centre, scatter(.8f) * (2 + 3 * random()), 1.2f + random(), 6 * random(), 12 * random(), ice ? 1u : 2u};
 }
 
+void Effects::crackCapsule(Scene &scene, Vec3 hit, Vec3 normal, bool mature) {
+    const Vec3 dir = normalize(normal);
+    for (int i = 0; i < 6; ++i) {
+        const bool gel = i >= 4;
+        const Vec3 vel = normalize(dir * 1.1f + scatter(.35f) * .85f) * (2.6f + 3.8f * random());
+        chunks_[chunkHead_++ % chunks_.size()] = {.at = hit + dir * .04f,
+                                                  .velocity = vel,
+                                                  .life = (gel ? 1.1f : 1.7f) + .7f * random(),
+                                                  .turn = 6.28f * random(),
+                                                  .spin = 9.f + 12.f * random(),
+                                                  .frame = gel ? (mature ? 4u : 5u) : 3u};
+    }
+    sparks(hit, dir, 10);
+    puff({.at = hit + dir * .08f,
+          .velocity = dir * (1.5f + 1.2f * random()),
+          .age = 0,
+          .life = .55f + .3f * random(),
+          .size = .22f,
+          .growth = .52f,
+          .from = .74f,
+          .to = .98f});
+    tick(scene, 0.f);
+}
+
 void Effects::breachCapsule(Scene &scene, Vec3 frontFace, Vec3 outward, bool mature) {
     const Vec3 dir = normalize(outward);
     const Vec3 side{-dir.z, 0, dir.x};

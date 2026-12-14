@@ -2,8 +2,10 @@
 #include "levels/Objectives.h"
 #include "levels/authored/Rooms.h"
 #include "world/Builder.h"
+#include "world/DetailFrame.h"
 #include "game/Items.h"
 
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -88,10 +90,14 @@ void buildLaboratory(Builder &b) {
     shell(b, id, Tile, false);
     const Frame south = wallFrame(id, Side::zHi), west = wallFrame(id, Side::xLo), east = wallFrame(id, Side::xHi);
 
-    // Specimen tanks along the far wall
+    // Specimen tanks along the far wall — full interactive Xenomorph bio-containment capsules!
+    constexpr std::array kLabCodes{"B-01", "B-02", "B-03", "B-04", "B-05", "B-06"};
     for (int i = 0; i < 6; ++i) {
         const float x = (i < 3 ? 48.f : 64.3f) + static_cast<float>(i % 3) * 5;
-        specimenTank(b, {x, F, 35.3f}, i % 2 ? Jade : Violet, i % 2 ? kTeal : kPurple);
+        if (currentLayout >= kLatestLayout)
+            buildIncubatorPod(DetailFrame{b, facing({x, F, 35.3f}, {0, 0, -1})}, i % 2 == 0, kLabCodes[i], 2.25f, true);
+        else
+            specimenTank(b, {x, F, 35.3f}, i % 2 ? Jade : Violet, i % 2 ? kTeal : kPurple);
     }
 
     // Containment cell in the middle: glass on three sides, an operating slab inside

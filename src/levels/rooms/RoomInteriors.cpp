@@ -1,9 +1,12 @@
 #include "levels/Objectives.h"
+#include "levels/authored/Rooms.h"
 #include "levels/rooms/CampaignRooms.h"
 #include "levels/rooms/RoomArchitecture.h"
 #include "game/Items.h"
 #include "levels/Population.h"
+#include "world/DetailFrame.h"
 
+#include <format>
 #include <random>
 
 namespace {
@@ -184,6 +187,18 @@ void citadelFixture(Builder &b, const Frame &f, unsigned variant) {
     else
         for (int i = -3; i <= 3; ++i)
             b.tube(Iron, f.at(i * .49f, .17f, .4f), f.at(i * .49f, 4.62f, .4f), .07f, 6);
+}
+
+void wallIncubatorBay(Builder &b, const Frame &f, int room, unsigned variant) {
+    // Armoured containment cradle mounted flush against the wall + live Xenomorph incubator pod!
+    b.box(Gunmetal, f.at(0, 2.05f, .14f), f.size(2.48f, 4.1f, .24f));
+    for (float side : {-1.16f, 1.16f}) {
+        b.box(Iron, f.at(side, 2.05f, .34f), f.size(.18f, 4.1f, .44f));
+        b.box(Stripe, f.at(side, .24f, .57f), f.size(.18f, .32f, .04f));
+    }
+    const bool mature = ((room + variant) % 2) == 0;
+    const auto code = std::format("X-{:02}", b.scene.pods.size() + 1);
+    buildIncubatorPod(DetailFrame{b, facing(f.at(0, 0, 1.12f), f.n)}, mature, code, 2.18f, true);
 }
 
 using Fixture = void (*)(Builder &, const Frame &, unsigned);
@@ -505,7 +520,14 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
                 break;
             }
         }
-        if (mergedHall)
+        const Vec3 podLanding = f.at(0, 0, 3.35f);
+        const bool placeWallPod = currentLayout >= kLatestLayout && type != Chamber::Portal &&
+                                  b.scene.pods.size() < Scene::kMaxPods && s.roof - floorY >= 4.2f &&
+                                  placed == 1 && ((room + s.level) % 2 == 0) &&
+                                  s.contains(podLanding.x, podLanding.z, -.85f);
+        if (placeWallPod)
+            wallIncubatorBay(b, f, room, variant);
+        else if (mergedHall)
             if (currentLayout >= LayoutVersion::Strongholds && placed % 3 == 1)
                 fixtures[s.level](b, f, variant % 2);
             else

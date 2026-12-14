@@ -258,6 +258,20 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
     combat.blastWounds.clear();
     drop(combat.falls);
     props_.blast(centre, radius, damage);
+    if (!match) {
+        constexpr float kPodBreakDamage = 32.f;
+        for (unsigned id = 0; id < scene.pods.size(); ++id) {
+            if (openPods_ & (1ull << id))
+                continue;
+            const Vec3 body = scene.pods[id].centre + Vec3{0, 1.85f, 0};
+            const float dist = length(body - centre);
+            if (dist < radius + .85f) {
+                podDamage_[id] += damage * std::max(.25f, 1.f - dist / (radius + .85f));
+                if (podDamage_[id] >= kPodBreakDamage)
+                    breachPod(scene, id, true);
+            }
+        }
+    }
     if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0 && !match) {
         hurt(damage * share * part, centre);
         recoil += .05f * part; // the blast jolts the view
@@ -745,6 +759,63 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
             flash(rig.lamp, kImpactFlash, .12f);
             combat.heard.push_back({Noise::Ricochet, rig.lamp});
             return t;
+        }
+    }
+    if (!match) {
+        constexpr float kPodHitRadius = .86f, kPodBreakDamage = 32.f;
+        const float dirXZ2 = direction.x * direction.x + direction.z * direction.z;
+        if (dirXZ2 > 1.e-5f) {
+            unsigned bestPod = Scene::kMaxPods;
+            float bestT = reach;
+            Vec3 bestHit{}, bestNormal{};
+            const Vec3 wallPt = eye + direction * wall.distance;
+            for (unsigned id = 0; id < scene.pods.size(); ++id) {
+                if (openPods_ & (1ull << id))
+                    continue;
+                const auto &pod = scene.pods[id];
+                const float ox = eye.x - pod.centre.x, oz = eye.z - pod.centre.z;
+                const float b = ox * direction.x + oz * direction.z;
+                const float c = ox * ox + oz * oz - kPodHitRadius * kPodHitRadius;
+                const float disc = b * b - dirXZ2 * c;
+                if (disc < 0.f)
+                    continue;
+                const float root = std::sqrt(disc);
+                float t = (-b - root) / dirXZ2;
+                if (t < .05f)
+                    t = (-b + root) / dirXZ2;
+                if (t < .05f || t >= bestT)
+                    continue;
+                const Vec3 hit = eye + direction * t;
+                if (hit.y < pod.centre.y + .45f || hit.y > pod.centre.y + 3.45f)
+                    continue;
+                if (pod.behindWall) {
+                    if (limit < wall.distance - .02f || enemy < limit)
+                        continue;
+                    if (std::abs(wallPt.x - (-10.825f)) > .18f || std::abs(wallPt.z - pod.centre.z) > 2.4f ||
+                        wallPt.y < pod.centre.y + .26f || wallPt.y > pod.centre.y + 3.88f)
+                        continue;
+                } else if (t >= limit || t >= enemy) {
+                    continue;
+                }
+                bestPod = id;
+                bestT = t;
+                bestHit = pod.behindWall ? (eye + direction * std::max(.05f, wall.distance - .06f)) : hit;
+                const Vec3 radial{hit.x - pod.centre.x, 0.f, hit.z - pod.centre.z};
+                bestNormal = length(radial) > 1.e-4f ? normalize(radial) : -direction;
+            }
+            if (bestPod < scene.pods.size()) {
+                const auto &pod = scene.pods[bestPod];
+                podDamage_[bestPod] += damage;
+                if (podDamage_[bestPod] >= kPodBreakDamage) {
+                    breachPod(scene, bestPod, true);
+                } else {
+                    effects_.crackCapsule(scene, bestHit, bestNormal, pod.mature);
+                    flash(bestHit + bestNormal * .12f,
+                          pod.mature ? Vec3{.7f, 6.5f, 5.4f} : Vec3{5.2f, 1.6f, 7.6f}, .22f);
+                    combat.heard.push_back({Noise::Ricochet, bestHit});
+                }
+                return pod.behindWall ? std::min(bestT, wall.distance) : bestT;
+            }
         }
     }
     if (!match && reach > 2.f)

@@ -152,11 +152,11 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
             e.transform.matrix[1][3] = -3.3f * level_.pump.depth;
             break;
         case Motion::Capsule:
-            if (level_.openPods & (1u << part.motionIndex))
+            if (level_.openPods & (1ull << part.motionIndex))
                 continue;
             break;
         case Motion::BreachedCapsule:
-            if (!(level_.openPods & (1u << part.motionIndex)))
+            if (!(level_.openPods & (1ull << part.motionIndex)))
                 continue;
             break;
         case Motion::Pendant:

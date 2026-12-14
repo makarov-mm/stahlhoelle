@@ -475,12 +475,16 @@ bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     const auto &s = snapshot.station;
     if (s.brokenLights_ || s.openPods_)
         values << "FX1 " << s.brokenLights_ << ' ' << s.openPods_ << ' ';
-    if (s.garrison_.hasReleasedSpecimens()) {
-        values << "POD1 ";
-        put(s.garrison_.podSlot(0));
-        put(s.garrison_.podLeap(0));
-        put(s.garrison_.podSlot(1));
-        put(s.garrison_.podLeap(1));
+    if (const auto specimens = s.garrison_.activeSpecimens(); !specimens.empty()) {
+        values << "POD2 " << specimens.size() << ' ';
+        for (const auto &sp : specimens) {
+            put(sp.slot);
+            put(sp.variant);
+            put(sp.leap);
+            put(sp.leapFrom.x);
+            put(sp.leapFrom.y);
+            put(sp.leapFrom.z);
+        }
     }
     // "nan" and "inf" do not load: a simulation that has blown up must not replace a good save.
     if (!finite)
@@ -615,19 +619,37 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         return false;
     values >> std::ws;
     bool seenFx = false, seenPod = false;
+    std::vector<Garrison::SavedSpecimen> pendingSpecimens;
     while (full && !values.eof()) {
         std::string tag;
         if (!(values >> tag))
             return false;
         if (tag == "FX1" && !std::exchange(seenFx, true)) {
-            if (!(values >> s.brokenLights_ >> s.openPods_) || s.brokenLights_ >> kLevels || s.openPods_ > 3)
+            if (!(values >> s.brokenLights_ >> s.openPods_) || (s.brokenLights_ >> kLevels) != 0)
                 return false;
         } else if (tag == "POD1" && !std::exchange(seenPod, true)) {
             int pod0 = -1, pod1 = -1;
             float leap0 = 0.f, leap1 = 0.f;
             if (!(values >> pod0 >> leap0 >> pod1 >> leap1) || !std::isfinite(leap0) || !std::isfinite(leap1) ||
-                !s.garrison_.restoreSpecimens(scene, pod0, leap0, pod1, leap1))
+                pod0 < -1 || pod1 < -1 || (pod0 >= 0 && pod0 == pod1))
                 return false;
+            if (pod0 >= 0)
+                pendingSpecimens.push_back({pod0, 1u, leap0, {-12.225f, 1.28f, 13.05f}});
+            if (pod1 >= 0)
+                pendingSpecimens.push_back({pod1, 2u, leap1, {-12.225f, 1.28f, 10.95f}});
+        } else if (tag == "POD2" && !std::exchange(seenPod, true)) {
+            std::size_t count = 0;
+            if (!(values >> count) || count == 0 || count > Scene::kMaxPods)
+                return false;
+            pendingSpecimens.reserve(count);
+            for (std::size_t k = 0; k < count; ++k) {
+                Garrison::SavedSpecimen sp;
+                if (!(values >> sp.slot >> sp.variant >> sp.leap >> sp.leapFrom.x >> sp.leapFrom.y >> sp.leapFrom.z) ||
+                    !std::isfinite(sp.leap) || !std::isfinite(sp.leapFrom.x) || !std::isfinite(sp.leapFrom.y) ||
+                    !std::isfinite(sp.leapFrom.z))
+                    return false;
+                pendingSpecimens.push_back(sp);
+            }
         } else
             return false;
         values >> std::ws;
@@ -645,7 +667,11 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         if (s.loadout.ammo[i] < 0 || s.loadout.ammo[i] > supplies[i].most)
             return false;
     if (full) {
-        const auto applyImage = [&] { return s.props_.items_.size() == scene.props.size() && image.apply(scene); };
+        const auto applyImage = [&] {
+            return (scene.pods.size() >= Scene::kMaxPods || (s.openPods_ >> scene.pods.size()) == 0) &&
+                   s.garrison_.restoreSpecimens(pendingSpecimens) && s.props_.items_.size() == scene.props.size() &&
+                   image.apply(scene);
+        };
         if (format == currentLayout && savedSeed == campaignSeed && savedSkill == difficulty && layout == campaignRolls) {
             if (!applyImage())
                 return false;

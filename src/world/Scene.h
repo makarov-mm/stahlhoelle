@@ -92,7 +92,7 @@ struct Decoration {
     Placement frame;
     Sample sample;
     float phase;
-    unsigned podMask{};
+    std::uint64_t podMask{};
     [[nodiscard]] Placement pose(float seconds, Vec3 playerEye) const;
 };
 
@@ -139,9 +139,19 @@ struct Scene {
         int room = -1;
         Vec3 lamp{};
     };
+    struct Pod {
+        int room = -1;
+        Vec3 centre{};
+        Vec3 forward{};
+        Vec3 landing{};
+        bool mature{};
+        bool behindWall{};
+    };
+    static constexpr unsigned kMaxPods = 64;
     std::array<ServiceRig, kLevels> rigs{};
-    std::array<Vec3, 2> pods{};
-    unsigned brokenLights{}, openPods{};
+    std::vector<Pod> pods;
+    unsigned brokenLights{};
+    std::uint64_t openPods{};
     float cableAngle{};
     unsigned decalSlot(unsigned base, unsigned capacity, unsigned &cursor, Vec3 at) const;
 

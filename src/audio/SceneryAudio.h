@@ -33,6 +33,7 @@ struct SceneEmitter {
     SceneLoop loop;
     Vec3 position;
     float halfDistance; // metres
+    int podId = -1;
     [[nodiscard]] float attenuation(float distance) const;
 };
 

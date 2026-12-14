@@ -332,22 +332,18 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             }
             scene.fishFrames.push_back(b);
         }
-        std::optional<Cast::Loaded> specimenA07, specimenA08;
-        if (scene.includes(sector::intake)) {
-            specimenA07 = cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips,
-                                    static_cast<std::size_t>(Act::Run) + 1);
-            specimenA08 = cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips,
-                                    static_cast<std::size_t>(Act::Run) + 1);
-        }
+        const Cast::Loaded specimenA07 =
+            cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips, static_cast<std::size_t>(Act::Run) + 1);
+        const Cast::Loaded specimenA08 =
+            cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips, static_cast<std::size_t>(Act::Run) + 1);
         for (std::size_t i = 0; i < spawns.size(); ++i) {
             const auto &spawn = spawns[i];
             const unsigned slot = cast.slot();
             if (scene.includes(spawnRooms[i])) {
                 cast.show(bodies[static_cast<std::size_t>(spawn.kind)], slot);
-                if (specimenA07 && sectors[spawnRooms[i]].level == 0 && !spawn.portalGuard &&
-                    spawn.kind != Kind::Rotfish) {
-                    cast.show(*specimenA07, slot, specimenPictureBase(spawn.kind, 0));
-                    cast.show(*specimenA08, slot, specimenPictureBase(spawn.kind, 1));
+                if (!spawn.portalGuard && spawn.kind != Kind::Rotfish) {
+                    cast.show(specimenA07, slot, specimenPictureBase(spawn.kind, 0));
+                    cast.show(specimenA08, slot, specimenPictureBase(spawn.kind, 1));
                 }
             }
             const int level = sectors[spawnRooms[i]].level;

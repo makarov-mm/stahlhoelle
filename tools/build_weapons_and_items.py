@@ -500,54 +500,145 @@ def build_v_axe(out_dir: pathlib.Path) -> None:
 # Shared Weapon Geometry Assemblers (used for BOTH 1st-person Held & 3rd-person Ground Pickups!)
 # ---------------------------------------------------------------------------
 def populate_shotgun(bm: bmesh.types.BMesh, ml, *, include_stock: bool, include_flash: bool) -> list[int]:
-    """Build tactical pump shotgun centered around Y=-0.27, Z=0.0, barrel tip at X=+0.69. Returns pump vertex indices."""
-    # Octagonal heavy barrel + bore recess + ventilated heat shroud
-    add_cylinder(bm, ml, (0.04, -0.225, 0.0), (0.69, -0.225, 0.0), 0.022, 0.021, MAT_GUNMETAL, sides=12, rings=3)
-    add_cylinder(bm, ml, (0.64, -0.225, 0.0), (0.692, -0.225, 0.0), 0.015, 0.015, MAT_BLACK_POLY, sides=12)
-    # Heat shield ribs over barrel
-    for k in range(9):
-        xk = 0.14 + k * 0.048
-        add_beveled_box(bm, ml, (xk, -0.210, 0.0), (0.028, 0.022, 0.050), MAT_GUNMETAL, bevel=0.004)
-    # Under-barrel tubular magazine + endcap
-    add_cylinder(bm, ml, (0.06, -0.268, 0.0), (0.63, -0.268, 0.0), 0.019, 0.019, MAT_GUNMETAL, sides=14)
-    add_cylinder(bm, ml, (0.63, -0.268, 0.0), (0.66, -0.268, 0.0), 0.021, 0.018, MAT_BRASS, sides=14)
-    add_beveled_box(bm, ml, (0.56, -0.246, 0.0), (0.036, 0.052, 0.046), MAT_GUNMETAL, bevel=0.005)
+    """Build sleek polygonal tactical combat shotgun centered around Y=-0.27, Z=0.0, barrel tip at X=+0.69."""
+    # Heavy chrome-lined barrel + recessed muzzle choke
+    add_cylinder(bm, ml, (0.03, -0.226, 0.0), (0.69, -0.226, 0.0), 0.019, 0.0185, MAT_CHROME, sides=16, rings=2)
+    add_cylinder(bm, ml, (0.65, -0.226, 0.0), (0.693, -0.226, 0.0), 0.021, 0.020, MAT_GUNMETAL, sides=16)
+    add_cylinder(bm, ml, (0.64, -0.226, 0.0), (0.694, -0.226, 0.0), 0.014, 0.014, MAT_BLACK_POLY, sides=14)
 
-    # Machined steel receiver, brass shell in ejection port & picatinny top rail
-    add_beveled_box(bm, ml, (-0.06, -0.252, 0.0), (0.24, 0.088, 0.068), MAT_GUNMETAL, bevel=0.010)
-    add_cylinder(bm, ml, (-0.07, -0.242, 0.020), (0.01, -0.242, 0.020), 0.014, 0.014, MAT_BRASS, sides=12)
-    for k in range(7):
-        add_beveled_box(bm, ml, (-0.14 + k * 0.032, -0.203, 0.0), (0.018, 0.012, 0.036), MAT_CHROME, bevel=0.002)
+    # Contoured polygonal SPAS/M4 barrel heat-shroud (sleek continuous chamfered profile, ZERO blocky protrusions!)
+    shroud_prof = [
+        (-0.024, -0.236),
+        (-0.025, -0.214),
+        (-0.015, -0.199),
+        (0.015, -0.199),
+        (0.025, -0.214),
+        (0.024, -0.236),
+        (0.017, -0.244),
+        (-0.017, -0.244),
+    ]
+    shroud_xs = [0.04, 0.12, 0.56, 0.625]
+    shroud_rings: list[list[bmesh.types.BMVert]] = []
+    for r_idx, sx in enumerate(shroud_xs):
+        taper = 0.93 if r_idx == 3 else 1.0
+        y_drop = -0.003 if r_idx == 3 else 0.0
+        ring = [bm.verts.new((sx, py * taper + (1.0 - taper) * (-0.225) + y_drop, pz * taper)) for (pz, py) in shroud_prof]
+        shroud_rings.append(ring)
+    for r_idx in range(len(shroud_rings) - 1):
+        r0, r1 = shroud_rings[r_idx], shroud_rings[r_idx + 1]
+        n_p = len(shroud_prof)
+        for j in range(n_p):
+            jn = (j + 1) % n_p
+            f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
+            f[ml] = MAT_GUNMETAL
+            f.smooth = j in (0, 1, 3, 4)
+    f_cap0 = bm.faces.new(tuple(reversed(shroud_rings[0])))
+    f_cap0[ml] = MAT_GUNMETAL
+    f_cap1 = bm.faces.new(tuple(shroud_rings[-1]))
+    f_cap1[ml] = MAT_GUNMETAL
+
+    # Flush dark cooling slots recessed along the angled upper cheeks of the barrel shroud
+    for k in range(8):
+        xk = 0.12 + k * 0.056
+        for s in (-1.0, 1.0):
+            add_ellipsoid(
+                bm, ml,
+                (xk, -0.209, s * 0.0205),
+                (0.018, 0.0045, 0.004),
+                MAT_BLACK_POLY,
+                rot_euler=(s * 0.52, 0.0, 0.0),
+                segments=10, rings=6,
+            )
+
+    # Low-profile 3.5mm continuous sighting rib along spine
+    add_beveled_box(bm, ml, (0.24, -0.196, 0.0), (0.76, 0.006, 0.018), MAT_BLACK_POLY, bevel=0.002)
+
+    # Under-barrel tubular magazine + front barrel clamp + brass follower cap
+    add_cylinder(bm, ml, (0.05, -0.266, 0.0), (0.63, -0.266, 0.0), 0.0185, 0.0185, MAT_GUNMETAL, sides=16)
+    add_cylinder(bm, ml, (0.63, -0.266, 0.0), (0.658, -0.266, 0.0), 0.020, 0.017, MAT_BRASS, sides=16)
+    add_beveled_box(bm, ml, (0.575, -0.246, 0.0), (0.032, 0.054, 0.042), MAT_BLACK_POLY, bevel=0.006)
+
+    # Chamfered polygonal steel receiver (sleek 8-sided tapered profile, NO chunky blocks)
+    rec_prof = [
+        (-0.031, -0.292),
+        (-0.034, -0.238),
+        (-0.021, -0.201),
+        (0.021, -0.201),
+        (0.034, -0.238),
+        (0.031, -0.292),
+    ]
+    rec_xs = [(-0.20, 0.86, -0.012), (-0.15, 1.0, 0.0), (0.05, 1.0, 0.0), (0.08, 0.90, -0.004)]
+    rec_rings: list[list[bmesh.types.BMVert]] = []
+    for sx, sc, dy in rec_xs:
+        ring = [bm.verts.new((sx, -0.246 + (py + 0.246) * sc + dy, pz * sc)) for (pz, py) in rec_prof]
+        rec_rings.append(ring)
+    for r_idx in range(len(rec_rings) - 1):
+        r0, r1 = rec_rings[r_idx], rec_rings[r_idx + 1]
+        for j in range(len(rec_prof)):
+            jn = (j + 1) % len(rec_prof)
+            f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
+            f[ml] = MAT_GUNMETAL
+            f.smooth = False
+    bm.faces.new(tuple(reversed(rec_rings[0])))[ml] = MAT_GUNMETAL
+    bm.faces.new(tuple(rec_rings[-1]))[ml] = MAT_GUNMETAL
+
+    # Brushed chrome bolt carrier & brass rim inside ejection port
+    add_cylinder(bm, ml, (-0.085, -0.238, 0.021), (0.015, -0.238, 0.021), 0.0135, 0.0135, MAT_CHROME, sides=12)
+    add_cylinder(bm, ml, (-0.015, -0.238, 0.032), (0.005, -0.238, 0.044), 0.0045, 0.0040, MAT_CHROME, sides=8)
 
     # Glowing jade ghost-ring rear sight & front tritium blade
-    add_beveled_box(bm, ml, (-0.15, -0.188, -0.014), (0.016, 0.020, 0.006), MAT_GUNMETAL, bevel=0.002)
-    add_beveled_box(bm, ml, (-0.15, -0.188, 0.014), (0.016, 0.020, 0.006), MAT_GUNMETAL, bevel=0.002)
-    add_ellipsoid(bm, ml, (-0.15, -0.186, -0.014), (0.003, 0.003, 0.003), MAT_GLOW_CYAN, segments=8, rings=6)
-    add_ellipsoid(bm, ml, (-0.15, -0.186, 0.014), (0.003, 0.003, 0.003), MAT_GLOW_CYAN, segments=8, rings=6)
-    add_beveled_box(bm, ml, (0.66, -0.196, 0.0), (0.022, 0.018, 0.008), MAT_GUNMETAL, bevel=0.002)
-    add_ellipsoid(bm, ml, (0.655, -0.190, 0.0), (0.005, 0.004, 0.004), MAT_GLOW_AMBER, segments=8, rings=6)
+    for s in (-1.0, 1.0):
+        add_beveled_box(bm, ml, (-0.145, -0.189, s * 0.012), (0.018, 0.016, 0.0045), MAT_GUNMETAL, bevel=0.0015)
+        add_ellipsoid(bm, ml, (-0.152, -0.187, s * 0.012), (0.0026, 0.0026, 0.0026), MAT_GLOW_CYAN, segments=8, rings=6)
+    add_beveled_box(bm, ml, (0.648, -0.194, 0.0), (0.024, 0.016, 0.006), MAT_GUNMETAL, bevel=0.0018)
+    add_ellipsoid(bm, ml, (0.640, -0.188, 0.0), (0.0045, 0.0036, 0.0036), MAT_GLOW_AMBER, segments=8, rings=6)
 
-    # Side-saddle spare shotgun shells on left receiver
-    for k in range(3):
-        sx = -0.11 + k * 0.034
-        add_cylinder(bm, ml, (sx, -0.278, -0.038), (sx, -0.232, -0.038), 0.010, 0.010, MAT_OLIVE, sides=10)
-        add_cylinder(bm, ml, (sx, -0.232, -0.038), (sx, -0.218, -0.038), 0.0105, 0.0105, MAT_BRASS, sides=10)
+    # Side-saddle spare 12-gauge shells on left receiver
+    for k in range(4):
+        sx = -0.125 + k * 0.030
+        add_cylinder(bm, ml, (sx, -0.276, -0.036), (sx, -0.234, -0.036), 0.0092, 0.0092, MAT_OLIVE, sides=10)
+        add_cylinder(bm, ml, (sx, -0.234, -0.036), (sx, -0.221, -0.036), 0.0096, 0.0096, MAT_BRASS, sides=10)
 
-    # Ribbed pump forend (collect vertex indices so pump cycles backward on frames 2..5!)
+    # Contoured ergonomic tactical pump forend (collect vertex indices so pump cycles backward on frames 2..5!)
     before = len(bm.verts)
-    add_cylinder(bm, ml, (0.22, -0.274, 0.0), (0.48, -0.274, 0.0), 0.034, 0.032, MAT_BLACK_POLY, sides=14, rings=10, corrugate=0.08)
-    add_beveled_box(bm, ml, (0.35, -0.292, 0.0), (0.24, 0.028, 0.064), MAT_BLACK_POLY, bevel=0.008)
+    fore_prof = [
+        (-0.026, -0.248),
+        (-0.032, -0.272),
+        (-0.022, -0.302),
+        (0.022, -0.302),
+        (0.032, -0.272),
+        (0.026, -0.248),
+    ]
+    fore_rings: list[list[bmesh.types.BMVert]] = []
+    n_fore = 11
+    for i in range(n_fore):
+        u = i / (n_fore - 1)
+        fx = 0.17 + u * 0.32
+        rib = 1.0 - 0.06 * (i % 2) if 1 <= i <= n_fore - 2 else 0.88
+        ring = [bm.verts.new((fx, -0.274 + (py + 0.274) * rib, pz * rib)) for (pz, py) in fore_prof]
+        fore_rings.append(ring)
+    for i in range(n_fore - 1):
+        r0, r1 = fore_rings[i], fore_rings[i + 1]
+        rib_mat = MAT_BRASS if (i % 2 == 1 and 1 <= i <= n_fore - 3) else MAT_BLACK_POLY
+        for j in range(len(fore_prof)):
+            jn = (j + 1) % len(fore_prof)
+            f = bm.faces.new((r0[j], r1[j], r1[jn], r0[jn]))
+            f[ml] = rib_mat
+            f.smooth = True
+    bm.faces.new(tuple(reversed(fore_rings[0])))[ml] = MAT_BLACK_POLY
+    bm.faces.new(tuple(fore_rings[-1]))[ml] = MAT_BLACK_POLY
     bm.verts.ensure_lookup_table()
     pump_indices = list(range(before, len(bm.verts)))
 
-    # Pistol grip & optional full buttstock
-    add_beveled_box(bm, ml, (-0.17, -0.345, 0.0), (0.065, 0.13, 0.048), MAT_BLACK_POLY, bevel=0.010, rot_euler=(0.0, 0.0, -0.38))
+    # Trigger guard, ergonomic pistol grip & optional full buttstock
+    add_beveled_box(bm, ml, (-0.11, -0.308, 0.0), (0.070, 0.036, 0.018), MAT_GUNMETAL, bevel=0.005)
+    add_beveled_box(bm, ml, (-0.175, -0.345, 0.0), (0.060, 0.128, 0.044), MAT_BLACK_POLY, bevel=0.012, rot_euler=(0.0, 0.0, -0.38))
     if include_stock:
-        add_beveled_box(bm, ml, (-0.38, -0.295, 0.0), (0.38, 0.095, 0.052), MAT_WOOD_LEATHER, bevel=0.012, rot_euler=(0.0, 0.0, -0.10))
-        add_beveled_box(bm, ml, (-0.57, -0.315, 0.0), (0.035, 0.135, 0.056), MAT_BLACK_POLY, bevel=0.008)
+        add_beveled_box(bm, ml, (-0.38, -0.295, 0.0), (0.38, 0.092, 0.048), MAT_BLACK_POLY, bevel=0.014, rot_euler=(0.0, 0.0, -0.10))
+        add_beveled_box(bm, ml, (-0.57, -0.315, 0.0), (0.032, 0.132, 0.052), MAT_GUNMETAL, bevel=0.008)
 
     if include_flash:
-        add_muzzle_star(bm, ml, (0.692, -0.225, 0.0), radius=0.095, length=0.28, mat_id=MAT_GLOW_AMBER, petals=6)
+        add_muzzle_star(bm, ml, (0.694, -0.226, 0.0), radius=0.095, length=0.28, mat_id=MAT_GLOW_AMBER, petals=6)
     return pump_indices
 
 

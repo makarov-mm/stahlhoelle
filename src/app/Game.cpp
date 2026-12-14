@@ -1091,8 +1091,7 @@ void run(const Options &opt) {
         if (playing && !capture && !scene.freezeFx) {
             const Vec3 right = normalize(playerView.right);
             for (const auto &source : scene.emitters) {
-                if ((source.loop == SceneLoop::IncubatorA && (scene.openPods & 1u)) ||
-                    (source.loop == SceneLoop::IncubatorB && (scene.openPods & 2u)))
+                if (source.podId >= 0 && (scene.openPods & (1ull << source.podId)))
                     continue;
                 const Vec3 offset = source.position - playerView.eye;
                 const float distance = length(offset);

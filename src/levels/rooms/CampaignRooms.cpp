@@ -1,5 +1,8 @@
 #include "levels/rooms/CampaignRooms.h"
+#include "levels/authored/Rooms.h"
+#include "world/DetailFrame.h"
 #include "game/Items.h"
+#include <format>
 
 namespace {
     void freightLift(Builder &b, const Vec3& base, float slide = 0) {
@@ -160,9 +163,15 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
             const Vec3 foot = c + Vec3{side, 0, 3};
             if (!fitsChamberFeature(room, foot, 1.45f, 1.45f))
                 continue;
-            b.tube(p.trim, foot, foot + Vec3{0, 3.5f, 0}, 1.45f, 18);
-            b.block(foot - Vec3{1.4f, 0, 1.4f}, foot + Vec3{1.4f, 3.5f, 1.4f});
-            b.tube(Copper, foot + Vec3{0, 3.5f, 0}, foot + Vec3{0, 6, 0}, .26f);
+            if (currentLayout >= kLatestLayout && b.scene.pods.size() < Scene::kMaxPods - 8) {
+                const auto code = std::format("T-{:02}", b.scene.pods.size() + 1);
+                buildIncubatorPod(DetailFrame{b, facing(foot, {0, 0, -1})}, (room + (side > 0)) % 2 == 0, code, 2.25f,
+                                  true);
+            } else {
+                b.tube(p.trim, foot, foot + Vec3{0, 3.5f, 0}, 1.45f, 18);
+                b.block(foot - Vec3{1.4f, 0, 1.4f}, foot + Vec3{1.4f, 3.5f, 1.4f});
+                b.tube(Copper, foot + Vec3{0, 3.5f, 0}, foot + Vec3{0, 6, 0}, .26f);
+            }
         }
         break;
 

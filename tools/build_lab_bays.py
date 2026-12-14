@@ -33,169 +33,431 @@ from smdl_baker import (
 )
 
 # Material IDs for Autopsy Remains (B-14)
-AM_SUIT = 0       # Torn olive-drab padded astro-recovery suit
-AM_DARK_GEAR = 1  # Black pressure gloves, boots, hoses, belt & rubber seals
-AM_METAL = 2      # Iron/gunmetal collar, buckles, knee plate & boot sole treads
-AM_COPPER = 3     # Oxidized copper bio-harness latches & cuff rings
-AM_HELMET = 4     # Scuffed ceramic-white recovery helmet shell
-AM_VISOR = 5      # Cracked blood-smeared dark gold/obsidian helmet visor
-AM_FLESH = 6      # Torn chestburster exit-wound viscera & severed muscle stumps
-AM_BLOOD = 7      # Pooled viscous dark arterial blood on the autopsy slab
-AM_BONE = 8       # Exploded outward-splayed ivory ribs & splintered femur shaft
-AM_GLOW = 9       # Helmet distress beacon LED (Amber glow)
+AM_SUIT = 0       # Weathered dark slate-olive tactical combat uniform
+AM_DARK_GEAR = 1  # Contoured charcoal flak-vest plates, tactical belt, combat boots & straps
+AM_METAL = 2      # Surgical stainless-steel rib retractor, scalpel, buckles & dog-tags
+AM_PALE_SKIN = 3  # Pallid bloodless rigor-mortis human skin (face, neck, bare forearm & hands)
+AM_HAIR = 4       # Matted dark cropped hair, eyebrows & stubble
+AM_VISOR = 5      # Cracked discarded dark combat visor & sunken dark eye irises
+AM_FLESH = 6      # Raw striated subdermal muscle flaps, burst thoracic cavity & spilled viscera
+AM_BLOOD = 7      # Coagulated dark arterial blood pool & wet visceral sheen
+AM_BONE = 8       # Curved flat anatomical human ribs, fractured sternum & teeth
+AM_GLOW = 9       # Dim amber biotelemetry sensor LED on torn chest harness
+
+
+def _add_subsurf_quad_grid(
+    bm_out: bmesh.types.BMesh,
+    mat_layer,
+    grid_pts: list[list[tuple[float, float, float]]],
+    outer_mat: int,
+    inner_mat: int,
+    thickness: float = 0.012,
+    subdiv_levels: int = 2,
+) -> None:
+    """Build a true Catmull-Clark Subdivision-Surface + Solidify polygonal shell and merge into `bm_out`."""
+    tmp_me = bpy.data.meshes.new("_SubsurfPatchMe")
+    tmp_obj = bpy.data.objects.new("_SubsurfPatchObj", tmp_me)
+    bpy.context.collection.objects.link(tmp_obj)
+
+    bm_p = bmesh.new()
+    rows = len(grid_pts)
+    cols = len(grid_pts[0])
+    v_grid = [[bm_p.verts.new(pt) for pt in row] for row in grid_pts]
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            f = bm_p.faces.new((v_grid[r][c], v_grid[r + 1][c], v_grid[r + 1][c + 1], v_grid[r][c + 1]))
+            f.smooth = True
+    bm_p.to_mesh(tmp_me)
+    bm_p.free()
+    tmp_me.update()
+
+    bpy.context.view_layer.objects.active = tmp_obj
+    sub = tmp_obj.modifiers.new("Sub", "SUBSURF")
+    sub.levels = subdiv_levels
+    sub.render_levels = subdiv_levels
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+
+    if thickness > 1e-5:
+        sol = tmp_obj.modifiers.new("Sol", "SOLIDIFY")
+        sol.thickness = thickness
+        sol.offset = 0.0
+        sol.material_offset = 1
+        sol.material_offset_rim = 1
+        bpy.ops.object.modifier_apply(modifier=sol.name)
+
+    bm_res = bmesh.new()
+    bm_res.from_mesh(tmp_obj.data)
+    v_map = {}
+    for v in bm_res.verts:
+        v_map[v.index] = bm_out.verts.new(v.co)
+    for f in bm_res.faces:
+        nf = bm_out.faces.new(tuple(v_map[v.index] for v in f.verts))
+        nf[mat_layer] = inner_mat if f.material_index > 0 else outer_mat
+        nf.smooth = True
+    bm_res.free()
+
+    bpy.data.objects.remove(tmp_obj, do_unlink=True)
+    bpy.data.meshes.remove(tmp_me)
+
+
+def _add_polygonal_combat_boot(
+    bm_out: bmesh.types.BMesh,
+    mat_layer,
+    ankle_pos: tuple[float, float, float],
+    splay_rad: float,
+    mat_upper: int = AM_DARK_GEAR,
+    mat_sole: int = AM_METAL,
+) -> None:
+    """Build a contoured Catmull-Clark subdivided polygonal tactical combat boot lying on slab y = 1.208."""
+    ax, ay, az = ankle_pos
+    cs, ss = math.cos(splay_rad), math.sin(splay_rad)
+    # Profiles along +X (leg -> heel/sole): (dx, foot_up_shift, width_half, back_heel, front_toe)
+    profiles = [
+        (-0.13, 0.00, 0.064, 0.064, 0.066),  # upper boot cuff wrapping lower trouser leg
+        (-0.04, 0.00, 0.058, 0.062, 0.068),  # narrow ankle flex zone
+        (0.03, 0.020, 0.062, 0.068, 0.105),  # heel resting on slab + rising laced instep
+        (0.08, 0.065, 0.065, 0.085, 0.145),  # mid-foot arch + tongue
+        (0.115, 0.085, 0.064, 0.082, 0.152), # ball & rounded tactical toe-box pointing up/splayed
+        (0.138, 0.082, 0.058, 0.076, 0.146), # lugged rubber/steel outsole face (+X)
+    ]
+    tmp_me = bpy.data.meshes.new("_BootMe")
+    tmp_obj = bpy.data.objects.new("_BootObj", tmp_me)
+    bpy.context.collection.objects.link(tmp_obj)
+    bm_b = bmesh.new()
+
+    sides = 12
+    rings = []
+    for dx, up_s, wh, hb, tf in profiles:
+        rv = []
+        for j in range(sides):
+            ang = (j / sides) * math.tau
+            ca, sa = math.cos(ang), math.sin(ang)
+            r_up = tf if sa >= 0.0 else hb
+            # Local foot cross-section: `lx` across width, `ly` toward toe (+Y when splay=0)
+            lx = ca * wh
+            ly = up_s + sa * r_up
+            # Rotate `(lx, ly)` in YZ plane around leg axis `+X` by `splay_rad`!
+            wy = max(1.208, ay + ly * cs - lx * ss)
+            wz = az + ly * ss + lx * cs
+            rv.append(bm_b.verts.new((ax + dx, wy, wz)))
+        rings.append(rv)
+
+    for i in range(len(rings) - 1):
+        r0, r1 = rings[i], rings[i + 1]
+        for j in range(sides):
+            jn = (j + 1) % sides
+            bm_b.faces.new((r0[j], r1[j], r1[jn], r0[jn])).smooth = True
+    c0 = bm_b.verts.new((ax - 0.135, ay, az))
+    sole_y = max(1.212, ay + 0.082 * cs)
+    sole_z = az + 0.082 * ss
+    c1 = bm_b.verts.new((ax + 0.142, sole_y, sole_z))
+    for j in range(sides):
+        jn = (j + 1) % sides
+        bm_b.faces.new((c0, rings[0][jn], rings[0][j])).smooth = True
+        bm_b.faces.new((c1, rings[-1][j], rings[-1][jn])).smooth = True
+
+    bm_b.to_mesh(tmp_me)
+    bm_b.free()
+    tmp_me.update()
+
+    bpy.context.view_layer.objects.active = tmp_obj
+    sub = tmp_obj.modifiers.new("Sub", "SUBSURF")
+    sub.levels = 1
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+
+    bm_res = bmesh.new()
+    bm_res.from_mesh(tmp_obj.data)
+    v_map = {v.index: bm_out.verts.new((v.co.x, max(1.208, v.co.y), v.co.z)) for v in bm_res.verts}
+    for f in bm_res.faces:
+        cent = f.calc_center_median()
+        nf = bm_out.faces.new(tuple(v_map[v.index] for v in f.verts))
+        nf[mat_layer] = mat_sole if (cent.x > ax + 0.118) else mat_upper
+        nf.smooth = True
+    bm_res.free()
+    bpy.data.objects.remove(tmp_obj, do_unlink=True)
+    bpy.data.meshes.remove(tmp_me)
 
 
 def build_autopsy_remains() -> bpy.types.Object:
-    """Authored in `table = bay.at({0, 0, .22f})` coordinates; slab top is at y = 1.206."""
+    """True polygonal Subdivision-Surface + sculpted anatomical eviscerated soldier on slab B-14 (y = 1.206)."""
     reset_scene()
-    mb, mb_obj = new_metaball("AutopsySuit", resolution=0.014)
+    mb, mb_obj = new_metaball("AutopsyBody", resolution=0.011)
 
-    # Torn padded recovery suit torso (x: -0.68 .. +0.08, y ~ 1.38, z = -0.06)
-    add_meta_ellipsoid(mb, (-0.34, 1.37, -0.06), (0.36, 0.165, 0.235), stiffness=2.0)
-    add_meta_capsule(mb, (-0.68, 1.38, -0.06), (0.28, 1.34, -0.06), 0.145, stiffness=2.0)
-    # Shoulder pads & pelvis of suit
+    # 1. Sculpted Anatomical Human Head & Neck tilted back & turned slightly toward viewer (+Z) at x ~ -0.90
+    # Cranium, brow ridge, cheekbones, jaw, chin & taut neck muscles (NO white ball helmet!)
+    add_meta_ellipsoid(mb, (-0.93, 1.335, -0.04), (0.118, 0.102, 0.094), rot_euler=(0.32, 0.14, 0.22), stiffness=2.0)
+    add_meta_ellipsoid(mb, (-0.84, 1.355, 0.005), (0.088, 0.082, 0.078), rot_euler=(0.35, 0.12, 0.15), stiffness=2.05)
+    # Brow ridge, nose bridge, cheekbones & parted rigor-mortis chin
+    add_meta_capsule(mb, (-0.885, 1.425, -0.025), (-0.875, 1.415, 0.055), 0.022, stiffness=2.2)
+    add_meta_capsule(mb, (-0.875, 1.425, 0.018), (-0.828, 1.432, 0.036), 0.016, stiffness=2.25)  # nose bridge
+    add_meta_capsule(mb, (-0.845, 1.385, 0.062), (-0.815, 1.365, 0.045), 0.024, stiffness=2.15)  # right cheekbone
+    add_meta_capsule(mb, (-0.795, 1.355, 0.028), (-0.775, 1.362, 0.042), 0.026, stiffness=2.15)  # jaw / chin
+    # Negative orbital eye sockets & parted agonized mouth hollow!
+    add_meta_ellipsoid(mb, (-0.865, 1.422, -0.004), (0.020, 0.018, 0.020), stiffness=2.4, negative=True)
+    add_meta_ellipsoid(mb, (-0.858, 1.412, 0.048), (0.020, 0.018, 0.020), stiffness=2.4, negative=True)
+    add_meta_ellipsoid(mb, (-0.805, 1.392, 0.044), (0.024, 0.022, 0.024), stiffness=2.5, negative=True)
+    # Muscular neck & sternocleidomastoid tendons connecting head to shoulders
+    add_meta_capsule(mb, (-0.81, 1.325, -0.02), (-0.65, 1.335, -0.04), 0.066, stiffness=2.0)
+    add_meta_capsule(mb, (-0.79, 1.345, 0.025), (-0.64, 1.355, 0.04), 0.026, stiffness=2.15)
+
+    # 2. Continuous Human Torso, Shoulders & Pelvis with Deep Excavated Thoracic-Abdominal Cavity!
+    add_meta_capsule(mb, (-0.64, 1.34, -0.04), (0.18, 1.32, -0.03), 0.148, stiffness=2.0)
+    add_meta_ellipsoid(mb, (-0.42, 1.35, -0.04), (0.28, 0.145, 0.215), stiffness=2.0)  # ribcage mass
+    add_meta_ellipsoid(mb, (-0.12, 1.33, -0.035), (0.20, 0.132, 0.185), stiffness=2.0)  # waist / flanks
+    add_meta_ellipsoid(mb, (0.18, 1.325, -0.03), (0.165, 0.128, 0.195), stiffness=2.0)  # pelvis
     for s in (-1.0, 1.0):
-        add_meta_ellipsoid(mb, (-0.56, 1.39, -0.06 + s * 0.24), (0.115, 0.105, 0.105), stiffness=2.0)
-    add_meta_ellipsoid(mb, (0.22, 1.34, -0.05), (0.175, 0.135, 0.215), stiffness=2.0)
-    # Negative carve: gaping violent chestburster exit cavity in the upper sternum!
-    add_meta_ellipsoid(mb, (-0.33, 1.54, -0.06), (0.235, 0.115, 0.135), stiffness=2.4, negative=True)
+        add_meta_ellipsoid(mb, (-0.56, 1.345, -0.04 + s * 0.215), (0.095, 0.088, 0.092), stiffness=2.0)
+    # Deep negative carves excavating the entire burst sternum & upper abdomen down to the spine!
+    add_meta_ellipsoid(mb, (-0.36, 1.46, -0.035), (0.25, 0.125, 0.145), stiffness=2.45, negative=True)
+    add_meta_ellipsoid(mb, (-0.16, 1.44, -0.025), (0.17, 0.110, 0.125), stiffness=2.40, negative=True)
 
-    # Intact rear-side (left) arm lying on slab (z ~ -0.44)
-    add_meta_curve(mb, [(-0.56, 1.37, -0.27), (-0.36, 1.32, -0.43), (-0.16, 1.29, -0.47), (0.16, 1.275, -0.47)], 0.074, 0.056, segs=8)
-    # Torn viewer-side (right) upper-arm stump (x = -0.33, z = +0.35)
-    add_meta_capsule(mb, (-0.54, 1.37, 0.18), (-0.33, 1.30, 0.35), 0.074, stiffness=2.0)
-    # Detached viewer-side forearm lying near front edge (x: -0.03 .. +0.33, z: +0.44 .. +0.48)
-    add_meta_capsule(mb, (-0.02, 1.285, 0.44), (0.33, 1.275, 0.48), 0.064, stiffness=2.0)
+    # 3. BOTH Continuous Intact Human Arms & Hands (NO detached red-capped sausage pieces!)
+    # Viewer-side (right) arm: bent across the front of the slab, bare forearm & open curled hand near front edge
+    add_meta_curve(
+        mb,
+        [(-0.55, 1.34, 0.18), (-0.38, 1.285, 0.34), (-0.16, 1.255, 0.43), (0.04, 1.242, 0.48)],
+        0.070, 0.044, segs=12,
+    )
+    add_meta_ellipsoid(mb, (0.09, 1.236, 0.49), (0.048, 0.024, 0.038), rot_euler=(0.15, -0.18, 0.0), stiffness=2.1)
+    # Rear (left) arm: draped naturally along the rear slab
+    add_meta_curve(
+        mb,
+        [(-0.56, 1.34, -0.24), (-0.35, 1.285, -0.36), (-0.10, 1.255, -0.40), (0.12, 1.242, -0.39)],
+        0.070, 0.044, segs=12,
+    )
+    add_meta_ellipsoid(mb, (0.17, 1.236, -0.385), (0.046, 0.024, 0.036), stiffness=2.1)
 
-    # Intact rear-side (right) leg in quilted trousers (x: +0.28 -> +0.92, z = -0.21)
-    add_meta_curve(mb, [(0.26, 1.34, -0.17), (0.62, 1.32, -0.21), (0.94, 1.295, -0.22)], 0.095, 0.078, segs=8)
-    # Severed viewer-side (left) thigh stump (x: +0.26 -> +0.58, z = +0.11)
-    add_meta_capsule(mb, (0.25, 1.34, 0.07), (0.58, 1.33, 0.115), 0.102, stiffness=2.0)
-    # Detached lower calf lying in blood near front right (x: +0.80 -> +1.06, z = +0.37)
-    add_meta_capsule(mb, (0.80, 1.295, 0.36), (1.06, 1.295, 0.39), 0.076, stiffness=2.0)
+    # 4. BOTH Continuous Intact Human Legs in Wrinkled Tactical Trousers (asymmetric rigor-mortis sprawl!)
+    # Rear (left) leg extended straight-outward (`z ~ -0.19`)
+    add_meta_curve(
+        mb,
+        [(0.20, 1.32, -0.14), (0.58, 1.295, -0.19), (0.98, 1.275, -0.21)],
+        0.096, 0.062, segs=14,
+    )
+    # Viewer-side (right) leg bent slightly at the knee & turned outward (`knee y = 1.365, z = +0.18`)
+    add_meta_curve(
+        mb,
+        [(0.20, 1.32, 0.08), (0.58, 1.362, 0.19), (0.98, 1.275, 0.24)],
+        0.098, 0.062, segs=14,
+    )
 
-    def sculpt_suit(coords: np.ndarray, _norms: np.ndarray) -> np.ndarray:
+    def sculpt_corpse(coords: np.ndarray, _norms: np.ndarray) -> np.ndarray:
         x, y, z = coords[:, 0], coords[:, 1], coords[:, 2]
-        # Quilted pressure-suit cloth wrinkles & seam folds
-        folds = 0.0055 * np.sin(x * 38.0 + np.sin(z * 19.0) * 2.2) + 0.0035 * (fbm3_np(x * 11.0, y * 11.0, z * 11.0, 3) - 0.5)
-        return folds.astype(np.float32)
+        # Cloth tension folds on trousers & sleeves (`x > -0.68`) vs fine skin/muscle detail on head & bare hand
+        is_cloth = smoothstep_np(-0.72, -0.58, x) * (1.0 - smoothstep_np(-0.24, -0.06, x) * smoothstep_np(0.32, 0.42, z))
+        cloth_folds = (
+            0.0048 * np.sin(x * 34.0 + np.sin(z * 17.0) * 2.4)
+            + 0.0032 * np.cos(x * 58.0 - z * 24.0)
+        ) * is_cloth
+        fine_anat = 0.0022 * (fbm3_np(x * 16.0, y * 16.0, z * 16.0, 3) - 0.5)
+        return (cloth_folds + fine_anat).astype(np.float32)
 
-    suit_obj = remesh_metaball(mb, mb_obj, voxel_size=0.010, target_faces=9500, sculpt_fn=sculpt_suit)
+    body_obj = remesh_metaball(mb, mb_obj, voxel_size=0.0095, target_faces=11000, sculpt_fn=sculpt_corpse)
 
     bm = bmesh.new()
-    bm.from_mesh(suit_obj.data)
+    bm.from_mesh(body_obj.data)
     mat_layer = bm.faces.layers.int.new("mat_id")
     for f in bm.faces:
         c = f.calc_center_median()
-        # Tag deep burst chest wound interior as AM_FLESH
-        if -0.56 < c.x < -0.10 and c.y > 1.44 and abs(c.z + 0.06) < 0.145:
+        n = f.normal
+        if c.x < -0.71:
+            # Head & neck: cropped dark hair on back/crown of skull; recessed eye hollows; natural human skin on face
+            if c.x < -0.89 and (c.y < 1.39 or c.z < -0.045):
+                f[mat_layer] = AM_HAIR
+            elif -0.878 < c.x < -0.842 and c.y > 1.402 and (-0.020 < c.z < 0.004 or 0.034 < c.z < 0.058) and n.y < 0.55:
+                f[mat_layer] = AM_VISOR
+            elif -0.816 < c.x < -0.794 and 1.375 < c.y < 1.398 and 0.032 < c.z < 0.056 and n.x > 0.2:
+                f[mat_layer] = AM_BLOOD  # deep dark parted mouth interior only (no red lipstick ring!)
+            else:
+                f[mat_layer] = AM_PALE_SKIN
+        elif -0.59 < c.x < 0.04 and (c.y > 1.355 or c.z > 0.04) and abs(c.z + 0.01) < 0.165 and c.y > 1.31:
+            # Deep excavated thoracic-abdominal cavity interior tilted toward viewer (+Z)
             f[mat_layer] = AM_FLESH
+        elif c.x > -0.22 and c.z > 0.36:
+            f[mat_layer] = AM_PALE_SKIN
+        elif c.x > 0.04 and c.z < -0.34:
+            f[mat_layer] = AM_PALE_SKIN
         else:
             f[mat_layer] = AM_SUIT
 
-    # Pooled arterial blood sheets & spatter droplets on the stainless slab (y = 1.208..1.216)
-    blood_pools = [
-        ((-0.24, 1.209, 0.21), (0.78, 0.009, 0.34), (0.0, 0.08, 0.0)),
-        ((-0.30, 1.209, 0.48), (0.22, 0.008, 0.18), (0.0, -0.15, 0.0)),
-        ((0.72, 1.209, 0.36), (0.48, 0.009, 0.27), (0.0, 0.12, 0.0)),
-        ((0.86, 1.209, 0.52), (0.20, 0.008, 0.16), (0.0, 0.0, 0.0)),
-    ]
-    for center, rad, rot in blood_pools:
-        add_ellipsoid_mesh(bm, mat_layer, center, rad, AM_BLOOD, rot_euler=rot, segments=22, rings=8)
-    for i in range(14):
-        bx = -0.72 + 0.12 * i
-        bz = 0.48 + 0.13 * math.sin(i * 2.3)
-        r = 0.022 + 0.012 * (i % 3)
-        add_ellipsoid_mesh(bm, mat_layer, (bx, 1.210, bz), (r * 1.3, 0.007, r), AM_BLOOD, segments=10, rings=6)
-
-    # Glistening torn viscera & ragged bloody stumps at the 4 severance sites + burst thorax
-    stumps = [
-        ((-0.32, 1.49, -0.06), (0.22, 0.065, 0.135)),
-        ((-0.26, 1.53, -0.05), (0.13, 0.055, 0.092)),
-        ((-0.325, 1.30, 0.355), (0.055, 0.078, 0.078)),
-        ((-0.025, 1.285, 0.435), (0.052, 0.068, 0.068)),
-        ((0.585, 1.33, 0.115), (0.062, 0.105, 0.105)),
-        ((0.795, 1.295, 0.358), (0.048, 0.082, 0.082)),
-    ]
-    for center, rad in stumps:
-        add_ellipsoid_mesh(bm, mat_layer, center, rad, AM_FLESH, segments=16, rings=10)
-
-    # Outward-exploded curved anatomical rib-arches (6 pairs curving up from flanks & snapped open!) + exposed femur
-    for i in range(6):
-        rx = -0.53 + i * 0.072
-        for s in (-1.0, 1.0):
-            flare = 0.025 * math.sin(i * 1.9 + s)
-            sweep_tube(
-                bm, mat_layer,
-                [
-                    (rx, 1.38, -0.06 + s * 0.20),
-                    (rx + 0.01, 1.50, -0.06 + s * 0.19),
-                    (rx + 0.02 + flare, 1.59 + 0.02 * (i % 2), -0.06 + s * (0.12 + 0.025 * (i % 3))),
-                ],
-                0.026, 0.008, AM_BONE, steps=12, sides=9, flatten=0.45,
-            )
-    # Splintered white femur shaft protruding from the severed left thigh!
-    sweep_tube(bm, mat_layer, [(0.56, 1.335, 0.115), (0.65, 1.332, 0.120), (0.725, 1.328, 0.124)], 0.030, 0.021, AM_BONE, steps=8, sides=10)
-
-    # Sealed Astro-Recovery Helmet (`x = -0.90, y = 1.40, z = -0.06`)
-    add_lathe(
-        bm, mat_layer, (-0.75, 1.41, -0.06), (1.0, 0.0, 0.0),
-        [(0.0, 0.14), (0.02, 0.172), (0.07, 0.172), (0.09, 0.145)],
-        AM_METAL, sides=24,
-    )
-    add_ellipsoid_mesh(bm, mat_layer, (-0.91, 1.41, -0.06), (0.215, 0.208, 0.205), AM_HELMET, segments=26, rings=16)
-    # Recessed curved dark visor turned slightly toward the viewer (+Z/+Y)
-    add_ellipsoid_mesh(bm, mat_layer, (-0.89, 1.49, 0.015), (0.172, 0.148, 0.165), AM_VISOR, rot_euler=(0.22, 0.15, -0.18), segments=24, rings=14)
-    # Helmet comms/lamp pod + glowing amber beacon + corrugated air hose
-    add_lathe(
-        bm, mat_layer, (-0.92, 1.39, 0.09), (0.0, 0.0, 1.0),
-        [(0.0, 0.065), (0.085, 0.062), (0.092, 0.042), (0.095, 0.0)],
-        AM_METAL, sides=16,
-    )
-    add_ellipsoid_mesh(bm, mat_layer, (-0.92, 1.39, 0.186), (0.036, 0.036, 0.012), AM_GLOW, segments=12, rings=8)
-    sweep_tube(
-        bm, mat_layer,
-        [(-0.82, 1.48, 0.11), (-0.92, 1.34, 0.34), (-0.86, 1.23, 0.49), (-0.61, 1.23, 0.55)],
-        0.031, 0.029, AM_DARK_GEAR, steps=22, sides=10, corrugation_amp=0.15, corrugation_freq=22.0,
-    )
-
-    # Tactical belt, pouches, copper harness latches, pressure gloves & segmented EVA overboots
-    add_lathe(
-        bm, mat_layer, (0.06, 1.35, -0.06), (1.0, 0.0, 0.0),
-        [(0.0, 0.17), (0.01, 0.195), (0.10, 0.195), (0.11, 0.17)],
-        AM_DARK_GEAR, sides=22,
-    )
-    add_box_beveled(bm, mat_layer, (0.11, 1.54, -0.06), (0.095, 0.042, 0.145), AM_METAL, bevel=0.008)
-    add_box_beveled(bm, mat_layer, (0.11, 1.38, 0.165), (0.15, 0.15, 0.11), AM_METAL, bevel=0.012)
-    add_box_beveled(bm, mat_layer, (0.11, 1.41, 0.222), (0.048, 0.046, 0.018), AM_COPPER, bevel=0.004)
-    for s in (-1.0, 1.0):
-        add_box_beveled(bm, mat_layer, (-0.46, 1.50, -0.06 + s * 0.185), (0.28, 0.034, 0.048), AM_COPPER, rot_euler=(s * 0.25, 0.0, 0.0), bevel=0.006)
-
-    # Detached viewer-side pressure glove with 4 curled rigor-mortis fingers + thumb
-    add_lathe(bm, mat_layer, (0.22, 1.28, 0.47), (1.0, -0.02, 0.12), [(0.0, 0.072), (0.07, 0.075)], AM_COPPER, sides=16)
-    add_ellipsoid_mesh(bm, mat_layer, (0.38, 1.27, 0.49), (0.092, 0.056, 0.072), AM_DARK_GEAR, segments=16, rings=10)
-    for i in range(4):
-        fz = 0.435 + i * 0.034
+    # 5. Articulated 5-Fingered Human Hands (curled rigor-mortis fingers on both hands!)
+    for f_idx, spread in enumerate((-0.026, -0.009, 0.009, 0.026)):
+        curl = 0.014 + 0.005 * (f_idx in (1, 2))
+        fz = 0.475 + spread * 0.9
+        fx0 = 0.125 + abs(spread) * 0.15
         sweep_tube(
             bm, mat_layer,
-            [(0.43, 1.27, fz), (0.51, 1.255, fz + 0.015), (0.55, 1.225, fz + 0.005)],
-            0.016, 0.009, AM_DARK_GEAR, steps=7, sides=7,
+            [(fx0, 1.236, fz), (fx0 + 0.042, 1.232 + curl, fz + 0.012), (fx0 + 0.068, 1.215, fz + 0.006)],
+            0.0095, 0.0062, AM_PALE_SKIN, steps=7, sides=7,
         )
-    sweep_tube(bm, mat_layer, [(0.39, 1.28, 0.42), (0.45, 1.25, 0.385)], 0.017, 0.010, AM_DARK_GEAR, steps=6, sides=7)
+    sweep_tube(
+        bm, mat_layer,
+        [(0.095, 1.238, 0.455), (0.132, 1.226, 0.432), (0.154, 1.216, 0.425)],
+        0.0105, 0.0068, AM_PALE_SKIN, steps=6, sides=7,
+    )
+    for f_idx, spread in enumerate((-0.024, -0.008, 0.008, 0.024)):
+        fz = -0.385 + spread
+        sweep_tube(
+            bm, mat_layer,
+            [(0.205, 1.234, fz), (0.248, 1.228, fz - 0.008), (0.268, 1.214, fz - 0.012)],
+            0.0092, 0.0060, AM_PALE_SKIN, steps=6, sides=7,
+        )
 
-    # Rear-side pressure glove
-    add_ellipsoid_mesh(bm, mat_layer, (0.22, 1.265, -0.47), (0.085, 0.052, 0.068), AM_DARK_GEAR, segments=14, rings=10)
+    # 6. Polygonal Catmull-Clark Subdivided (`SUBSURF`) Split Flak-Vest & Peeled-Back Skin/Muscle Flaps!
+    # Rear (-Z) flap curls UP behind the cavity (`y ~ 1.50`), while Viewer-side (+Z) flap peels OUT & DOWN (`y ~ 1.25..1.34`)
+    # so the entire gaping eviscerated ribcage & organs are wide open toward the observation window!
+    rear_vest = []
+    front_vest = []
+    for r, xv in enumerate((-0.59, -0.44, -0.29, -0.14)):
+        wf = 0.03 * math.sin(r * 1.1)
+        rear_vest.append([
+            (xv, 1.27, -0.25),
+            (xv, 1.38, -0.24 - wf),
+            (xv, 1.46, -0.21 - wf),
+            (xv, 1.50, -0.25 - wf),
+        ])
+        front_vest.append([
+            (xv, 1.33, 0.14),
+            (xv, 1.31, 0.21 + wf),
+            (xv, 1.26, 0.27 + wf),
+            (xv, 1.225, 0.33 + wf),
+        ])
+    _add_subsurf_quad_grid(bm, mat_layer, rear_vest, AM_DARK_GEAR, AM_FLESH, thickness=0.015, subdiv_levels=2)
+    _add_subsurf_quad_grid(bm, mat_layer, front_vest, AM_FLESH, AM_DARK_GEAR, thickness=0.015, subdiv_levels=2)
 
-    # Knee armour & 2 heavy segmented astro-recovery overboots (intact right leg + severed left leg)
-    add_ellipsoid_mesh(bm, mat_layer, (0.64, 1.40, -0.205), (0.098, 0.068, 0.105), AM_METAL, segments=16, rings=10)
-    # Boot 1: upright on intact rear leg (x ~ 0.94..1.21, z = -0.22)
-    sweep_tube(bm, mat_layer, [(0.90, 1.30, -0.22), (1.13, 1.30, -0.22)], 0.094, 0.088, AM_DARK_GEAR, steps=10, sides=14, corrugation_amp=0.10, corrugation_freq=4.0)
-    add_ellipsoid_mesh(bm, mat_layer, (1.13, 1.39, -0.22), (0.088, 0.175, 0.098), AM_DARK_GEAR, segments=18, rings=12)
-    add_box_beveled(bm, mat_layer, (1.205, 1.385, -0.22), (0.044, 0.355, 0.182), AM_METAL, bevel=0.010)
-    # Boot 2: fallen sideways on severed front leg (x ~ 0.98..1.28, z = +0.37)
-    sweep_tube(bm, mat_layer, [(0.96, 1.295, 0.38), (1.18, 1.30, 0.37)], 0.086, 0.082, AM_DARK_GEAR, steps=10, sides=14, corrugation_amp=0.10, corrugation_freq=4.0)
-    add_ellipsoid_mesh(bm, mat_layer, (1.20, 1.305, 0.34), (0.092, 0.095, 0.172), AM_DARK_GEAR, segments=18, rings=12)
-    add_box_beveled(bm, mat_layer, (1.28, 1.305, 0.34), (0.042, 0.175, 0.325), AM_METAL, bevel=0.010)
+    rear_flap = []
+    front_flap = []
+    for r, xv in enumerate((-0.55, -0.43, -0.31, -0.19, -0.07)):
+        jag = 0.018 * (1 if r % 2 == 0 else -1)
+        curl = 0.035 * math.sin((r / 4.0) * math.pi)
+        rear_flap.append([
+            (xv, 1.38, -0.14),
+            (xv, 1.46, -0.16 - curl * 0.5),
+            (xv + jag * 0.5, 1.52 + curl * 0.3, -0.20 - curl),
+            (xv + jag, 1.49, -0.25 - curl),
+        ])
+        # Front peeled-open flesh flap draped outward over the right chest rim, raw red inner muscle facing UP/+Z!
+        front_flap.append([
+            (xv, 1.355, 0.095),
+            (xv, 1.368, 0.155 + curl * 0.4),
+            (xv + jag * 0.5, 1.335, 0.215 + curl * 0.8),
+            (xv + jag, 1.285, 0.265 + curl),
+        ])
+    _add_subsurf_quad_grid(bm, mat_layer, rear_flap, AM_PALE_SKIN, AM_FLESH, thickness=0.013, subdiv_levels=2)
+    _add_subsurf_quad_grid(bm, mat_layer, front_flap, AM_FLESH, AM_PALE_SKIN, thickness=0.013, subdiv_levels=2)
+
+    # 7. 7 Pairs of Thick Curved, Flat, Anatomically Tapered & Fractured Human Ribs Tilted Toward Viewer (+Z)!
+    for i in range(7):
+        u = i / 6.0
+        rx = -0.54 + i * 0.070
+        rib_arch = 1.0 - 0.22 * (u ** 1.5)
+        splay = 0.030 * math.sin(i * 2.3)
+        # Rear (-Z) ribs curve high up and forward over the open red cavity (`y` up to `1.57`)
+        sweep_tube(
+            bm, mat_layer,
+            [
+                (rx - 0.015, 1.32, -0.08),
+                (rx, 1.40, -0.19 * rib_arch),
+                (rx + 0.015, 1.50, -0.16 * rib_arch),
+                (rx + 0.026 + splay, 1.565 + 0.022 * (i % 2), -0.085 - 0.03 * (i % 3)),
+            ],
+            0.025, 0.0085, AM_BONE, steps=14, sides=8, flatten=0.38,
+        )
+        # Viewer-side (+Z) fractured ribs arch outward toward the observation glass (`z = +0.16..+0.24, y = 1.45..1.52`)!
+        sweep_tube(
+            bm, mat_layer,
+            [
+                (rx - 0.012, 1.31, 0.01),
+                (rx, 1.36, 0.13 * rib_arch),
+                (rx + 0.014, 1.43, 0.18 * rib_arch),
+                (rx + 0.024 - splay, 1.485 + 0.025 * ((i + 1) % 2), 0.145 + 0.035 * (i % 3)),
+            ],
+            0.025, 0.0085, AM_BONE, steps=14, sides=8, flatten=0.38,
+        )
+
+    # Exposed thoracic spine vertebrae deep at the bottom of the excavated chest (`y ~ 1.335`)
+    for k in range(7):
+        vx = -0.51 + k * 0.065
+        add_ellipsoid_mesh(bm, mat_layer, (vx, 1.345, -0.035), (0.024, 0.020, 0.028), AM_BONE, segments=10, rings=6)
+
+    # 8. Glistening Internal Thoracic Organs & Coiled Spilled Viscera over the Right Flank!
+    organs = [
+        ((-0.44, 1.395, -0.085), (0.095, 0.048, 0.058), (0.1, 0.2, 0.0)),   # collapsed left lung lobe
+        ((-0.43, 1.390, 0.025), (0.090, 0.045, 0.055), (-0.1, -0.15, 0.0)), # collapsed right lung lobe
+        ((-0.26, 1.405, -0.045), (0.085, 0.052, 0.075), (0.0, 0.3, 0.1)),   # ruptured diaphragm / liver mass
+    ]
+    for center, rad, rot in organs:
+        add_ellipsoid_mesh(bm, mat_layer, center, rad, AM_FLESH, rot_euler=rot, segments=16, rings=10)
+
+    # Coiled glistening intestinal loops spilling from the lower burst cavity onto the front-right slab (`z = +0.04..+0.31`)
+    intestine_coils = [
+        [(-0.18, 1.42, -0.01), (-0.12, 1.44, 0.09), (-0.06, 1.38, 0.19), (-0.14, 1.28, 0.26), (-0.05, 1.235, 0.32)],
+        [(-0.08, 1.41, -0.04), (-0.02, 1.43, 0.07), (0.03, 1.35, 0.17), (-0.03, 1.255, 0.24), (-0.13, 1.230, 0.29)],
+        [(-0.22, 1.40, 0.03), (-0.19, 1.34, 0.15), (-0.25, 1.255, 0.23), (-0.17, 1.228, 0.33)],
+    ]
+    for coil in intestine_coils:
+        sweep_tube(
+            bm, mat_layer, coil, 0.026, 0.021, AM_FLESH,
+            steps=20, sides=10, corrugation_amp=0.14, corrugation_freq=14.0,
+        )
+
+    # 9. Contoured Polygonal `SUBSURF` Combat Boots, Tactical Belt & Discarded Cracked Combat Helmet
+    _add_polygonal_combat_boot(bm, mat_layer, (1.02, 1.275, -0.21), splay_rad=-0.28)
+    _add_polygonal_combat_boot(bm, mat_layer, (1.01, 1.275, 0.245), splay_rad=0.62)
+
+    # Contoured tactical belt & angled magazine pouches around waist (`x ~ 0.12`)
+    add_lathe(
+        bm, mat_layer, (0.09, 1.325, -0.03), (1.0, 0.0, 0.0),
+        [(0.0, 0.165), (0.012, 0.184), (0.075, 0.184), (0.088, 0.165)],
+        AM_DARK_GEAR, sides=24,
+    )
+    add_box_beveled(bm, mat_layer, (0.13, 1.455, 0.09), (0.075, 0.048, 0.095), AM_DARK_GEAR, rot_euler=(0.45, 0.0, 0.0), bevel=0.012)
+    add_box_beveled(bm, mat_layer, (0.13, 1.365, 0.175), (0.095, 0.085, 0.058), AM_DARK_GEAR, rot_euler=(0.18, 0.08, 0.0), bevel=0.014)
+    add_ellipsoid_mesh(bm, mat_layer, (-0.52, 1.455, 0.195), (0.014, 0.010, 0.014), AM_GLOW, segments=10, rings=6)
+
+    # Discarded cracked dark tactical helmet shell lying upside-down/tilted in back-left corner of slab (`x = -1.16, z = -0.32`)
+    helm_grid = []
+    for r in range(5):
+        phi = (r / 4.0) * 1.35
+        row = []
+        for c in range(7):
+            th = (c / 6.0 - 0.5) * 2.5
+            rad = 0.115
+            hx = -1.14 + rad * math.sin(phi) * math.cos(th)
+            hy = 1.22 + 0.095 * (1.0 - math.cos(phi)) + 0.02 * math.sin(th)
+            hz = -0.31 + rad * math.sin(phi) * math.sin(th)
+            row.append((hx, max(1.210, hy), hz))
+        helm_grid.append(row)
+    _add_subsurf_quad_grid(bm, mat_layer, helm_grid, AM_DARK_GEAR, AM_VISOR, thickness=0.012, subdiv_levels=2)
+
+    # 10. Stainless-Steel Surgical Instruments on the Front Slab (Finochietto Rib-Retractor & Bloody Scalpel)
+    # Rib-spreader rack & twin curved blades lying at `x = -0.66, z = +0.36, y = 1.218`
+    sweep_tube(bm, mat_layer, [(-0.75, 1.218, 0.33), (-0.55, 1.218, 0.38)], 0.008, 0.008, AM_METAL, steps=6, sides=8, flatten=0.45)
+    for off in (-0.06, 0.06):
+        bx = -0.65 + off
+        bz = 0.355 + off * 0.25
+        sweep_tube(bm, mat_layer, [(bx, 1.218, bz), (bx + 0.01, 1.220, bz - 0.13), (bx + 0.015, 1.242, bz - 0.145)], 0.007, 0.005, AM_METAL, steps=8, sides=8, flatten=0.45)
+    # Surgical scalpel lying near spilled viscera (`x = -0.34, z = +0.46`)
+    sweep_tube(bm, mat_layer, [(-0.42, 1.215, 0.48), (-0.31, 1.215, 0.45)], 0.0055, 0.0045, AM_METAL, steps=6, sides=8, flatten=0.4)
+    sweep_tube(bm, mat_layer, [(-0.31, 1.215, 0.45), (-0.265, 1.214, 0.438)], 0.0050, 0.0012, AM_METAL, steps=5, sides=6, flatten=0.25)
+
+    # 11. Irregular Coagulated Arterial Blood Pool & Runoff Streams across the Slab (`y = 1.208..1.214`)
+    blood_pools = [
+        ((-0.26, 1.209, 0.12), (0.64, 0.008, 0.36), (0.0, 0.11, 0.0)),
+        ((-0.08, 1.209, 0.31), (0.36, 0.008, 0.24), (0.0, -0.18, 0.0)),
+        ((-0.44, 1.209, -0.12), (0.38, 0.007, 0.25), (0.0, 0.09, 0.0)),
+        ((0.46, 1.208, 0.18), (0.28, 0.007, 0.18), (0.0, 0.22, 0.0)),
+        ((-0.82, 1.208, 0.04), (0.19, 0.006, 0.15), (0.0, -0.12, 0.0)),
+    ]
+    for center, rad, rot in blood_pools:
+        add_ellipsoid_mesh(bm, mat_layer, center, rad, AM_BLOOD, rot_euler=rot, segments=24, rings=8)
+    # Runoff rivulets feeding the 5 slab-edge blood drips at x in {-0.33, -0.26, 0.79, 0.835, 0.94}
+    for dx in (-0.33, -0.26, 0.79, 0.835, 0.94):
+        sweep_tube(
+            bm, mat_layer,
+            [(dx * 0.75, 1.209, 0.24), (dx * 0.92, 1.209, 0.50), (dx, 1.209, 0.72)],
+            0.036, 0.016, AM_BLOOD, steps=8, sides=8, flatten=0.18,
+        )
 
     return finalize_bmesh_to_object(bm, "autopsy_remains")
 
@@ -207,57 +469,94 @@ def shade_autopsy(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, curv: np.n
     height = np.full((h, w), 0.5, dtype=np.float32)
     glow = np.zeros((h, w), dtype=np.uint32)
 
-    fbm = fbm3_np(px * 8.0, py * 8.0, pz * 8.0, 4)
-    fine = fbm3_np(px * 34.0, py * 34.0, pz * 34.0, 3)
-    weave = 0.5 + 0.5 * np.sin(px * 95.0) * np.sin(pz * 95.0)
+    fbm = fbm3_np(px * 8.5, py * 8.5, pz * 8.5, 4)
+    fine = fbm3_np(px * 36.0, py * 36.0, pz * 36.0, 3)
+    weave = 0.5 + 0.5 * np.sin(px * 110.0) * np.sin(pz * 110.0)
 
-    # Suit (blood-soaked near chest cavity x ~ -0.33, z ~ -0.06 and severed stumps!)
-    m = mat == AM_SUIT
-    c_suit = mix_col(np.array([0.085, 0.105, 0.062]), np.array([0.195, 0.225, 0.135]), 0.35 + 0.4 * fbm + 0.25 * smoothstep_np(-0.1, 0.5, curv))
-    blood_stain = np.maximum(
-        smoothstep_np(0.36, 0.14, np.hypot(px + 0.33, pz + 0.06)),
-        smoothstep_np(0.22, 0.06, np.hypot(px - 0.56, pz - 0.11)),
+    blood_prox = np.maximum(
+        smoothstep_np(0.46, 0.14, np.hypot((px + 0.30) * 0.85, pz - 0.04)),
+        smoothstep_np(0.28, 0.06, np.hypot(px + 0.08, pz - 0.28)),
     )
-    c_suit = mix_col(c_suit, np.array([0.14, 0.012, 0.014]), blood_stain * (0.55 + 0.45 * fbm))
+
+    # Muted dark slate-olive military ripstop uniform (heavily soaked in dark arterial blood near torso!)
+    m = mat == AM_SUIT
+    c_suit = mix_col(
+        np.array([0.052, 0.062, 0.054]),
+        np.array([0.145, 0.162, 0.132]),
+        0.30 + 0.42 * fbm + 0.28 * smoothstep_np(-0.08, 0.50, curv),
+    )
+    c_suit = mix_col(c_suit, np.array([0.105, 0.008, 0.010]), blood_prox * (0.62 + 0.38 * fbm))
     rgb[m] = c_suit[m]
-    height[m] = (0.45 + 0.20 * weave + 0.20 * fbm)[m]
+    height[m] = (0.44 + 0.22 * weave + 0.18 * fbm)[m]
 
+    # Contoured charcoal flak-vest, boots & discarded tactical helmet
     m = mat == AM_DARK_GEAR
-    rgb[m] = mix_col(np.array([0.028, 0.032, 0.035]), np.array([0.11, 0.12, 0.125]), 0.3 + 0.5 * smoothstep_np(0.0, 0.5, curv) + 0.2 * fine)[m]
-    height[m] = (0.45 + 0.30 * fine)[m]
+    c_gear = mix_col(
+        np.array([0.030, 0.033, 0.038]),
+        np.array([0.135, 0.145, 0.158]),
+        0.26 + 0.52 * smoothstep_np(0.02, 0.52, curv) + 0.22 * fine,
+    )
+    c_gear = mix_col(c_gear, np.array([0.115, 0.009, 0.011]), blood_prox * 0.55)
+    rgb[m] = c_gear[m]
+    height[m] = (0.46 + 0.28 * fine)[m]
 
+    # Stainless surgical instruments & boot tread hardware
     m = mat == AM_METAL
-    rgb[m] = mix_col(np.array([0.09, 0.11, 0.115]), np.array([0.36, 0.39, 0.40]), 0.35 + 0.45 * smoothstep_np(0.0, 0.55, curv) + 0.2 * fine)[m]
-    height[m] = (0.50 + 0.25 * fine)[m]
+    c_met = mix_col(
+        np.array([0.14, 0.155, 0.165]),
+        np.array([0.56, 0.59, 0.62]),
+        0.38 + 0.44 * smoothstep_np(-0.04, 0.55, curv) + 0.18 * fine,
+    )
+    c_met = mix_col(c_met, np.array([0.18, 0.012, 0.014]), smoothstep_np(0.55, 0.78, fbm) * 0.45)
+    rgb[m] = c_met[m]
+    height[m] = (0.54 + 0.22 * fine)[m]
 
-    m = mat == AM_COPPER
-    rgb[m] = mix_col(np.array([0.22, 0.075, 0.025]), np.array([0.55, 0.24, 0.09]), 0.35 + 0.45 * smoothstep_np(0.0, 0.5, curv) + 0.2 * fbm)[m]
-    height[m] = (0.52 + 0.22 * fine)[m]
+    # Natural desaturated olive-tan/bruised human corpse skin (NOT chalk-white!)
+    m = mat == AM_PALE_SKIN
+    veins = ridged3_np(px * 22.0, py * 22.0, pz * 22.0, 3)
+    c_skin = mix_col(
+        np.array([0.165, 0.125, 0.105]),
+        np.array([0.36, 0.285, 0.235]),
+        0.34 + 0.36 * fbm + 0.30 * smoothstep_np(-0.08, 0.45, curv),
+    )
+    c_skin = mix_col(c_skin, np.array([0.13, 0.09, 0.12]), smoothstep_np(0.55, 0.88, veins) * 0.35)
+    skin_blood = np.maximum(blood_prox * 0.85, smoothstep_np(0.56, 0.80, fbm) * smoothstep_np(-0.70, 0.15, px) * 0.65)
+    c_skin = mix_col(c_skin, np.array([0.14, 0.010, 0.012]), skin_blood)
+    rgb[m] = c_skin[m]
+    height[m] = (0.48 + 0.18 * fine + 0.14 * veins)[m]
 
-    m = mat == AM_HELMET
-    c_helm = mix_col(np.array([0.36, 0.34, 0.29]), np.array([0.66, 0.63, 0.55]), 0.45 + 0.35 * fbm + 0.2 * smoothstep_np(-0.1, 0.4, curv))
-    rgb[m] = c_helm[m]
-    height[m] = (0.55 + 0.18 * fine)[m]
+    # Matted dark hair
+    m = mat == AM_HAIR
+    rgb[m] = mix_col(np.array([0.024, 0.020, 0.018]), np.array([0.085, 0.072, 0.062]), fine)[m]
+    height[m] = (0.38 + 0.38 * fine)[m]
 
+    # Sunken dark eyes & helmet liner
     m = mat == AM_VISOR
-    smear = smoothstep_np(0.35, 0.72, fbm)
-    c_vis = mix_col(np.array([0.025, 0.032, 0.040]), np.array([0.22, 0.020, 0.018]), smear * 0.65)
-    rgb[m] = c_vis[m]
-    height[m] = (0.60 + 0.08 * fine)[m]
+    rgb[m] = mix_col(np.array([0.018, 0.020, 0.024]), np.array([0.09, 0.07, 0.07]), fbm)[m]
+    height[m] = (0.50 + 0.10 * fine)[m]
 
+    # Raw striated subdermal muscle, excavated thorax & wet glistening viscera
     m = mat == AM_FLESH
-    fibers = ridged3_np(px * 18.0, py * 18.0, pz * 18.0, 3)
-    rgb[m] = mix_col(np.array([0.14, 0.012, 0.016]), np.array([0.46, 0.085, 0.075]), fibers)[m]
-    height[m] = (0.38 + 0.45 * fibers)[m]
+    fibers = ridged3_np(px * 20.0, py * 20.0, pz * 20.0, 3)
+    c_flesh = mix_col(np.array([0.095, 0.007, 0.010]), np.array([0.42, 0.065, 0.058]), fibers * (0.65 + 0.35 * fbm))
+    rgb[m] = c_flesh[m]
+    height[m] = (0.34 + 0.48 * fibers)[m]
 
+    # Pooled dark arterial blood
     m = mat == AM_BLOOD
-    rgb[m] = mix_col(np.array([0.09, 0.004, 0.006]), np.array([0.25, 0.014, 0.016]), fbm)[m]
-    height[m] = (0.54 + 0.08 * fbm)[m]
+    rgb[m] = mix_col(np.array([0.065, 0.003, 0.005]), np.array([0.22, 0.012, 0.014]), fbm)[m]
+    height[m] = (0.55 + 0.07 * fbm)[m]
 
+    # Curved fractured anatomical ribs: bloody crimson periosteum at the base transitioning to wet ivory bone at snapped tips
     m = mat == AM_BONE
-    c_bone = mix_col(np.array([0.32, 0.14, 0.11]), np.array([0.72, 0.68, 0.58]), smoothstep_np(1.47, 1.60, py) * 0.7 + 0.3 * smoothstep_np(0.0, 0.4, curv))
+    bone_tip = smoothstep_np(1.41, 1.54, py)
+    c_bone = mix_col(
+        np.array([0.24, 0.045, 0.038]),
+        np.array([0.68, 0.63, 0.52]),
+        np.clip(bone_tip * 0.78 + 0.25 * smoothstep_np(0.0, 0.45, curv), 0.0, 1.0),
+    )
     rgb[m] = c_bone[m]
-    height[m] = (0.56 + 0.22 * fine)[m]
+    height[m] = (0.54 + 0.24 * fine)[m]
 
     shade = np.clip(0.28 + 0.72 * ao, 0.16, 1.0) * np.clip(1.0 + 0.16 * curv, 0.78, 1.15)
     rgb *= shade[:, :, None]

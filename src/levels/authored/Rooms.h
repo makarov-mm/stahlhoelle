@@ -1,8 +1,13 @@
 #pragma once
 #include "core/Vec3.h"
 
-class Builder;
+#include <string_view>
 
+class Builder;
+struct DetailFrame;
+
+void buildIncubatorPod(const DetailFrame &pod, bool mature, std::string_view code, float landingOffset,
+                       bool solidBody, float soundZ = 1.48f);
 void buildIntake(Builder &);
 void buildIntakeLaboratory(Builder &);
 void buildLoadingBay(Builder &);

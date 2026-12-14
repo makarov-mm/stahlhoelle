@@ -1620,6 +1620,42 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         for (int i = 0; i < 11 * kPhysicsHz && !scene.openPods; ++i)
             station.tick(scene, start, kPhysicsStep);
         require(scene.openPods == 1 && guards == station.guardsLeft(), "Incubator release changed guards or failed");
+        require(scene.pods.size() >= 18, "Xenomorph incubator pods were not distributed across campaign rooms");
+        // Verify two-shot capsule breach: 1st shotgun blast cracks glass, 2nd blast shatters pod 1 and releases A-08.
+        {
+            station.loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)] = true;
+            station.loadout.rounds(Ammo::Shells) = 10;
+            require(station.select(Weapon::Shotgun), "Could not equip shotgun for capsule test");
+            const auto &pod1 = scene.pods[1];
+            CameraView podShot = Player{}.view(1.f);
+            podShot.eye = {-7.4f, start.y + 1.5f, pod1.centre.z};
+            podShot.forward = normalize((pod1.centre + Vec3{0, 1.65f, 0}) - podShot.eye);
+            station.tick(scene, start, 1.f);
+            require(station.fire(scene, podShot) && (scene.openPods & 2ull) == 0,
+                    "First shotgun shot should crack capsule without breaching");
+            station.tick(scene, start, 1.f);
+            require(station.fire(scene, podShot) && (scene.openPods & 2ull) != 0,
+                    "Second shotgun shot failed to shatter capsule and release specimen");
+            // Also verify shooting a freestanding room capsule outside INTAKE (`behindWall == false`).
+            for (unsigned pid = 2; pid < scene.pods.size(); ++pid) {
+                const auto &rpod = scene.pods[pid];
+                if (!rpod.behindWall) {
+                    const Vec3 out = normalize(Vec3{rpod.forward.x, 0, rpod.forward.z});
+                    CameraView roomShot = Player{}.view(1.f);
+                    roomShot.eye = rpod.centre + out * 2.1f + Vec3{0, 1.6f, 0};
+                    roomShot.forward = normalize((rpod.centre + Vec3{0, 1.65f, 0}) - roomShot.eye);
+                    station.tick(scene, rpod.landing, 1.f);
+                    require(station.fire(scene, roomShot) && !(scene.openPods & (1ull << pid)),
+                            "First shot prematurely breached room capsule");
+                    station.tick(scene, rpod.landing, 1.f);
+                    require(station.fire(scene, roomShot) && (scene.openPods & (1ull << pid)),
+                            "Second shot failed to shatter freestanding room capsule");
+                    // Restore openPods == 3 before checkpoint round-trip check below
+                    break;
+                }
+            }
+        }
+        const auto expectedPods = scene.openPods;
         TestSlot dir;
         Checkpoint store(dir.dir);
         Player player;
@@ -1628,7 +1664,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         station = Station{};
         station.tick(scene, start, 0);
         require(!scene.brokenLights && !scene.openPods, "Damage leaked into a new game");
-        require(store.load(player, station, scene) == Checkpoint::Resume::loaded && scene.openPods == 1 &&
+        require(store.load(player, station, scene) == Checkpoint::Resume::loaded && scene.openPods == expectedPods &&
                     scene.brokenLights == 1,
                 "Damaged environment did not survive load");
     }
