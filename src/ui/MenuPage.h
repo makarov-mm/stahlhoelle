@@ -31,6 +31,6 @@ struct MenuPage {
     bool begun;
     Modifier modifier;
     GameType pending;
-    void present(FrameState &, const MainMenu &, const GameSession &, std::vector<std::string> lines,
-                 const std::string &notice) const;
+
+    void present(FrameState &, const MainMenu &, const GameSession &, std::vector<std::string> lines, const std::string &notice) const;
 };

@@ -6,14 +6,14 @@ struct Scene;
 
 // Capture-only wall-clock timings. The first frame includes pipeline warmup.
 class Benchmark {
-  public:
+public:
     using Clock = std::chrono::steady_clock;
     void worldReady(const Scene &);
-    void rendererReady();
+    void rendererReady() const;
     void frame(Clock::time_point start);
     void report() const;
 
-  private:
+private:
     Clock::time_point start_ = Clock::now(), world_{};
     std::vector<double> frames_;
 };

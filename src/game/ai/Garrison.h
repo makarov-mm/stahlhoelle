@@ -209,17 +209,21 @@ class Garrison {
         Vec3 leapFrom{};
         std::vector<Vec3> way;
     };
+
     [[nodiscard]] const Breed &activeBreed(std::size_t i) const {
         return enemies_[i].specimen ? kSpecimenBreeds[enemies_[i].specimen - 1] : breedOf(spawns[i].kind);
     }
+
     [[nodiscard]] unsigned pictureBase(std::size_t i) const {
         return enemies_[i].specimen ? specimenPictureBase(spawns[i].kind, enemies_[i].specimen - 1) : 0u;
     }
+
     [[nodiscard]] int voiceOf(std::size_t i) const {
         if (enemies_[i].specimen == kCrawler)
             return 16; // Shares the juvenile call set.
         return enemies_[i].specimen ? 14 + static_cast<int>(enemies_[i].specimen) : static_cast<int>(spawns[i].kind);
     }
+
     struct Projectile {
         Vec3 position, velocity;
         float life{}; // seconds left; not flying at zero
@@ -227,27 +231,30 @@ class Garrison {
         bool grenade{};
         Kind owner{};
     };
+
     void duty(const Scene &, std::size_t i, Vec3 player, float dt);
     void hunt(const Scene &, std::size_t i, Vec3 player, bool sees, float dt);
     void attack(std::size_t i, Vec3 player, float dt, Combat &);
-    WoundFluid fluidOf(std::size_t i) const {
+
+    [[nodiscard]] WoundFluid fluidOf(std::size_t i) const {
         return enemies_[i].specimen ? WoundFluid::Acid : WoundFluid::Blood;
     }
+
     void planTraverse(const Scene &, Enemy &, Vec3 player);
     void traverse(Enemy &, float dt);
     static void orientCrawler(const Enemy &, Placement &);
     void wound(std::size_t i, float damage, Combat &);
     // Moves enemy `i` towards `goal` unless the player or another enemy is in the way; true if it moved.
-    bool advance(const Scene &, std::size_t i, Vec3 goal, float speed, Vec3 player, float dt,
-                 bool keepFacing = false, bool steer = false);
-    bool clearStep(const Scene &, std::size_t i, Vec3 next, Vec3 player) const;
-
+    bool advance(const Scene &, std::size_t i, Vec3 goal, float speed, Vec3 player, float dt, bool keepFacing = false, bool steer = false);
+    [[nodiscard]] bool clearStep(const Scene &, std::size_t i, Vec3 next, Vec3 player) const;
     bool waves_{};
     std::optional<std::size_t> boss_;
     float bossMax_ = 1;
+
     [[nodiscard]] bool enraged(std::size_t i) const {
         return boss_ && *boss_ == i && enemies_[i].health <= bossMax_ * .5f;
     }
+
     std::vector<Enemy> enemies_ = std::vector<Enemy>(spawns.size());
     std::array<Projectile, 8> projectiles_{};
 };

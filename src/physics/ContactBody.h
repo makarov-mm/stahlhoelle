@@ -26,30 +26,50 @@ namespace physics {
             z += b.z;
             return *this;
         }
+
         constexpr Vec2 &operator-=(Vec2 b) {
             x -= b.x;
             z -= b.z;
             return *this;
         }
+
         constexpr Vec2 &operator*=(double s) {
             x *= s;
             z *= s;
             return *this;
         }
 
-        [[nodiscard]] constexpr double length2() const { return x * x + z * z; }
-        [[nodiscard]] double length() const { return std::sqrt(length2()); }
-        [[nodiscard]] Vec2 unit() const { return *this / std::max(1e-12, length()); }
+        [[nodiscard]] constexpr double length2() const {
+            return x * x + z * z;
+        }
+
+        [[nodiscard]] double length() const {
+            return std::sqrt(length2());
+        }
+
+        [[nodiscard]] Vec2 unit() const {
+            return *this / std::max(1e-12, length());
+        }
     };
 
-    [[nodiscard]] constexpr double dot(Vec2 a, Vec2 b) { return a.x * b.x + a.z * b.z; }
-    [[nodiscard]] constexpr double cross(Vec2 a, Vec2 b) { return a.x * b.z - a.z * b.x; }
-    [[nodiscard]] constexpr Vec2 perpendicular(Vec2 a) { return {-a.z, a.x}; }
+    [[nodiscard]] constexpr double dot(Vec2 a, Vec2 b) {
+        return a.x * b.x + a.z * b.z;
+    }
+
+    [[nodiscard]] constexpr double cross(Vec2 a, Vec2 b) {
+        return a.x * b.z - a.z * b.x;
+    }
+
+    [[nodiscard]] constexpr Vec2 perpendicular(Vec2 a) {
+        return {-a.z, a.x};
+    }
 
     [[nodiscard]] inline Vec2 rotate(Vec2 a, double r) {
         const double c = std::cos(r), s = std::sin(r);
-
-        return {.x = a.x * c - a.z * s, .z = a.x * s + a.z * c};
+        return {
+            .x = a.x * c - a.z * s,
+            .z = a.x * s + a.z * c
+        };
     }
 
     // A box (halfW x halfH) or a circle (radius). Zero inverse mass makes the body static.
@@ -68,7 +88,9 @@ namespace physics {
             sleepTimer = 0;
         }
 
-        [[nodiscard]] constexpr Vec2 velocityAt(Vec2 point) const { return v + perpendicular(point - p) * w; }
+        [[nodiscard]] constexpr Vec2 velocityAt(Vec2 point) const {
+            return v + perpendicular(point - p) * w;
+        }
 
         constexpr void applyImpulse(Vec2 impulse, Vec2 offset = {}) {
             wake();

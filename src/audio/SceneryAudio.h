@@ -50,18 +50,20 @@ struct SceneryMix {
 };
 
 class SceneryAudio {
-  public:
+public:
     void load(const std::filesystem::path &directory);
     void render(const SceneryMix &target, std::span<Stereo> output, int sampleRate);
 
-  private:
+private:
     void synthesizePortals();
+
     struct Track {
         std::vector<float> samples;
         float rate{};
         Stereo previous{};
         [[nodiscard]] float sample(double seconds) const;
     };
+
     std::array<Track, kSceneLoops> tracks_;
     double cursor_{};
 };

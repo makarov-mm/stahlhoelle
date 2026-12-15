@@ -13,7 +13,6 @@ struct CameraView {
 
 inline constexpr float kEyeHeight = 1.54f;  // above the feet
 inline constexpr float kTanHalfFov = .665f; // vertical
-
 inline constexpr float kMaxPitch = 1.48f; // radians
 
 inline void turnCamera(float &yaw, float &pitch, float dx, float dy, float sensitivity, bool invertY) {

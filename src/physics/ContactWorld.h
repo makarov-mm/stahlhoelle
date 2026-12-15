@@ -8,6 +8,7 @@
 #include <vector>
 
 class Checkpoint;
+
 namespace physics {
     // Resolves deck-plane contacts between circles and oriented boxes.
     class ContactWorld {

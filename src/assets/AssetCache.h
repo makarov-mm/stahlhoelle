@@ -16,6 +16,7 @@ struct AssetCache {
         std::vector<std::pair<unsigned, unsigned>> clips;
         auto operator<=>(const Key &) const = default;
     };
+
     struct Surface {
         std::uint32_t width{}, height{};
         std::vector<std::uint32_t> texels;
@@ -25,6 +26,7 @@ struct AssetCache {
             return result;
         }
     };
+
     struct Animation {
         Surface skin;
         std::vector<SharedMesh> meshes;
@@ -32,10 +34,12 @@ struct AssetCache {
         float gain = 1.5f;
         float reflectivity = .04f;
     };
+
     struct SceneryModel {
         SharedMesh mesh;
         Surface skin;
     };
+
     std::map<Key, Animation> models;
     std::map<std::string, Surface> panels;
     std::map<std::string, SceneryModel, std::less<>> scenery;
@@ -50,7 +54,7 @@ struct AssetCache {
         }
     }
 
-  private:
+private:
     std::filesystem::path root_;
     bool smooth_{};
 };

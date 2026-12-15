@@ -16,7 +16,9 @@
 template <typename Body> void parallelFor(std::size_t count, Body &&body, unsigned threads = 0) {
     if (threads == 0)
         threads = std::max(1u, std::thread::hardware_concurrency());
+
     const std::size_t workers = std::min<std::size_t>(count, threads);
+
     if (workers <= 1) {
         for (std::size_t i = 0; i < count; ++i)
             body(i);
@@ -26,6 +28,7 @@ template <typename Body> void parallelFor(std::size_t count, Body &&body, unsign
     std::atomic<std::size_t> next{0};
     std::exception_ptr failure;
     std::mutex failureGuard;
+
     const auto work = [&] {
         try {
             for (std::size_t i = next.fetch_add(1); i < count; i = next.fetch_add(1))
@@ -41,15 +44,19 @@ template <typename Body> void parallelFor(std::size_t count, Body &&body, unsign
     // The calling thread takes its share, so `workers - 1` threads are started.
     std::vector<std::thread> pool;
     pool.reserve(workers - 1);
+
     try {
         for (std::size_t i = 1; i < workers; ++i)
             pool.emplace_back(work);
     } catch (...) {
         // Out of threads: those that did start, and this one, still finish the loop.
     }
+
     work();
+
     for (std::thread &thread : pool)
         thread.join();
+    
     if (failure)
         std::rethrow_exception(failure);
 }

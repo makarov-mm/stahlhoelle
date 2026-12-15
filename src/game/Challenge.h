@@ -8,22 +8,69 @@ class Station;
 struct Scene;
 struct Loadout;
 
-enum class GameType { Survival, Blackout, Expedition, Daily, BossRush, Extraction, Infection, Deathmatch, Campaign };
-inline constexpr std::array kModes{"SURVIVAL",  "BLACKOUT",   "EXPEDITION", "DAILY CHALLENGE",
-                                   "BOSS RUSH", "EXTRACTION", "INFECTION",  "DEATHMATCH"};
-inline constexpr std::array kModeHints{"HOLD THE HALL - BUY SUPPLIES BETWEEN WAVES",
-                                       "E - SWITCH LIGHT OR RESTORE THREE RELAYS",
-                                       "CLEAR FLOORS - CHOOSE A PERK - ONE LIFE",
-                                       "ONE UTC MAP AND RULE SET FOR EVERYONE",
-                                       "FIVE ENCOUNTERS - ONE LIFE",
-                                       "E - LOOT LOCKS AND RETURN IN 12 MINUTES",
-                                       "SURVIVE OR INFECT THE CREW IN THREE MINUTES",
-                                       "CHOOSE TIME, BOTS AND DIFFICULTY"};
+enum class GameType {
+    Survival,
+    Blackout,
+    Expedition,
+    Daily,
+    BossRush,
+    Extraction,
+    Infection,
+    Deathmatch,
+    Campaign
+};
+
+inline constexpr std::array kModes {
+    "SURVIVAL",
+    "BLACKOUT",
+    "EXPEDITION",
+    "DAILY CHALLENGE",
+    "BOSS RUSH",
+    "EXTRACTION",
+    "INFECTION",
+    "DEATHMATCH"
+};
+
+inline constexpr std::array kModeHints {
+    "HOLD THE HALL - BUY SUPPLIES BETWEEN WAVES",
+    "E - SWITCH LIGHT OR RESTORE THREE RELAYS",
+    "CLEAR FLOORS - CHOOSE A PERK - ONE LIFE",
+    "ONE UTC MAP AND RULE SET FOR EVERYONE",
+    "FIVE ENCOUNTERS - ONE LIFE",
+    "E - LOOT LOCKS AND RETURN IN 12 MINUTES",
+    "SURVIVE OR INFECT THE CREW IN THREE MINUTES",
+    "CHOOSE TIME, BOTS AND DIFFICULTY"
+};
+
 static_assert(kModes.size() == static_cast<unsigned>(GameType::Campaign) && kModeHints.size() == kModes.size());
 
-enum class Modifier { Standard, Leech, FastHands, IronSkin };
-inline constexpr std::array kModifiers{"STANDARD", "LIFE STEAL", "FAST RELOAD", "ARMOUR REGEN"};
-enum class Perk { Leech, Reload, Repair, Armour, Supply, Ward, Vampire, Salvage, Pact, Overdrive, Count };
+enum class Modifier {
+    Standard,
+    Leech,
+    FastHands,
+    IronSkin
+};
+
+inline constexpr std::array kModifiers {
+    "STANDARD",
+    "LIFE STEAL",
+    "FAST RELOAD",
+    "ARMOUR REGEN"
+};
+
+enum class Perk {
+    Leech,
+    Reload,
+    Repair,
+    Armour,
+    Supply,
+    Ward,
+    Vampire,
+    Salvage,
+    Pact,
+    Overdrive,
+    Count
+};
 
 struct Challenge {
     GameType type = GameType::Campaign;
@@ -64,7 +111,7 @@ struct Challenge {
     [[nodiscard]] unsigned score() const;
     [[nodiscard]] std::vector<std::string> results() const;
 
-  private:
+private:
     void beginField(Station &);
     static void supply(Loadout &);
     void offerPerks();

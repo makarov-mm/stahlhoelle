@@ -12,7 +12,7 @@ class Station;
 struct ArenaRules {
     int minutes = 10, bots = 5, skill = 1;
     void change(int row, int direction);
-    std::vector<std::string> lines() const;
+    [[nodiscard]] std::vector<std::string> lines() const;
 };
 
 class Deathmatch {
@@ -48,7 +48,7 @@ class Deathmatch {
     std::optional<Vec3> playerSpawn;
     double remaining = duration;
 
-  private:
+private:
     friend struct DeathmatchCheck;
     [[nodiscard]] std::array<int, participants> standings() const;
     int active_ = participants, skill_ = 1;
@@ -92,7 +92,7 @@ class Deathmatch {
         bool find(const Scene &, Vec3 from, Vec3 to);
     };
     Vec3 searchGoal(const Scene &, int id, CandidateRoute &);
-    Vec3 searchLook(const Scene &, const Fighter &, int id) const;
+    [[nodiscard]] Vec3 searchLook(const Scene &, const Fighter &, int id) const;
     void bot(Station &, Scene &, int id, float dt);
     void collect(Station &, Scene &, float dt);
     std::array<Fighter, participants> fighters_{};

@@ -9,7 +9,7 @@
 #include <cstdint>
 
 class Effects {
-  public:
+public:
     // A fireball of about `radius` metres with sparks, wreckage and the smoke that is left of it.
     void shatter(Vec3 centre, bool ice);
     void crackCapsule(Scene &scene, Vec3 hit, Vec3 normal, bool mature);
@@ -23,7 +23,7 @@ class Effects {
     void bleed(Vec3 wound, Vec3 direction, WoundFluid fluid = WoundFluid::Blood);
     void track(Scene &, Vec3 feet, Vec3 velocity, float dt);
 
-  private:
+private:
     friend class Checkpoint;
     struct Puff {
         Vec3 at{}, velocity{};
