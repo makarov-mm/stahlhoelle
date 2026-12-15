@@ -39,6 +39,14 @@ ctest --test-dir build --output-on-failure
 open build/bin/Release/Stahlhoelle.app
 ```
 
+On macOS, **Settings → Upscaling → AUTO 30 FPS** targets 30 FPS in Live RT. New installations use Auto. On Metal, temporal upscaling uses a narrower reconstruction filter and slightly stronger output sharpening at reduced scales. Existing fixed scale preferences are preserved. Choose **NATIVE 100%** for one primary ray per output pixel. Auto uses GPU timings to adjust the trace resolution between 50% and 100% on each axis. Temporal reconstruction, menus and HUD use the full output size. The frame rate can fall below the target if the GPU reaches the lower limit.
+
+In Auto, Photo Mode, Path Trace and ordinary captures stay at native resolution. Add `--benchmark` to a Live RT capture to exercise adaptive scaling. The last scale is printed for each level. The benchmark ignores saved preferences.
+
+```sh
+build/bin/Release/Stahlhoelle.app/Contents/MacOS/Stahlhoelle --capture timing.bmp --benchmark --seed 173 --size 1920 1080 --frames 181 --level 1 --level 7 --level 9
+```
+
 For a reproducible offscreen frame, run the bundle executable directly:
 
 ```sh

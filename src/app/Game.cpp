@@ -1143,6 +1143,11 @@ void run(const Options &opt) {
         const bool computeTracer = settings.usesComputeBvh(renderCaps());
         state.flags = (state.flags & ~kComputeBvh) | (computeTracer ? kComputeBvh : 0u);
         FrameState renderState = state;
+#ifdef __APPLE__
+        // Keep stills reproducible and photo accumulation at full resolution in Auto.
+        if (renderState.renderScale == 0 && (pathTraced || photoMode || (capture && !opt.benchmark)))
+            renderState.renderScale = 100;
+#endif
         if (takePhotoSnapshot)
             renderState.flags |= kHudHidden;
         bool presented = false;
@@ -1182,6 +1187,10 @@ void run(const Options &opt) {
             ++count;
             if (capture && count == static_cast<unsigned>(opt.frames)) {
                 render->captureBmp(opt.capturePath(shot));
+#ifdef __APPLE__
+                if (opt.benchmark && settings.renderScale == 0 && !pathTraced)
+                    std::println("Auto 30 FPS | final trace scale {}%", renderState.renderScale);
+#endif
                 std::println("{} | {} x {} | {} frames | {} | {}", context->deviceName(), size.width, size.height,
                              count, pathTraced ? "path tracing" : "ray tracing",
                              computeTracer ? "compute BVH" : "hardware RT");
@@ -1220,8 +1229,8 @@ void run(const Options &opt) {
             const float elapsed = std::chrono::duration<float>(now - report).count();
             const auto effectiveAa = settings.effectiveAa();
             const std::wstring aaSuffix =
-                pathTraced ? (settings.renderScale < 100 ? std::format(L" / {}%", settings.renderScale) : L"")
-                : settings.renderScale < 100        ? std::format(L" / TSR {}%", settings.renderScale)
+                pathTraced ? (renderState.renderScale < 100 ? std::format(L" / {}%", renderState.renderScale) : L"")
+                : renderState.renderScale < 100     ? std::format(L" / TSR {}%", renderState.renderScale)
                 : effectiveAa == AntiAliasing::Taa  ? L" / TAA"
                 : effectiveAa == AntiAliasing::Fxaa ? L" / FXAA"
                                                     : L"";

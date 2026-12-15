@@ -150,6 +150,17 @@ vec3 resolveTemporal(ivec2 outPixel,ivec2 outSize,ivec2 traceSize,out vec3 resol
     vec2 lowPos=uv*vec2(traceSize);
     ivec2 centerLow=clamp(ivec2(floor(lowPos)),ivec2(0),traceSize-1);
 
+    bool upscaling=traceSize.x<outSize.x || traceSize.y<outSize.y;
+    float kernelFalloff=3.;
+    float sharpStrength=upscaling?.28:.16;
+#ifdef METAL_BACKEND
+    // At reduced trace resolution, favour the ray closest to each output pixel.
+    // Sharpen only the displayed image so contrast does not accumulate in history.
+    if(upscaling) {
+        kernelFalloff=4.5;
+        sharpStrength=.38;
+    }
+#endif
     vec3 m1=vec3(0.),m2=vec3(0.);
     vec3 cMin=vec3(1e9),cMax=vec3(-1e9);
     vec3 filteredYcc=vec3(0.);
@@ -179,7 +190,7 @@ vec3 resolveTemporal(ivec2 outPixel,ivec2 outSize,ivec2 traceSize,out vec3 resol
             vec2 delta=(vec2(q)+.5+hud.temporal.xy)-lowPos;
             float d2=dot(delta,delta);
             minDist2=min(minDist2,d2);
-            float w=exp(-3.0*d2);
+            float w=exp(-kernelFalloff*d2);
             filteredYcc+=sYcc*w;
             weightSum+=w;
 
@@ -197,7 +208,6 @@ vec3 resolveTemporal(ivec2 outPixel,ivec2 outSize,ivec2 traceSize,out vec3 resol
     bool isWeapon=nLen>1.5;
     bool isDynamic=nLen>.25 && nLen<.75;
     bool isReactive=closestGuide.w<0.;
-    bool upscaling=traceSize.x<outSize.x || traceSize.y<outSize.y;
 
     vec2 prevUv=uv;
     bool validHistory=hud.temporal.w>.5;
@@ -234,7 +244,6 @@ vec3 resolveTemporal(ivec2 outPixel,ivec2 outSize,ivec2 traceSize,out vec3 resol
     resolvedHdr=perceptualToHdr(resolvedPer);
 
     // Clamped local contrast-adaptive sharpening (display only, never fed back into historyOut).
-    float sharpStrength=upscaling?.28:.16;
     vec3 sharpenedPer=clamp(resolvedPer+(resolvedPer-crossSum*.25)*sharpStrength,
                             min(crossMin,resolvedPer),max(crossMax,resolvedPer));
     return perceptualToHdr(sharpenedPer);

@@ -1,4 +1,5 @@
 #include "render/metal/MetalRenderer.h"
+#include "render/metal/TraceScale.h"
 #include "platform/macos/Window.h"
 #include "render/Bvh.h"
 #include "storage/SaveSlots.h"
@@ -139,7 +140,10 @@ struct MetalRenderer::Impl {
     RenderScene renderScene;
     BvhScene bvh;
     id<MTLBuffer> vertices, indices, materials, skins, lamps, waves, bvhNodes, bvhTris, bvhInstances;
+    TraceScale traceScale;
+    double previousGpuEnd = 0;
     struct Frame {
+        unsigned autoScale{};
         id<MTLBuffer> hud, tlasUpload;
         id<MTLCommandBuffer> commands;
     };
@@ -304,7 +308,7 @@ void MetalRenderer::setVsync(bool on) {
         impl_->context.layer.displaySyncEnabled = on;
 }
 
-bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameState &state) {
+bool MetalRenderer::render(const CameraView &view, PixelSize size, FrameState &state) {
     if (!size.width || !size.height)
         return false;
     @autoreleasepool {
@@ -312,6 +316,15 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         auto &c = r.context;
         auto &frame = r.frames[frame_ % r.frames.size()];
         waitForCompletion(frame.commands);
+        const bool automatic = state.renderScale == 0;
+        if (automatic) {
+            // Metal overlaps successive command buffers. Count only the part of this
+            // buffer that extends the GPU timeline, excluding idle time between submissions.
+            const double start = std::max(frame.commands.GPUStartTime, r.previousGpuEnd);
+            const double end = frame.commands.GPUEndTime;
+            state.renderScale = r.traceScale.update(size, frame.autoScale, (end - start) * 1000.);
+            r.previousGpuEnd = end;
+        }
         frame.commands = nil;
         const PixelSize traceSize = scaledTraceSize(size, state.renderScale);
         if (!r.output || r.output.width != size.width || r.output.height != size.height) {
@@ -325,7 +338,9 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
         if (!r.accumulation || r.accumulation.width != traceSize.width || r.accumulation.height != traceSize.height) {
             r.accumulation = texture(c.device, MTLPixelFormatRGBA32Float, traceSize);
             r.guide = texture(c.device, MTLPixelFormatRGBA32Float, traceSize);
-            r.hasPreviousView = false;
+            // Temporal history and reprojection use output coordinates, even across Auto scale steps.
+            if (!automatic)
+                r.hasPreviousView = false;
             resetAccumulation();
         }
         if (c.layer)
@@ -432,6 +447,7 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, const FrameSt
             [cmd presentDrawable:drawable];
         }
         [cmd commit];
+        frame.autoScale = automatic ? state.renderScale : 0;
         frame.commands = cmd;
         r.previous = state;
         r.previousView = view;

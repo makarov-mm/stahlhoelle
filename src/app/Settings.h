@@ -57,7 +57,12 @@ struct Settings {
     bool computeBvh = false;    // prefer the software BVH compute tracer even where hardware RT works
     bool pathTraced = false;
     AntiAliasing antiAliasing = AntiAliasing::Taa;
-    int renderScale = 100;      // 100 (Native), 67 (Quality), 58 (Balanced), 50 (Performance)
+    // A positive scale is fixed. Metal can instead target 30 FPS in Live RT.
+#ifdef __APPLE__
+    int renderScale = 0;
+#else
+    int renderScale = 100;
+#endif
     // High model detail: subdivided, de-quantized character meshes and a second subdivision pass for weapons and
     // pickups; about twice the triangles of the whole scene and 1 GB more video memory.
     // Unset: on where the GPU has ample video memory. Takes effect when the levels are next built.

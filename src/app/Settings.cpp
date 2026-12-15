@@ -40,9 +40,15 @@ struct ScalePreset {
     std::string_view label;
 };
 constexpr std::array kScales{ScalePreset{50, "PERF 50%"}, ScalePreset{58, "BALANCED 58%"},
-                             ScalePreset{67, "QUALITY 67%"}, ScalePreset{100, "NATIVE 100%"}};
+                             ScalePreset{67, "QUALITY 67%"},
+#ifdef __APPLE__
+                             ScalePreset{0, "AUTO 30 FPS"},
+#endif
+                             ScalePreset{100, "NATIVE 100%"}};
 
 auto nearestScale(int value) {
+    if (value != 0)
+        value = std::clamp(value, 50, 100);
     return std::ranges::min_element(kScales, {}, [value](const ScalePreset &preset) {
         return std::abs(static_cast<long long>(value) - preset.percent);
     });

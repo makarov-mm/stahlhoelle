@@ -19,6 +19,9 @@
 #include "levels/rooms/CampaignRooms.h"
 #include "render/Bvh.h"
 #include "render/Hud.h"
+#ifdef __APPLE__
+#include "render/metal/TraceScale.h"
+#endif
 #include "storage/Checkpoint.h"
 #include "storage/Profile.h"
 #include "storage/Records.h"
@@ -1418,6 +1421,28 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     menuCapture.height == 600,
                 "Menu capture resolution ignored");
         Settings cfg;
+#ifdef __APPLE__
+        require(cfg.renderScale == 0 && !cfg.canAdjustAA() && cfg.effectiveAa() == AntiAliasing::Taa &&
+                    cfg.change(Settings::Upscaling, 1) && cfg.renderScale == 100 && cfg.canAdjustAA(),
+                "Metal Auto or native selection failed");
+        TraceScale budget;
+        const PixelSize hd{1920, 1080};
+        unsigned scale = budget.update(hd, 0, 0);
+        const unsigned initial = scale;
+        for (int i = 0; i < 8; ++i)
+            scale = budget.update(hd, scale, 40.);
+        require(scale < initial && scale >= 50, "Slow GPU did not reduce trace resolution");
+        for (int i = 0; i < 24; ++i) {
+            require(budget.update(hd, initial, 55.) == scale && budget.update(hd, scale, 28.) == scale,
+                    "Stale or in-budget samples changed resolution");
+        }
+        for (int i = 0; i < 160; ++i)
+            scale = budget.update(hd, scale, 15.);
+        require(scale == 100, "Trace resolution did not recover");
+        for (int i = 0; i < 160; ++i)
+            scale = budget.update(hd, scale, 100.);
+        require(scale == 50 && budget.update({800, 600}, scale, 100.) == 100, "Trace scale limits or resize failed");
+#endif
         Settings limits;
         limits.renderScale = std::numeric_limits<int>::min();
         limits.clamp();
@@ -1438,6 +1463,10 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Ray tracer toggle failed");
         require(cfg.change(Settings::AntiAliasingMode, -1) && cfg.antiAliasing == AntiAliasing::Fxaa,
                 "Anti-aliasing step failed");
+#ifdef __APPLE__
+        require(cfg.change(Settings::Upscaling, -1) && cfg.renderScale == 0 && !cfg.canAdjustAA(),
+                "Metal Auto selection failed");
+#endif
         require(cfg.change(Settings::Upscaling, -1) && cfg.renderScale == 67 && cfg.effectiveAa() == AntiAliasing::Taa,
                 "Upscaling step failed");
         // While upscaling (<100%) or path tracing is active, manual AA selection is locked to the working resolver.
