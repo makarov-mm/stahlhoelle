@@ -44,7 +44,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 22; // of the field list in Checkpoint::fields
+constexpr int kVersion = 23; // of the field list in Checkpoint::fields
 static_assert(kVersion == static_cast<int>(kLatestLayout) + 1);
 constexpr std::size_t kMaxSaveBytes = 8 * 1024 * 1024;
 
@@ -668,7 +668,8 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
                 pendingSpecimens.push_back({pod1, 2u, leap1, {-12.225f, 1.28f, 10.95f}});
         } else if (tag == "POD2" && !std::exchange(seenPod, true)) {
             std::size_t count = 0;
-            if (!(values >> count) || count == 0 || count > Scene::kMaxPods)
+            // Roaming specimens also use POD2 slots, independently of the open-pod bitmask.
+            if (!(values >> count) || count == 0 || count > rosterSize(format))
                 return false;
             pendingSpecimens.reserve(count);
             for (std::size_t k = 0; k < count; ++k) {

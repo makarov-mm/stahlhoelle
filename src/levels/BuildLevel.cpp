@@ -75,7 +75,7 @@ void fitPatrols(const Scene &scene) {
         if (s.kind == Kind::Rotfish)
             continue;
         const int room = spawnRooms[i];
-        const auto &breed = breedOf(s.kind);
+        const auto &breed = patrolBreed(s);
         const float radius = breed.halfWidth + .08f;
         const auto clear = [&](Vec3 at) {
             if (!sectors[room].contains(at.x, at.z, -radius))
@@ -96,7 +96,7 @@ void fitPatrols(const Scene &scene) {
             for (auto prior : stationed[room]) {
                 const auto delta = at - spawns[prior].post;
                 if (std::abs(delta.y) < 1.9f &&
-                    std::hypot(delta.x, delta.z) < radius + breedOf(spawns[prior].kind).halfWidth + .28f)
+                    std::hypot(delta.x, delta.z) < radius + patrolBreed(spawns[prior]).halfWidth + .28f)
                     return false;
             }
             for (const auto &prop : scene.props)

@@ -101,6 +101,9 @@ inline constexpr std::array<Breed, 3> kSpecimenBreeds{{
 }};
 // clang-format on
 inline constexpr auto &kCrawlerBreed = kSpecimenBreeds[kCrawler - 1];
+[[nodiscard]] constexpr const Breed &patrolBreed(const Spawn &spawn) {
+    return spawn.crawler ? kCrawlerBreed : breedOf(spawn.kind);
+}
 inline constexpr unsigned kSpecimenPictures = kSpecimenBreeds[0].pictures() + kSpecimenLeapClip.count * kSubFrames;
 [[nodiscard]] constexpr unsigned specimenPictureBase(Kind original, unsigned pod) {
     return breedOf(original).pictures() + pod * kSpecimenPictures;

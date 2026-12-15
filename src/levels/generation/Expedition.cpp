@@ -228,7 +228,7 @@ void setDifficulty(Difficulty skill, const Scene *scene) {
         float health = 0;
         int shells = 0;
         for (const auto i : levelPatrols[stage])
-            health += std::ceil(breedOf(spawns[i].kind).health * enemyHealthScale() / kShellDamage) * kShellDamage;
+            health += std::ceil(patrolBreed(spawns[i]).health * enemyHealthScale() / kShellDamage) * kShellDamage;
         for (std::size_t i = 0; i < pickups.size(); ++i)
             if (pickups[i].item == Item::Shells && sectors[pickupRooms[i]].level == stage)
                 ++shells;

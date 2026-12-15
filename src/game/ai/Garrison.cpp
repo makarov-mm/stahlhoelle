@@ -335,7 +335,7 @@ bool Garrison::releaseSpecimen(Scene &scene, int podRoom, Vec3 podCentre, Vec3 p
                 continue;
             const auto &spawn = spawns[i];
             const auto &enemy = enemies_[i];
-            if (spawn.portalGuard || spawn.kind == Kind::Rotfish)
+            if (spawn.portalGuard || spawn.kind == Kind::Rotfish || (spawn.crawler && !enemy.placed))
                 continue;
             const Vec3 curPos = enemy.placed ? enemy.position : spawn.post;
             const float dist = length(curPos - landing);
@@ -436,10 +436,12 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
     const int level = sectors[playerRoom].level;
     for (const std::size_t i : levelPatrols[level]) {
         const Spawn &spawn = spawns[i];
-        const Breed &breed = activeBreed(i);
         Enemy &enemy = enemies_[i];
         if (waves_ && !enemy.placed)
             continue;
+        if (!enemy.placed && spawn.crawler)
+            enemy.specimen = kCrawler;
+        const Breed &breed = activeBreed(i);
         if (!std::exchange(enemy.placed, true)) {
             const Vec3 along = spawn.beat - spawn.post;
             enemy.position = spawn.post;

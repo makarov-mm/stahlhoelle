@@ -34,6 +34,7 @@ void dressArchiveRoom(Builder &, int room);
 void dressCitadelRoom(Builder &, int room);
 
 void buildStairwell(Builder &, int room, const Palette &);
+void furnishStairwell(Builder &, int room, const Palette &, std::size_t firstCollider);
 void buildWholeCampaign(Builder &);
 void generateWholeCampaign(unsigned, Difficulty, std::span<const unsigned>);
 void indexCampaign(Difficulty);

@@ -305,7 +305,8 @@ enum class LayoutVersion : unsigned {
     Strongholds = 18,
     Pumpworks = 19,
     CastHouse = 20,
-    Storeys = 21
+    Storeys = 21,
+    StairPatrols = 22
 };
 constexpr auto layoutDoorCount(LayoutVersion v) {
     return v >= LayoutVersion::Storeys  ? doorCapacity
@@ -313,7 +314,7 @@ constexpr auto layoutDoorCount(LayoutVersion v) {
            : v >= LayoutVersion::Compound ? shapedDoorCount
                                           : previousDoorCount;
 }
-inline constexpr LayoutVersion kLatestLayout = LayoutVersion::Storeys;
+inline constexpr LayoutVersion kLatestLayout = LayoutVersion::StairPatrols;
 inline LayoutVersion currentLayout = kLatestLayout;
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
                       LayoutVersion version = kLatestLayout);

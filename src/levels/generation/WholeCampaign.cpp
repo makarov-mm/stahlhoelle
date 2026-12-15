@@ -366,6 +366,7 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
             }
         }
         spawns.reserve(2 * originalRosterSize);
+        std::array<int, kLevels> stairPosts{};
         for (std::size_t i = 0; i < originalRosterSize; ++i) {
             auto source = spawns[i];
             int id = sectorAt(source.post);
@@ -376,6 +377,23 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
                 id = sectorAt(source.post);
             }
             const auto &room = sectors[id];
+            // Reuse ordinary reinforcements without moving guards or changing the saved roster.
+            auto &post = stairPosts[room.level];
+            if (currentLayout >= LayoutVersion::StairPatrols && post < 2 * sector::stairsPerLevel) {
+                const int stair = sector::groundCount + room.level * sector::stairsPerLevel + post / 2;
+                const auto &hall = sectors[stair];
+                const bool upper = post % 2 != 0;
+                const unsigned pattern = seed + unsigned(stair);
+                const bool crawler = upper == bool(pattern & 1u);
+                const float side = upper == bool(pattern & 2u) ? 7.5f : -7.5f;
+                const Vec3 at = hall.centre() + Vec3{side, hall.base + (upper ? storeyPitch : 0.f), -3.f};
+                const auto &ranged = shooters[room.level];
+                const auto &roster = ranged.empty() ? pool : ranged;
+                const auto kind = crawler ? Kind::Dog : spawns[roster[pattern % roster.size()]].kind;
+                spawns.push_back({kind, at, at + Vec3{0, 0, 6}, false, crawler});
+                ++post;
+                continue;
+            }
             Vec3 at = source.post + Vec3{2.8f, 0, -1.8f}, beat = at + Vec3{-1.6f, 0, 1.8f};
             for (int j = 0; room.plots > 1 && j < room.plots; ++j) {
                 if (!room.hallPlots[j].contains(source.post.x, source.post.z) || !hasUpperDeck(id, j))
@@ -416,7 +434,10 @@ void buildWholeCampaign(Builder &b) {
     for (int id = 0; id < std::ssize(sectors); ++id) {
         const auto stage = sectors[id].level;
         if (sectors[id].stairwell) {
+            const auto firstCollider = b.scene.collision.size();
             buildStairwell(b, id, levelPalette(stage));
+            if (currentLayout >= LayoutVersion::StairPatrols)
+                furnishStairwell(b, id, levelPalette(stage), firstCollider);
             continue;
         }
         if (stage < levels::Reservoir && id == starts[stage])

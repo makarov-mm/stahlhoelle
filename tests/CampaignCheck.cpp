@@ -314,7 +314,7 @@ void checkVerticalPlay(Scene &scene) {
     for (int level = 0; level < kLevels; ++level) {
         float demand = 0;
         for (auto i : levelPatrols[level])
-            demand += std::ceil(breedOf(spawns[i].kind).health * enemyHealthScale() / damage);
+            demand += std::ceil(patrolBreed(spawns[i]).health * enemyHealthScale() / damage);
         for (const auto &pod : scene.pods)
             if (sectors[pod.room].level == level)
                 demand += std::ceil(specimenProfile(pod.room, pod.mature).health / damage);
@@ -379,22 +379,33 @@ void checkVerticalPlay(Scene &scene) {
         }
     }
 
-    // Physically walk a Player up and down a switchback stairwell (Floor 0 <-> Floor +1) and verify 3D HUD floor state.
-    {
-        const int stairRoom = sector::groundCount + 1; // Floor 0 <-> Floor +1 stairwell on level 1
+    // Walk both flights in both directions in every stairwell.
+    for (int stairRoom = sector::groundCount; stairRoom < sector::count; ++stairRoom) {
         const auto &st = sectors[stairRoom];
-        require(st.stairwell && st.storey == 0, "Unexpected stairwell index");
+        require(st.stairwell, "Unexpected stairwell index");
         const Vec3 c = st.centre();
         const float y0 = st.base, yMid = y0 + storeyPitch * .5f, y1 = y0 + storeyPitch;
+        int lower = 0, upper = 0, crawlers = 0;
+        for (auto i : levelPatrols[st.level]) {
+            if (spawnRooms[i] != stairRoom)
+                continue;
+            const auto &spawn = spawns[i];
+            lower += std::abs(spawn.post.y - y0) < .01f;
+            upper += std::abs(spawn.post.y - y1) < .01f;
+            crawlers += spawn.crawler;
+            require(std::abs(spawn.post.x - c.x) >= 7.f && spawn.beat.x == spawn.post.x &&
+                        spawn.post != spawn.beat && !spawn.portalGuard, "Unsafe stair patrol");
+        }
+        require(lower == 1 && upper == 1 && crawlers == 1, "Missing stair patrol");
         Player walker;
         const Vec3 lowLanding{c.x - 2.45f, y0, c.z - 5.5f};
         walker.arrive(lowLanding, 0);
         FrameState hudState{};
         hudState.room = stairRoom;
         const auto lowHud = hudPacket(walker.view(1), hudState, scene);
-        require(std::abs(lowHud.storey.x - 0.f) < .01f && std::abs(lowHud.storey.z + 1.f) < .01f &&
+        require(std::abs(lowHud.storey.x - st.storey) < .01f && std::abs(lowHud.storey.z + 1.f) < .01f &&
                     std::abs(lowHud.storey.w - 2.f) < .01f,
-                "3D HUD map did not report floor 0 and range -1..+2");
+                "3D HUD map did not report lower floor and range -1..+2");
 
         const auto walkTo = [&](Vec3 goal) {
             for (int tick = 0; tick < 650; ++tick) {
@@ -412,8 +423,9 @@ void checkVerticalPlay(Scene &scene) {
         walkTo({c.x + 2.45f, yMid, c.z + 4.4f});
         walkTo({c.x + 2.45f, y1, c.z - 5.5f});
         const auto highHud = hudPacket(walker.view(1), hudState, scene);
-        require(std::abs(highHud.storey.x - 1.f) < .01f && highHud.storey.y > .95f,
-                "3D HUD map did not switch active storey to floor +1");
+        require(std::abs(highHud.storey.x - (st.storey + 1)) < .01f &&
+                    std::abs(highHud.storey.y - (st.storey + 1)) < .05f,
+                "3D HUD map did not switch to upper floor");
         walkTo({c.x + 2.45f, yMid, c.z + 4.4f});
         walkTo({c.x - 2.45f, yMid, c.z + 4.4f});
         walkTo(lowLanding);
@@ -440,6 +452,18 @@ void checkVerticalPlay(Scene &scene) {
         require(hudPacket({}, state, scene).keyPin.w == 0, "Collected key still highlighted");
     }
 
+    Garrison sentries;
+    for (const auto &arrival : kArrivals) {
+        Combat combat;
+        sentries.tick(scene, arrival.feet, 0, combat);
+    }
+    const auto roaming = sentries.activeSpecimens();
+    require(roaming.size() == kLevels * sector::stairsPerLevel &&
+                std::ranges::all_of(roaming, [](const auto &sp) {
+                    return sp.variant == kCrawler && spawns[sp.slot].crawler;
+                }), "Missing free-roaming stair crawlers");
+    scene.collision = oldBoxes;
+    scene.placements = oldPoses;
     bool climbed = false, inverted = false, landed = false;
     for (const auto &pod : scene.pods) {
         if (pod.room == sector::intake || pod.mature)
@@ -1075,7 +1099,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 int crates = 0;
                 for (std::size_t i = 0; i < spawns.size(); ++i)
                     if (sectors[spawnRooms[i]].level == stage)
-                        demand += std::ceil(breedOf(spawns[i].kind).health * enemyHealthScale() / 28.f);
+                        demand += std::ceil(patrolBreed(spawns[i]).health * enemyHealthScale() / 28.f);
                 for (std::size_t i = 0; i < pickups.size(); ++i)
                     if (sectors[pickupRooms[i]].level == stage && pickups[i].item == Item::Shells)
                         ++crates;
@@ -1997,6 +2021,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds, cache);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Pumpworks, cache);
     checkOlderCheckpoint(scene, assets, seed, LayoutVersion::CastHouse, cache);
+    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Storeys, cache);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }

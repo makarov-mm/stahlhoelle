@@ -24,6 +24,7 @@ struct Spawn {
     Kind kind;
     Vec3 post, beat;
     bool portalGuard{};
+    bool crawler{};
 };
 
 enum class Item {

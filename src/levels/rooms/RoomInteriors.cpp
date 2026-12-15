@@ -313,7 +313,7 @@ bool available(const Builder &b, const Frame &f, std::size_t firstCollider, cons
     const auto overlaps = [&](Vec3 p, float margin) {
         return p.x + margin > lo.x && p.x - margin < hi.x && p.z + margin > lo.z && p.z - margin < hi.z;
     };
-    const float F = sectors[b.room].base;
+    const float F = sectors[b.room].stairwell ? f.origin.y : sectors[b.room].base;
     for (const auto &box : std::span(b.scene.collision).subspan(firstCollider)) {
         if (box.lo.y < F + 2.85f && box.hi.y > F + .15f && box.hi.x > lo.x && box.lo.x < hi.x &&
             box.hi.z > lo.z && box.lo.z < hi.z)
@@ -410,6 +410,31 @@ void furnishHallFloor(Builder &b, const Sector &s, const Palette &p, std::size_t
     }
 }
 } // namespace
+
+void furnishStairwell(Builder &b, int room, const Palette &p, std::size_t firstCollider) {
+    const auto &s = sectors[room];
+    // Only the two outer wall strips. Leave the entire stair core and both approaches clear.
+    unsigned variant = campaignSeed + unsigned(room);
+    for (float y : {s.base, s.base + storeyPitch}) {
+        for (Side side : {Side::xLo, Side::xHi}) {
+            const auto wall = wallFrame(room, side);
+            if (std::abs(wall.origin.x - s.centre().x) < 12.f)
+                continue;
+            const float offset = (variant & 1u) ? 6.7f : -6.7f;
+            for (float z : {offset, -offset}) {
+                const Frame f = facing(wall.at(z, y, 0), wall.n);
+                if (!available(b, f, firstCollider, {}))
+                    continue;
+                serviceBench(b, f, variant);
+                b.box(p.trim, f.at(0, 3.35f, .32f), f.size(3.3f, .16f, .64f));
+                b.box(p.lamp, f.at(0, 3.26f, .41f), f.size(2.85f, .04f, .24f));
+                b.light(f.at(0, 3.05f, 1.08f), p.light * .56f, .48f);
+                break;
+            }
+            ++variant;
+        }
+    }
+}
 
 void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::size_t firstCollider) {
     b.group(room);
