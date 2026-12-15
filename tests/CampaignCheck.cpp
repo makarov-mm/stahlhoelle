@@ -2003,6 +2003,14 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
 // Isolate a duel inside the generated geometry; movement, weapon reports and decisions run normally.
 struct DeathmatchCheck {
+    static std::size_t reservePickup(Deathmatch &match, Item item) {
+        const auto it = std::ranges::find_if(match.supplies_, [&](auto i) { return pickups[i].item == item; });
+        require(it != match.supplies_.end(), "Missing arena weapon");
+        // A bot can spawn within pickup range. Make this item available on the first step after the zero-time spawn.
+        match.refill_[it - match.supplies_.begin()] = .01f;
+        return *it;
+    }
+
     static void infection(Scene &scene, int level, unsigned seed) {
         Station game;
         game.match.emplace(scene, level, seed);
@@ -2278,6 +2286,7 @@ void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int lev
     Player player;
     game.match.emplace(scene, level, seed);
     auto &match = *game.match;
+    const auto item = DeathmatchCheck::reservePickup(match, Item::Nailgun);
     game.tick(scene, kArrivals[level].feet, 0);
     if (level == levels::Reservoir) {
         const auto &hall = scene.pump;
@@ -2313,11 +2322,9 @@ void checkDeathmatch(const std::filesystem::path &assets, unsigned seed, int lev
     Checkpoint checkpoint(slot.dir);
     require(!checkpoint.save(player, game) && !std::filesystem::exists(slot.dir / "base.sav"),
             "Arena overwrote campaign");
-    const auto item = std::ranges::find_if(
-        pickups, [&](const Pickup &p) { return scene.arenaRooms[sectorAt(p.at)] && sectors[sectorAt(p.at)].level == level && p.item == Item::Nailgun; });
-    require(item != pickups.end(), "Missing arena weapon");
-    const auto itemSlot = scene.slots.items + static_cast<unsigned>(item - pickups.begin());
-    player.arrive(item->at, 0);
+    const auto itemSlot = scene.slots.items + static_cast<unsigned>(item);
+    require(!game.loadout.owned[static_cast<unsigned>(Weapon::Nailgun)], "Arena weapon already owned at spawn");
+    player.arrive(pickups[item].at, 0);
     game.tick(scene, player.position(), .01f);
     require(game.loadout.owned[static_cast<unsigned>(Weapon::Nailgun)] && !scene.placements[itemSlot].shown,
             "Arena pickup failed");

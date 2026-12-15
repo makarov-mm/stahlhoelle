@@ -16,13 +16,17 @@ bool rect(vec2 p,vec2 origin,vec2 size) { vec2 q=p-origin;return q.x>=0.&&q.y>=0
 int rowLength(int row) { return int(hud.lengths[row/4][row%4]); }
 // Whether dot `g` of text row `row` is inked. A character takes eight dots, the eighth being the gap.
 bool inked(ivec2 g,int row) {
-    if(g.x<0||g.y<0||g.y>6||g.x>=rowLength(row)*8||g.x%8>6)return false;
-    int j=g.x/8;
-    uint ch=hud.text[row*int(kTextRowWords)+j/4][j%4];
-    if(ch<32u||ch>=32u+uint(heavy.length()))return false;
-    uvec2 bits=heavy[ch-32u];
-    uint word=g.y<4?bits.x:bits.y;
-    return ((word>>uint(24-8*(g.y%4)+7-g.x%8))&1u)!=0u;
+    // Unsigned bounds also reject negative neighbours. Keep the repeated glyph lookup
+    // compact when the Metal compiler inlines it for every edge of every text row.
+    uvec2 dotPos=uvec2(g);
+    uint column=dotPos.x%8u;
+    if(any(greaterThanEqual(uvec3(dotPos,column),uvec3(uint(rowLength(row))*8u,7u,7u))))return false;
+    uint j=dotPos.x/8u;
+    uint ch=hud.text[uint(row)*kTextRowWords+j/4u][j%4u];
+    uint index=ch-32u;
+    uvec2 bits=heavy[index<uint(heavy.length())?index:0u];
+    uint word=dotPos.y<4u?bits.x:bits.y;
+    return ((word>>(31u-8u*(dotPos.y%4u)-column))&1u)!=0u;
 }
 // Text row `row` with its top left corner at `origin`, in dots of `scale` pixels. The letters are shaded from
 // top to bottom, lit on their upper left edges, shaded on the lower right ones and outlined in black, like
