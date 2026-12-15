@@ -1,4 +1,5 @@
 #include "platform/windows/Window.h"
+#include "platform/windows/resource.h"
 #include "ui/Localization.h"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
         .cbSize = sizeof(WNDCLASSEXW),
         .lpfnWndProc = windowProc,
         .hInstance = instance_,
+        .hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(IDI_STAHLHOELLE)),
         .hCursor = LoadCursorW(nullptr, IDC_ARROW),
         .hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)), // not white while the game loads
         .lpszClassName = kClassName,

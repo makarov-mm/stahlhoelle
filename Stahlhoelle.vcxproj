@@ -70,7 +70,7 @@ if errorlevel 1 exit /b 1
     <ClCompile>
       <Optimization>Disabled</Optimization>
       <DebugInformationFormat>OldStyle</DebugInformationFormat>
-      <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
     </ClCompile>
     <Link>
       <GenerateDebugInformation>true</GenerateDebugInformation>
@@ -290,6 +290,9 @@ if errorlevel 1 exit /b 1
     <None Include="shaders\display.comp" />
     <None Include="compile_shaders.bat" />
     <None Include="README.md" />
+    <ClInclude Include="src\platform\windows\resource.h" />
+    <Image Include="src\platform\windows\Stahlhoelle.ico" />
+    <ResourceCompile Include="src\platform\windows\Stahlhoelle.rc" />
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -185,6 +185,9 @@
     <ClInclude Include="src\physics\ContactWorld.h"><Filter>src\physics</Filter></ClInclude>
     <ClInclude Include="src\platform\Input.h"><Filter>src\platform</Filter></ClInclude>
     <ClInclude Include="src\platform\windows\Window.h"><Filter>src\platform\windows</Filter></ClInclude>
+    <ClInclude Include="src\platform\windows\resource.h"><Filter>src\platform\windows</Filter></ClInclude>
+    <Image Include="src\platform\windows\Stahlhoelle.ico"><Filter>src\platform\windows</Filter></Image>
+    <ResourceCompile Include="src\platform\windows\Stahlhoelle.rc"><Filter>src\platform\windows</Filter></ResourceCompile>
     <ClInclude Include="src\render\Bvh.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="src\render\Hud.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="src\render\RenderScene.h"><Filter>src\render</Filter></ClInclude>
