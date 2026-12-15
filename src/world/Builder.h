@@ -76,6 +76,7 @@ enum Finish {
 class Builder {
   public:
     Scene scene;
+    std::array<unsigned, sector::count> terminalCounts{};
     int room = 0;
 
     // `other` is the far sector of geometry that two sectors share; `slot` and `centre` feed the motion.

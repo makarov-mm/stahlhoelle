@@ -49,7 +49,10 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
         gpu::InstanceData &data = instanceData.back();
         if (m == gpu::kInterlock)
             data.albedo.x = float(instance.motionIndex);
-        if (m == gpu::kTerminal || m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
+        // A terminal carries its centre and the text offset in place of colour and reflectivity.
+        if (m == gpu::kTerminal)
+            data.albedo = toVec4(instance.pivot, float(instance.motionIndex));
+        if (m == gpu::kPlanet || m == gpu::kDawn || m == gpu::kStarfield)
             data.albedo = toVec4(instance.pivot);
     }
 }

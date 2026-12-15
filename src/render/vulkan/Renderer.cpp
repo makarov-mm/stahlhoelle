@@ -261,7 +261,7 @@ void Renderer::createPipeline(const std::filesystem::path &shaderDirectory) {
         Binding{gpu::kBindingVertices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, hitStages},
         Binding{gpu::kBindingIndices, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, hitStages},
         Binding{gpu::kBindingInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, hitStages},
-        Binding{gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, hitStages},
+        Binding{gpu::kBindingSkins, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, hitStages | traceStages},
         Binding{gpu::kBindingBvhNodes, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
         Binding{gpu::kBindingBvhTris, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},
         Binding{gpu::kBindingBvhInstances, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT},

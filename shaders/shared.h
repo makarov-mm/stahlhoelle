@@ -50,6 +50,7 @@ struct FrameConstants {
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
     uvec4 state;    // x: flags (PT / help / HUD off / map); y: brightness %; z: crosshair style; w: TLAS root node
 };
+CONSTANT uint kTerminalColumns=20u, kTerminalRows=3u; // four ASCII characters per word in the skin buffer
 CONSTANT uint kMapRooms=64u, kMapDoors=80u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
 CONSTANT uint kTextRows=64u, kTextRowWords=12u;
@@ -75,7 +76,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
                                 // rows of the menu
     uvec4 counts;               // rooms on the map, doors on the map, flashes, 1 if the player is dead
     vec4 guards[4]; // x,z on the map, marker height, visible
-    vec4 terminal; // xyz selected display, w diagnostics page
+    vec4 terminal; // xyz selected display, w log page
     vec4 portal; // x: world X, y: level index, z: world Y centre, w: active
     vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
     vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid

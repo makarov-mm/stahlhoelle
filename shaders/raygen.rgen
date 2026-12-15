@@ -4,6 +4,7 @@
 #include "common.glsl"
 layout(location=0) rayPayloadEXT HitPayload hit;
 layout(location=1) rayPayloadEXT uint shadowed;
+layout(set = 0, binding = kBindingSkins, std430) readonly buffer Skins { uint texels[]; };
 #include "trace.glsl"
 HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
     traceRayEXT(scene,gl_RayFlagsOpaqueEXT,mask,0,0,0,o,eps,d,140.,0);

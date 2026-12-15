@@ -47,6 +47,22 @@ void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
+void checkTerminals(const Scene &scene) {
+    constexpr unsigned pageWords = gpu::kTerminalColumns * gpu::kTerminalRows / 4;
+    for (const Instance &part : scene.instances) {
+        if (part.material != gpu::kTerminal)
+            continue;
+        const auto offset = part.motionIndex;
+        require(offset + 2 * pageWords <= scene.texels.size(), "Missing terminal pages");
+        const auto words = std::span{scene.texels}.subspan(offset, 2 * pageWords);
+        require(!std::ranges::equal(words.first(pageWords), words.last(pageWords)), "Duplicate terminal pages");
+        std::string heading;
+        for (unsigned i = 0; i < gpu::kTerminalColumns; ++i)
+            heading += char((words[i / 4] >> (8 * (i % 4))) & 255);
+        const auto &room = sectors[part.firstRoom];
+        require(heading.substr(0, heading.find_last_not_of(' ') + 1) == room.name, "Wrong terminal sector");
+    }
+}
 void checkSceneryAudio(const Scene &scene, const std::filesystem::path &assets) {
     SceneryAudio audio;
     audio.load(assets / "sounds" / "scenery");
@@ -836,6 +852,7 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
         const auto placements = scene.placements;
         const auto started = std::chrono::steady_clock::now();
         loadLevelView(scene, assets, {}, true, {level, &cache});
+        checkTerminals(scene);
         const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
         require(scene.loadedLevel == level && campaignRolls == originalRolls && scene.placements == placements,
                 "Loading another floor overwrote the running campaign");
@@ -1115,6 +1132,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     require(steppedOrientations.all(), "Missing stepped outlines across the seed sample");
     generateCampaign(seed, Difficulty::Normal);
     auto scene = buildBase(assets);
+    checkTerminals(scene);
     checkSceneryAudio(scene, assets);
     checkVerticalPlay(scene);
     for (int level = 0; level < kLevels; ++level) {

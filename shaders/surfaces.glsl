@@ -134,31 +134,37 @@ vec3 lampEnergy(Lamp lamp){float opening=lamp.gate.x==0u?1.:smoothstep(0.,1.,hud
     return lamp.energy.rgb*opening*(lamp.energy.w>0.?flicker(frame.effects.x,lamp.energy.w):1.);}
 // The sky materials carry the centre of their window in the albedo, a door lamp the number of its door.
 #include "lettering.h"
-// Fixed-width status messages scroll through the same five-by-seven font as the wall signs.
+// A steady heading and two lines of text fit the pane without clipping or scrolling.
 vec3 terminalImage(HitPayload h,vec3 p) {
-    // Use the physical front of the pane on both sides: its lettering reads in reverse from behind.
     vec3 n=h.frontFace!=0u?h.normal:-h.normal, local=p-h.albedo;
-    vec2 uv=vec2(dot(local,vec3(n.z,0.,-n.x)), -local.y)+vec2(.84,.235);
-    vec2 pix=uv*72.;
-    bool diagnostics=distance(h.albedo,hud.terminal.xyz)<.035 && hud.terminal.w>.5;
-    const uint message[32]=uint[](83,89,83,32,79,78,76,73,78,69,32,32,32,32,32,32,
-        68,73,65,71,32,66,85,83,32,79,75,32,32,32,32,32);
-    pix.y+=mod(frame.effects.x*(diagnostics?6.:3.),9.);
-    ivec2 cell=ivec2(floor(pix/vec2(6.,9.)));
-    ivec2 dotAt=ivec2(mod(floor(pix),vec2(6.,9.)));
-    int line=(cell.y+int(floor(frame.effects.x*(diagnostics?6.:3.)/9.)))%5;
-    uint ch=cell.x<16?message[(diagnostics?16:0)+clamp(cell.x,0,15)]:
-        uint(48+((line*7+cell.x*3+int(abs(h.albedo.z)))%10));
-    uvec2 bits=glyphs[ch-32u];
-    uint row=(dotAt.y<4?bits.x:bits.y)>>(5*(dotAt.y%4));
-    bool ink=dotAt.x<5 && dotAt.y<7 && (row&(16u>>dotAt.x))!=0u;
-    float filterWidth=(1.-smoothstep(8.,30.,h.t));
-    return vec3(.024,.043,.039)+(diagnostics?vec3(1.,.61,.17):vec3(.22,.91,.64))*
-        mix(.12,ink?1.:.018,filterWidth);
+    vec2 uv=vec2(dot(local,vec3(n.z,0.,-n.x)), -local.y);
+    bool logPage=distance(h.albedo,hud.terminal.xyz)<.035 && hud.terminal.w>.5;
+    vec3 tint=logPage?vec3(1.,.61,.17):vec3(.22,.91,.64);
+    vec3 base=vec3(.018,.034,.032)+tint*.018;
+    // Leave room above the body for a rule under the heading.
+    vec2 pix=uv*78.+vec2(3.*float(kTerminalColumns)-.5,13.5);
+    float ink=0.;
+    if (pix.x>=0. && pix.x<6.*float(kTerminalColumns) && pix.y>=0.) {
+        if(abs(pix.y-9.)<.5) ink=.35;
+        if(pix.y>=9.) pix.y-=2.;
+        uvec2 cell=uvec2(pix)/uvec2(6,9);
+        uvec2 dotAt=uvec2(pix)%uvec2(6,9);
+        if(cell.y<kTerminalRows && dotAt.x<5u && dotAt.y<7u) {
+            uint line=cell.y+(logPage?kTerminalRows:0u);
+            uint index=line*kTerminalColumns+cell.x;
+            uint word=texels[uint(h.reflectivity)+index/4u];
+            uint ch=(word>>(8u*(index%4u)))&255u;
+            uvec2 bits=glyphs[clamp(ch,32u,90u)-32u];
+            uint row=(dotAt.y<4u?bits.x:bits.y)>>(5u*(dotAt.y%4u));
+            if((row&(16u>>dotAt.x))!=0u) ink=cell.y==0u?1.2:.88;
+        }
+    }
+    return base+tint*mix(ink,.12,smoothstep(8.,30.,h.t));
 }
 void compositeTerminal(HitPayload h,vec3 p,inout vec3 sum,inout vec3 weight) {
     sum+=weight*terminalImage(h,p);
-    weight*=vec3(.25,.36,.33);
+    // Desks often face glass. Keep the reflected lettering behind the pane faint.
+    weight*=vec3(.025,.038,.035);
 }
 vec3 emission(HitPayload h,vec3 p,vec3 d) {
     uint m=h.material;

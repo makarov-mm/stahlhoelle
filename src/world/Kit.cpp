@@ -1,5 +1,6 @@
 // Parts shared by the sectors: shells, doors, cover, stairs, lamps and machinery.
 #include "world/Builder.h"
+#include "levels/Terminal.h"
 
 #include <algorithm>
 #include <vector>
@@ -400,7 +401,25 @@ void desk(Builder &b, const Frame &front, Finish display) {
     b.box(Iron, front.at(0, .965f, -.25f), front.size(1.85f, .07f, .06f));
     const Vec3 screen = front.at(0, 1.24f, -.25f);
     b.scene.terminals.push_back(screen);
-    b.group(b.room, Motion::Fixed, -1, 0, screen);
+    // Fixed monitors use the group slot for their text offset. Store both pages with the level's
+    // immutable textures, so switching pages needs only the selected screen in the HUD packet.
+    const auto offset = static_cast<unsigned>(b.scene.texels.size());
+    if (b.scene.includes(b.room)) {
+        const auto report = terminal::report(b.room, b.terminalCounts[b.room]++);
+        const std::array lines{sectors[b.room].name, report.status, report.detail, report.heading, report.note, report.end};
+        static_assert(lines.size() == 2 * gpu::kTerminalRows && gpu::kTerminalColumns % 4 == 0);
+        for (auto line : lines) {
+            for (unsigned x = 0; x < gpu::kTerminalColumns; x += 4) {
+                unsigned word = 0;
+                for (unsigned i = 0; i < 4; ++i) {
+                    const unsigned ch = x + i < line.size() ? line[x + i] : ' ';
+                    word |= ch << (8 * i);
+                }
+                b.scene.texels.push_back(word);
+            }
+        }
+    }
+    b.group(b.room, Motion::Fixed, -1, offset, screen);
     const Vec3 right = front.u * .85f, up{0, .24f, 0};
     b.quad(Terminal, screen - right - up, screen + right - up, screen + right + up, screen - right + up);
     b.group(b.room);
