@@ -27,7 +27,9 @@ MAT_FLESH_GORE = 7   # Visceral organic gore / biomechanical chitin
 MAT_GLOW_AMBER = 8   # Emissive molten amber / muzzle flash / rocket exhaust / tritium
 MAT_GLOW_CYAN = 9    # Emissive arc-cyan / jade sight / plasma coil
 MAT_GLOW_CRIMSON = 10 # Emissive crimson laser / ward rune / armed grenade beacon
-MAT_GLOW_VIOLET = 11 # Emissive eldritch violet homing spore core
+MAT_GLOW_VIOLET = 11  # Emissive eldritch violet homing spore core
+MAT_CRIMSON_PAINT = 12 # Weathered industrial hazard crimson enamel / shell hull
+MAT_WHITE_ENAMEL = 13  # Medical white ceramic-enamel trauma casing
 
 
 def make_arsenal_shader(silver_mode: bool = False):
@@ -112,6 +114,22 @@ def make_arsenal_shader(silver_mode: bool = False):
         t = np.clip(0.25 + 0.48 * ridge + 0.34 * sb.smoothstep_np(-0.1, 0.45, curv), 0.0, 1.0)
         rgb[m] = (fl_lo[None, None, :] * (1.0 - t[:, :, None]) + fl_hi[None, None, :] * t[:, :, None])[m]
         height[m] = (0.40 + 0.42 * ridge + 0.10 * fbm_f)[m]
+
+        # 12: Hazard crimson enamel paint with chipped steel edge wear
+        m = mat == MAT_CRIMSON_PAINT
+        cr_lo = np.array([0.24, 0.028, 0.025], dtype=np.float32)
+        cr_hi = np.array([0.66, 0.11, 0.085], dtype=np.float32)
+        t = np.clip(0.32 + 0.28 * fbm_m + 0.48 * edge_wear, 0.0, 1.0)
+        rgb[m] = (cr_lo[None, None, :] * (1.0 - t[:, :, None]) + cr_hi[None, None, :] * t[:, :, None])[m]
+        height[m] = (0.48 + 0.20 * fbm_m + 0.20 * edge_wear)[m]
+
+        # 13: Clean weathered medical white / light-grey ceramic enamel
+        m = mat == MAT_WHITE_ENAMEL
+        wh_lo = np.array([0.44, 0.47, 0.49], dtype=np.float32)
+        wh_hi = np.array([0.84, 0.86, 0.88], dtype=np.float32)
+        t = np.clip(0.45 + 0.25 * fbm_m + 0.35 * edge_wear, 0.0, 1.0)
+        rgb[m] = (wh_lo[None, None, :] * (1.0 - t[:, :, None]) + wh_hi[None, None, :] * t[:, :, None])[m]
+        height[m] = (0.52 + 0.16 * fbm_m + 0.16 * edge_wear)[m]
 
         # Multi-ray AO & curvature shading
         shade = np.clip(0.24 + 0.76 * ao, 0.12, 1.0) * np.clip(1.0 + 0.16 * curv, 0.78, 1.15)
@@ -1259,14 +1277,296 @@ def build_items_and_ordnance(out_dir: pathlib.Path) -> None:
     sb.export_smd2_animated(gib_obj, out_dir / "zom_gib.mdl", 512, silver_shader, frame_count=1)
 
 
+def build_pickups_props_and_exhibits(out_dir: pathlib.Path) -> None:
+    """Build all 14 formerly primitive pickups, ammo crates, keycards, plasma bolts, barrels/crates, and exhibits."""
+    shader = make_arsenal_shader(silver_mode=False)
+
+    # 1. Trauma Medkit Case (`item_health.mdl`, ~0.60 x 0.45 x 0.34 m on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.185, 0.0), (0.58, 0.33, 0.29), MAT_WHITE_ENAMEL, bevel=0.026, bevel_segments=3)
+    add_beveled_box(bm, ml, (0.0, 0.175, 0.0), (0.60, 0.075, 0.31), MAT_GUNMETAL, bevel=0.010)
+    for sx in (-0.25, 0.25):
+        add_beveled_box(bm, ml, (sx, 0.19, 0.0), (0.075, 0.355, 0.325), MAT_GUNMETAL, bevel=0.014, bevel_segments=2)
+        add_beveled_box(bm, ml, (sx, 0.372, 0.0), (0.056, 0.016, 0.25), MAT_GLOW_CYAN, bevel=0.004)
+        for sz in (-0.145, 0.145):
+            add_cylinder(bm, ml, (sx, 0.08, sz), (sx, 0.29, sz), 0.018, 0.018, MAT_BLACK_POLY, sides=12)
+    # Contoured ergonomic carry handle + heavy clasps
+    sb.sweep_tube(
+        bm, ml,
+        [(-0.12, 0.35, 0.0), (-0.11, 0.43, 0.0), (0.0, 0.445, 0.0), (0.11, 0.43, 0.0), (0.12, 0.35, 0.0)],
+        0.022, 0.022, MAT_BLACK_POLY, steps=12, sides=12,
+    )
+    for sx in (-0.15, 0.15):
+        for side in (-1.0, 1.0):
+            add_beveled_box(bm, ml, (sx, 0.175, side * 0.155), (0.048, 0.095, 0.022), MAT_CHROME, bevel=0.005)
+    # Recessed ECG vitals monitor & glowing cyan heartbeat trace on both faces
+    for side in (-1.0, 1.0):
+        zf = side * 0.150
+        add_beveled_box(bm, ml, (0.0, 0.19, zf), (0.38, 0.195, 0.022), MAT_BLACK_POLY, bevel=0.008)
+        pts = [
+            (-0.155, 0.18, zf + side * 0.012), (-0.085, 0.18, zf + side * 0.012),
+            (-0.055, 0.215, zf + side * 0.012), (-0.025, 0.135, zf + side * 0.012),
+            (0.012, 0.255, zf + side * 0.012), (0.048, 0.145, zf + side * 0.012),
+            (0.082, 0.18, zf + side * 0.012), (0.155, 0.18, zf + side * 0.012),
+        ]
+        sb.sweep_tube(bm, ml, pts, 0.010, 0.010, MAT_GLOW_CYAN, steps=16, sides=8)
+    obj = finish_obj(bm, "ItemHealth", target_tris=2400)
+    sb.export_smd2_animated(obj, out_dir / "item_health.mdl", 512, shader, frame_count=1)
+
+    # 2. Shotgun Shells Tactical Case (`ammo_shells.mdl`, on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.11, 0.0), (0.44, 0.22, 0.31), MAT_OLIVE, bevel=0.018, bevel_segments=2)
+    add_beveled_box(bm, ml, (0.0, 0.11, 0.0), (0.452, 0.052, 0.32), MAT_GOLD, bevel=0.006)
+    add_beveled_box(bm, ml, (0.0, 0.215, 0.0), (0.40, 0.03, 0.27), MAT_BLACK_POLY, bevel=0.006)
+    # Tilted open armoured lid at back (-Z)
+    add_beveled_box(bm, ml, (0.0, 0.31, -0.155), (0.44, 0.21, 0.036), MAT_OLIVE, bevel=0.010, rot_euler=(-0.38, 0.0, 0.0))
+    # 8 brass-rimmed 12-gauge crimson shells in 2x4 rack
+    for row, rz in enumerate((-0.058, 0.058)):
+        for col in range(4):
+            rx = -0.126 + col * 0.084
+            h_top = 0.335 if (row + col) % 3 != 0 else 0.305
+            add_cylinder(bm, ml, (rx, 0.21, rz), (rx, 0.248, rz), 0.028, 0.028, MAT_BRASS, sides=16)
+            add_cylinder(bm, ml, (rx, 0.205, rz), (rx, 0.214, rz), 0.031, 0.031, MAT_BRASS, sides=16)
+            add_cylinder(bm, ml, (rx, 0.248, rz), (rx, h_top, rz), 0.0265, 0.026, MAT_CRIMSON_PAINT, sides=16, rings=3, corrugate=0.03)
+            add_cylinder(bm, ml, (rx, h_top, rz), (rx, h_top + 0.005, rz), 0.024, 0.019, MAT_BLACK_POLY, sides=14)
+    obj = finish_obj(bm, "AmmoShells", target_tris=2400)
+    sb.export_smd2_animated(obj, out_dir / "ammo_shells.mdl", 512, shader, frame_count=1)
+
+    # 3. Perforator Nailgun Flechette Crate (`ammo_nails.mdl`, on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.125, 0.0), (0.44, 0.25, 0.31), MAT_GUNMETAL, bevel=0.018, bevel_segments=2)
+    for sx in (-0.15, 0.0, 0.15):
+        add_beveled_box(bm, ml, (sx, 0.125, 0.0), (0.036, 0.262, 0.324), MAT_BLACK_POLY, bevel=0.006)
+    for side in (-1.0, 1.0):
+        add_beveled_box(bm, ml, (0.0, 0.13, side * 0.158), (0.34, 0.032, 0.012), MAT_GLOW_CYAN, bevel=0.003)
+    # Twin feed guide rails + 10 gleaming steel flechette spikes standing in feed belt
+    add_beveled_box(bm, ml, (0.0, 0.255, 0.0), (0.38, 0.032, 0.18), MAT_BLACK_POLY, bevel=0.006)
+    for row, rz in enumerate((-0.045, 0.045)):
+        for col in range(5):
+            nx = -0.136 + col * 0.068
+            add_cylinder(bm, ml, (nx, 0.255, rz), (nx, 0.345, rz), 0.013, 0.012, MAT_CHROME, sides=12)
+            add_cylinder(bm, ml, (nx, 0.345, rz), (nx, 0.395, rz), 0.012, 0.0015, MAT_CHROME, sides=12)
+            add_cylinder(bm, ml, (nx, 0.268, rz), (nx, 0.285, rz), 0.016, 0.016, MAT_BRASS, sides=12)
+    obj = finish_obj(bm, "AmmoNails", target_tris=2400)
+    sb.export_smd2_animated(obj, out_dir / "ammo_nails.mdl", 512, shader, frame_count=1)
+
+    # 4. Ordnance Rocket Warhead Rack (`ammo_rockets.mdl`, on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.095, 0.0), (0.46, 0.19, 0.32), MAT_OLIVE, bevel=0.016)
+    add_beveled_box(bm, ml, (0.0, 0.10, 0.0), (0.472, 0.046, 0.332), MAT_CRIMSON_PAINT, bevel=0.005)
+    for sx in (-0.19, 0.19):
+        add_beveled_box(bm, ml, (sx, 0.15, 0.0), (0.036, 0.28, 0.336), MAT_GUNMETAL, bevel=0.007)
+    # 3 vertical finned warhead rockets clamped in the ordnance carrier
+    for col, rx in enumerate((-0.135, 0.0, 0.135)):
+        add_cylinder(bm, ml, (rx, 0.18, 0.0), (rx, 0.33, 0.0), 0.042, 0.043, MAT_OLIVE, sides=18)
+        add_cylinder(bm, ml, (rx, 0.28, 0.0), (rx, 0.31, 0.0), 0.045, 0.045, MAT_CRIMSON_PAINT, sides=18)
+        add_cylinder(bm, ml, (rx, 0.33, 0.0), (rx, 0.405, 0.0), 0.043, 0.018, MAT_BRASS, sides=18)
+        add_cylinder(bm, ml, (rx, 0.405, 0.0), (rx, 0.435, 0.0), 0.018, 0.003, MAT_CHROME, sides=14)
+        for f_i in range(4):
+            ang = (f_i / 4.0) * math.tau + 0.4
+            add_beveled_box(
+                bm, ml,
+                (rx + math.cos(ang) * 0.044, 0.215, math.sin(ang) * 0.044),
+                (0.042, 0.065, 0.007), MAT_GUNMETAL, bevel=0.002, rot_euler=(0.0, -ang, 0.0),
+            )
+    obj = finish_obj(bm, "AmmoRockets", target_tris=2500)
+    sb.export_smd2_animated(obj, out_dir / "ammo_rockets.mdl", 512, shader, frame_count=1)
+
+    # 5. High-Voltage Arc / Plasma Battery Pack (`ammo_cells.mdl`, on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.115, 0.0), (0.44, 0.23, 0.31), MAT_GUNMETAL, bevel=0.018)
+    for k in range(5):
+        zf = -0.10 + k * 0.05
+        add_beveled_box(bm, ml, (0.0, 0.115, zf), (0.456, 0.17, 0.016), MAT_BLACK_POLY, bevel=0.003)
+    # Twin glowing cyan arc-capacitor cores with brass busbars & protective cages
+    for sx in (-0.105, 0.105):
+        add_cylinder(bm, ml, (sx, 0.22, 0.0), (sx, 0.365, 0.0), 0.056, 0.056, MAT_GLOW_CYAN, sides=20)
+        add_cylinder(bm, ml, (sx, 0.215, 0.0), (sx, 0.245, 0.0), 0.066, 0.066, MAT_BRASS, sides=20)
+        add_cylinder(bm, ml, (sx, 0.355, 0.0), (sx, 0.388, 0.0), 0.064, 0.052, MAT_GUNMETAL, sides=20)
+        add_cylinder(bm, ml, (sx, 0.388, 0.0), (sx, 0.412, 0.0), 0.022, 0.018, MAT_BRASS, sides=14)
+        for ang_i in range(3):
+            a = ang_i * math.tau / 3.0
+            add_cylinder(
+                bm, ml,
+                (sx + math.cos(a) * 0.063, 0.24, math.sin(a) * 0.063),
+                (sx + math.cos(a) * 0.063, 0.36, math.sin(a) * 0.063),
+                0.006, 0.006, MAT_CHROME, sides=8,
+            )
+    sb.sweep_tube(bm, ml, [(-0.105, 0.405, 0.0), (0.0, 0.425, 0.0), (0.105, 0.405, 0.0)], 0.011, 0.011, MAT_BRASS, steps=8, sides=10)
+    obj = finish_obj(bm, "AmmoCells", target_tris=2500)
+    sb.export_smd2_animated(obj, out_dir / "ammo_cells.mdl", 512, shader, frame_count=1)
+
+    # 6. Hovering Security Clearance Keycard (`item_keycard.mdl`, centred at Y = 0.56 m)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.56, 0.0), (0.58, 0.37, 0.044), MAT_GLOW_AMBER, bevel=0.016, bevel_segments=3)
+    add_beveled_box(bm, ml, (0.0, 0.555, 0.0), (0.535, 0.325, 0.052), MAT_GUNMETAL, bevel=0.014, bevel_segments=2)
+    add_beveled_box(bm, ml, (-0.21, 0.68, 0.0), (0.09, 0.032, 0.058), MAT_BLACK_POLY, bevel=0.005)  # lanyard slot housing
+    for side in (-1.0, 1.0):
+        zf = side * 0.027
+        add_beveled_box(bm, ml, (0.0, 0.655, zf), (0.49, 0.056, 0.009), MAT_GLOW_AMBER, bevel=0.003)
+        add_beveled_box(bm, ml, (-0.145, 0.51, zf), (0.125, 0.098, 0.011), MAT_GOLD, bevel=0.004)
+        for c_i in range(3):
+            add_beveled_box(bm, ml, (-0.145, 0.48 + c_i * 0.03, zf + side * 0.004), (0.105, 0.008, 0.004), MAT_BRASS, bevel=0.001)
+        for b_i in range(7):
+            add_beveled_box(
+                bm, ml,
+                (0.01 + b_i * 0.033, 0.51, zf),
+                (0.018 if b_i % 2 == 0 else 0.010, 0.082, 0.009),
+                MAT_WHITE_ENAMEL, bevel=0.002,
+            )
+    obj = finish_obj(bm, "ItemKeycard", target_tris=2000)
+    sb.export_smd2_animated(obj, out_dir / "item_keycard.mdl", 512, shader, frame_count=1)
+
+    # 7. Enemy Plasma / Energy Bolt (`bolt_plasma.mdl`, along X in [-0.36..+0.36])
+    bm, ml = new_bm()
+    add_ellipsoid(bm, ml, (0.02, 0.0, 0.0), (0.34, 0.036, 0.036), MAT_GLOW_AMBER, segments=18, rings=12)
+    add_cylinder(bm, ml, (-0.22, 0.0, 0.0), (0.12, 0.0, 0.0), 0.020, 0.026, MAT_BRASS, sides=14)
+    for k in range(4):
+        a = k * math.tau / 4.0
+        add_beveled_box(
+            bm, ml, (-0.20, math.sin(a) * 0.034, math.cos(a) * 0.034),
+            (0.14, 0.006, 0.028), MAT_CHROME, bevel=0.0015, rot_euler=(a + math.pi * 0.5, 0.0, 0.0),
+        )
+    obj = finish_obj(bm, "BoltPlasma", target_tris=1200)
+    sb.export_smd2_animated(obj, out_dir / "bolt_plasma.mdl", 512, shader, frame_count=1)
+
+    # 8 & 9. Hazardous Fuel Barrel (`prop_fuel.mdl`) & Industrial Storage Drum (`prop_drum.mdl`)
+    # Exact physics dimensions: base Y = 0, top Y = 1.15, radius = 0.42 (ribs 0.445)
+    for fname, body_mat, band_mat in (
+        ("prop_fuel.mdl", MAT_CRIMSON_PAINT, MAT_GOLD),
+        ("prop_drum.mdl", MAT_OLIVE, MAT_GUNMETAL),
+    ):
+        bm, ml = new_bm()
+        sb.add_lathe(
+            bm, ml, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+            [
+                (0.00, 0.00), (0.00, 0.395), (0.025, 0.422), (0.115, 0.418),
+                (0.140, 0.444), (0.165, 0.418), (0.36, 0.420), (0.55, 0.418),
+                (0.575, 0.445), (0.60, 0.418), (0.78, 0.420), (0.985, 0.418),
+                (1.010, 0.444), (1.035, 0.418), (1.125, 0.422), (1.150, 0.435),
+                (1.152, 0.395), (1.132, 0.382), (1.132, 0.00),
+            ],
+            body_mat, sides=32,
+        )
+        # Rolled iron chime reinforcement bands & hazard belly band
+        for ry in (0.022, 0.140, 0.575, 1.010, 1.138):
+            add_cylinder(bm, ml, (0.0, ry - 0.018, 0.0), (0.0, ry + 0.018, 0.0), 0.446, 0.446, MAT_GUNMETAL, sides=32, cap_a=False, cap_b=False)
+        add_cylinder(bm, ml, (0.0, 0.68, 0.0), (0.0, 0.86, 0.0), 0.423, 0.423, band_mat, sides=32, cap_a=False, cap_b=False)
+        # Stamped top bung cap & breather plug
+        add_cylinder(bm, ml, (0.21, 1.13, 0.08), (0.21, 1.168, 0.08), 0.052, 0.048, MAT_BRASS, sides=8)
+        add_cylinder(bm, ml, (-0.18, 1.13, -0.10), (-0.18, 1.158, -0.10), 0.032, 0.030, MAT_CHROME, sides=8)
+        obj = finish_obj(bm, fname[:-4], target_tris=2600)
+        sb.export_smd2_animated(obj, out_dir / fname, 512, shader, frame_count=1)
+
+    # 10. Reinforced 1x1x1 m Cargo Crate (`prop_crate.mdl`, [-0.5..+0.5] x [0..1] x [-0.5..+0.5])
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.50, 0.0), (0.93, 0.93, 0.93), MAT_WOOD_LEATHER, bevel=0.016)
+    # Outer bolted gunmetal edge rails, corner gussets, and diagonal cross-braces on all 4 vertical faces
+    for sx in (-0.455, 0.455):
+        for sz in (-0.455, 0.455):
+            add_beveled_box(bm, ml, (sx, 0.50, sz), (0.095, 1.00, 0.095), MAT_GUNMETAL, bevel=0.010)
+            for sy in (0.055, 0.945):
+                add_beveled_box(bm, ml, (sx, sy, sz), (0.115, 0.115, 0.115), MAT_CHROME, bevel=0.008)
+    for sy in (0.048, 0.952):
+        for s in (-0.455, 0.455):
+            add_beveled_box(bm, ml, (0.0, sy, s), (0.98, 0.095, 0.095), MAT_GUNMETAL, bevel=0.008)
+            add_beveled_box(bm, ml, (s, sy, 0.0), (0.095, 0.095, 0.98), MAT_GUNMETAL, bevel=0.008)
+    for side in (-0.468, 0.468):
+        add_beveled_box(bm, ml, (0.0, 0.50, side), (0.86, 0.075, 0.042), MAT_OLIVE, bevel=0.006, rot_euler=(0.0, 0.0, 0.785))
+        add_beveled_box(bm, ml, (side, 0.50, 0.0), (0.042, 0.075, 0.86), MAT_OLIVE, bevel=0.006, rot_euler=(0.785, 0.0, 0.0))
+    obj = finish_obj(bm, "PropCrate", target_tris=2400)
+    sb.export_smd2_animated(obj, out_dir / "prop_crate.mdl", 512, shader, frame_count=1)
+
+    # 11. Field Mission Supply Kiosk (`exhibit_shop.mdl`, ~1.25 x 1.85 x 0.86 m on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.09, 0.0), (1.26, 0.18, 0.86), MAT_BLACK_POLY, bevel=0.022)
+    add_beveled_box(bm, ml, (0.0, 0.88, 0.0), (1.04, 1.56, 0.68), MAT_GUNMETAL, bevel=0.032, bevel_segments=3)
+    add_beveled_box(bm, ml, (0.0, 1.42, 0.0), (1.20, 0.84, 0.78), MAT_OLIVE, bevel=0.030, bevel_segments=3)
+    add_beveled_box(bm, ml, (0.0, 1.86, 0.0), (1.14, 0.10, 0.84), MAT_GUNMETAL, bevel=0.018)
+    for side in (-1.0, 1.0):
+        zf = side * 0.395
+        add_beveled_box(bm, ml, (0.0, 1.48, zf), (0.90, 0.50, 0.036), MAT_BLACK_POLY, bevel=0.010)
+        add_beveled_box(bm, ml, (0.0, 1.48, zf + side * 0.012), (0.78, 0.39, 0.020), MAT_GLOW_CYAN, bevel=0.006)
+        add_beveled_box(bm, ml, (0.0, 1.00, zf + side * 0.03), (1.04, 0.065, 0.22), MAT_GUNMETAL, bevel=0.010)
+        add_beveled_box(bm, ml, (0.0, 1.035, zf + side * 0.06), (0.86, 0.022, 0.08), MAT_GLOW_AMBER, bevel=0.004)
+        for v_i in range(5):
+            add_beveled_box(bm, ml, (0.0, 0.30 + v_i * 0.095, side * 0.345), (0.74, 0.042, 0.028), MAT_BLACK_POLY, bevel=0.004)
+    obj = finish_obj(bm, "ExhibitShop", target_tris=2600)
+    sb.export_smd2_animated(obj, out_dir / "exhibit_shop.mdl", 512, shader, frame_count=1)
+
+    # 12. Field Mission Turbine-Dynamo Generator (`exhibit_generator.mdl`, ~1.38 x 1.60 x 0.82 m on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.13, 0.0), (1.38, 0.26, 0.80), MAT_GUNMETAL, bevel=0.022)
+    add_cylinder(bm, ml, (-0.62, 0.74, 0.0), (0.62, 0.74, 0.0), 0.45, 0.45, MAT_GUNMETAL, sides=28)
+    for i in range(-4, 5):
+        xc = i * 0.135
+        add_cylinder(
+            bm, ml, (xc - 0.034, 0.74, 0.0), (xc + 0.034, 0.74, 0.0),
+            0.488, 0.488, MAT_BRASS if i % 2 else MAT_GLOW_AMBER, sides=28,
+        )
+    for sx in (-0.45, 0.45):
+        sb.add_lathe(
+            bm, ml, (sx, 0.95, 0.0), (0.0, 1.0, 0.0),
+            [
+                (0.0, 0.13), (0.10, 0.14), (0.14, 0.09), (0.22, 0.135),
+                (0.26, 0.085), (0.34, 0.13), (0.38, 0.085), (0.50, 0.11),
+            ],
+            MAT_BLACK_POLY, sides=20,
+        )
+        add_cylinder(bm, ml, (sx, 1.45, 0.0), (sx, 1.60, 0.0), 0.095, 0.075, MAT_GLOW_CYAN, sides=20)
+    # Protective upper roll-cage frame
+    for sz in (-0.36, 0.36):
+        sb.sweep_tube(
+            bm, ml,
+            [(-0.64, 0.24, sz), (-0.62, 1.28, sz), (0.62, 1.28, sz), (0.64, 0.24, sz)],
+            0.034, 0.034, MAT_GOLD, steps=16, sides=10,
+        )
+    obj = finish_obj(bm, "ExhibitGenerator", target_tris=2800)
+    sb.export_smd2_animated(obj, out_dir / "exhibit_generator.mdl", 512, shader, frame_count=1)
+
+    # 13. Field Mission Armoured Supply Container (`exhibit_container.mdl`, ~1.38 x 0.90 x 0.94 m on Y = 0)
+    bm, ml = new_bm()
+    add_beveled_box(bm, ml, (0.0, 0.38, 0.0), (1.28, 0.72, 0.84), MAT_OLIVE, bevel=0.028, bevel_segments=3)
+    add_beveled_box(bm, ml, (0.0, 0.79, 0.0), (1.34, 0.18, 0.90), MAT_GUNMETAL, bevel=0.026, bevel_segments=3)
+    for sx in (-0.52, 0.0, 0.52):
+        add_beveled_box(bm, ml, (sx, 0.45, 0.0), (0.11, 0.88, 0.92), MAT_GUNMETAL, bevel=0.014)
+    for side in (-1.0, 1.0):
+        add_beveled_box(bm, ml, (0.0, 0.70, side * 0.46), (0.58, 0.075, 0.036), MAT_GLOW_CYAN, bevel=0.006)
+        for sx in (-0.32, 0.32):
+            add_beveled_box(bm, ml, (sx, 0.66, side * 0.455), (0.08, 0.17, 0.042), MAT_CHROME, bevel=0.006)
+    obj = finish_obj(bm, "ExhibitContainer", target_tris=2400)
+    sb.export_smd2_animated(obj, out_dir / "exhibit_container.mdl", 512, shader, frame_count=1)
+
+    # 14. Field Mission Beacon Column (`exhibit_column.mdl`, r ~ 0.31, h = 1.0 m on Y = 0)
+    bm, ml = new_bm()
+    add_cylinder(bm, ml, (0.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.26, 0.24, MAT_GUNMETAL, sides=24)
+    for i in range(6):
+        y0 = 0.04 + 0.155 * i
+        add_cylinder(
+            bm, ml, (0.0, y0, 0.0), (0.0, y0 + 0.072, 0.0),
+            0.305, 0.305, MAT_GLOW_CRIMSON if i % 2 else MAT_GLOW_AMBER, sides=24,
+        )
+    for k in range(4):
+        a = k * math.tau / 4.0
+        add_beveled_box(
+            bm, ml, (math.cos(a) * 0.295, 0.50, math.sin(a) * 0.295),
+            (0.045, 0.98, 0.045), MAT_BLACK_POLY, bevel=0.006, rot_euler=(0.0, -a, 0.0),
+        )
+    obj = finish_obj(bm, "ExhibitColumn", target_tris=2200)
+    sb.export_smd2_animated(obj, out_dir / "exhibit_column.mdl", 512, shader, frame_count=1)
+
+
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--only-pickups", action="store_true", help="Only build the 14 pickup, prop, and exhibit models")
     args = parser.parse_args(argv)
-    build_v_axe(args.output)
-    build_held_and_ground_weapons(args.output)
-    build_items_and_ordnance(args.output)
+    if not args.only_pickups:
+        build_v_axe(args.output)
+        build_held_and_ground_weapons(args.output)
+        build_items_and_ordnance(args.output)
+    build_pickups_props_and_exhibits(args.output)
 
 
 if __name__ == "__main__":

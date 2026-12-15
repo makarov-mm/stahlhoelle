@@ -54,6 +54,7 @@ struct FrameState {
     // The end of the level: how dark the picture has gone (0 .. 1) and what is written across it.
     float fade{};
     std::string banner, summary, prompt;
+    std::string useKey = "E";
     std::array<std::string, gpu::kHelpRows> manual;
     // The menu, or the page about the game: its lines, and the one that is chosen.
     Screen screen = Screen::Game;

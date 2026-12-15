@@ -3,6 +3,7 @@
 // which the sanctum with the temple portal is reached.
 #include "levels/Objectives.h"
 #include "levels/rooms/CampaignRooms.h"
+#include "world/DetailFrame.h"
 #include "game/Items.h"
 
 #include <array>
@@ -38,15 +39,10 @@ void brazier(Builder &b, Vec3 base) {
 void guardian(Builder &b, Vec3 base, Vec3 n) {
     const Frame f = facing(base, n);
     b.box(Sandstone, f.at(0, .5f, 0), f.size(2.4f, 1.f, 2.8f), true);
-    b.box(Sandstone, f.at(0, 1.5f, -.5f), f.size(1.7f, 1.f, 1.5f));
-    b.box(Sandstone, f.at(0, 1.25f, .55f), f.size(1.7f, .5f, 1.f)); // the knees
-    b.box(Sandstone, f.at(0, 2.7f, -.6f), f.size(1.5f, 1.5f, 1.f));
-    for (const float side : {-1.f, 1.f})
-        b.box(Sandstone, f.at(side * .95f, 2.2f, -.1f), f.size(.4f, 1.3f, .5f));
-    b.box(Gold, f.at(0, 3.85f, -.55f), f.size(.85f, .9f, .8f));
-    b.box(Gold, f.at(0, 4.5f, -.6f), f.size(1.15f, .4f, 1.f));
-    b.box(Jade, f.at(-.2f, 3.95f, -.14f), f.size(.12f, .08f, .02f));
-    b.box(Jade, f.at(.2f, 3.95f, -.14f), f.size(.12f, .08f, .02f));
+    const DetailFrame d{b, f};
+    d.animate([](float, Vec3, float) { return Placement{}; }, {});
+    d.model("temple_guardian");
+    d.still();
 }
 
 void urn(Builder &b, Vec3 base, Finish f = Sandstone) {
@@ -418,7 +414,7 @@ void archiveReadingRoom(Builder &b, Vec3 centre) {
 void templeFixture(Builder &b, const Frame &f, unsigned variant) {
     const bool alongX = f.u.x != 0;
     for (float end : {-2.6f, 2.6f})
-        column(b, f.at(end, 0, .62f), .4f, floorY + 3.85f, Sandstone);
+        column(b, f.at(end, 0, .62f), .4f, sectors[b.room].base + 3.85f, Sandstone);
     b.box(Marble, f.at(0, 3.92f, .62f), f.size(6.05f, .36f, 1.18f));
     b.box(Gold, f.at(0, 3.74f, 1.23f), f.size(5.8f, .075f, .045f));
     switch (variant % 3) {
@@ -435,7 +431,7 @@ void templeFixture(Builder &b, const Frame &f, unsigned variant) {
 }
 
 void dressTempleRoom(Builder &b, int room) {
-    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    const auto c = sectors[room].centre() + Vec3{0, sectors[room].base, 0};
     for (float side : {-1.f, 1.f}) {
         const auto foot = c + Vec3{side * 8, 0, -8};
         if (fitsChamberFeature(room, foot, 1.5f, 1.5f))

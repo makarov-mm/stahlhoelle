@@ -22,8 +22,8 @@ constexpr std::array<Entrance, kLevels> entrances{{{sector::switchyard, {0, 0, -
                                                    {sector::coldStacks, {-1, 0, 0}},
                                                    {sector::ironChapel, {-1, 0, 0}}}};
 constexpr std::array palettes{
-    Palette{Walkway, Panel, Iron, Jade, {15, 21, 17}},     Palette{Cobble, Brick, Rust, Amber, {22, 14, 8}},
-    Palette{Marble, Sandstone, Gold, Amber, {22, 18, 11}}, Palette{Snow, Ice, Iron, Arc, {15, 20, 25}},
+    Palette{Walkway, Panel, Iron, Jade, {17, 18, 19}},     Palette{Cobble, Brick, Rust, Amber, {22, 14, 8}},
+    Palette{Marble, Sandstone, Gold, Amber, {22, 18, 11}}, Palette{Snow, Ice, Iron, Arc, {10, 14, 19}},
     Palette{Walkway, Panel, Iron, Ivory, {18, 19, 23}},    Palette{Basalt, Flesh, Soot, Red, {25, 11, 8}},
     Palette{Tile, Panel, Copper, Jade, {12, 21, 19}},      Palette{Planks, Brick, Timber, Amber, {23, 19, 13}},
     Palette{Cobble, Basalt, Iron, Violet, {17, 14, 23}}};
@@ -52,7 +52,10 @@ Door join(int a, int b, float stagger) {
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls, LayoutVersion version) {
     currentLayout = version;
     spawns.resize(originalRosterSize);
-    sectors.resize(version >= LayoutVersion::Compound ? sector::count : sector::previousCount);
+    sectors.assign(version >= LayoutVersion::Storeys    ? sector::count
+                   : version >= LayoutVersion::Compound ? sector::groundCount
+                                                        : sector::previousCount,
+                   Sector{});
     doors.resize(layoutDoorCount(version));
     pickups.resize(version >= LayoutVersion::Branched ? 0 : pickupCapacity);
     kGoals = originalGoals;
@@ -216,7 +219,7 @@ void indexCampaign(Difficulty skill) {
         levelPatrols[sectors[spawnRooms[i]].level].push_back(i);
     setDifficulty(skill);
 }
-void setDifficulty(Difficulty skill) {
+void setDifficulty(Difficulty skill, const Scene *scene) {
     constexpr float kSupplyMargin = 1.65f;
     constexpr float kShellDamage = gunOf(Weapon::Shotgun).damage;
     constexpr int kMinimumShells = supplies[static_cast<std::size_t>(Ammo::Shells)].box;
@@ -229,6 +232,12 @@ void setDifficulty(Difficulty skill) {
         for (std::size_t i = 0; i < pickups.size(); ++i)
             if (pickups[i].item == Item::Shells && sectors[pickupRooms[i]].level == stage)
                 ++shells;
+        // A breached pod can reuse an already fallen patrol slot. Budget every possible
+        // release so neither a manual breach nor late backtracking can exhaust the reserve.
+        if (scene && scene->arenaLevel < 0)
+            for (const auto &pod : scene->pods)
+                if (sectors[pod.room].level == stage)
+                    health += std::ceil(specimenProfile(pod.room, pod.mature).health / kShellDamage) * kShellDamage;
         const float needed = kSupplyMargin * health / (kShellDamage * float(std::max(shells, 1)));
         shellBox[stage] = std::max(kMinimumShells, static_cast<int>(std::ceil(needed)));
     }

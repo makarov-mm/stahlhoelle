@@ -128,8 +128,10 @@ void Builder::box(Finish f, Vec3 center, Vec3 size, bool solid) {
 void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
     if (!drawGroup_)
         return;
-    sides = std::max(sides, 10);
     const Vec3 axis = normalize(b - a);
+    // Keep fine struts inexpensive while rounding exposed pipe ends and turbine housings.
+    const int radial = radius >= .8f ? 64 : radius >= .35f ? 40 : radius >= .145f ? 28 : radius >= .065f ? 18 : 12;
+    sides = std::max(sides, std::abs(axis.y) < .15f ? radial : 10);
     const Vec3 u = normalize(cross(axis, std::abs(axis.y) > .9f ? Vec3{1, 0, 0} : Vec3{0, 1, 0})) * radius;
     const Vec3 v = cross(axis, u);
     const auto rim = [&](int i) {
@@ -224,7 +226,8 @@ Scene Builder::finish() {
             const Box &b = scene.collision[i];
             const Sector &s = sectors[r];
             if (b.hi.x >= s.x0 - margin && b.lo.x <= s.x1 + margin && b.hi.z >= s.z0 - margin &&
-                b.lo.z <= s.z1 + margin)
+                b.lo.z <= s.z1 + margin &&
+                (currentLayout < LayoutVersion::Storeys || (b.hi.y >= s.base - 2.5f && b.lo.y <= s.roof + 2.5f)))
                 scene.solids[r].push_back(i);
         }
     return std::move(scene);

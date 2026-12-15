@@ -111,7 +111,7 @@ void fitPatrols(const Scene &scene) {
         };
         bool fits = clear(s.post);
         const Vec3 patrol = s.beat - s.post;
-        for (const float height : {s.post.y, floorY}) {
+        for (const float height : {s.post.y, sectors[room].base}) {
             if (fits)
                 break;
             for (int ring = 0; ring <= kPatrolSearchRadius && !fits; ++ring)
@@ -193,9 +193,9 @@ void fitPickups(const Scene &scene) {
     // Fit supply drops to solid ground and keep them clear of furniture, door sensors and pits.
     for (std::size_t i = currentLayout != LayoutVersion::Wings ? 0 : authoredPickups.size(); i < pickups.size(); ++i) {
         auto &p = pickups[i].at;
-        if (p.y > floorY + .1f)
-            continue;
         const int room = pickupRooms[i];
+        if (std::abs(p.y - sectors[room].base) > .1f)
+            continue;
         const auto clear = [&](Vec3 at) {
             if (!sectors[room].contains(at.x, at.z, -1.2f))
                 return false;
@@ -307,7 +307,7 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
         portal(base, i);
         const auto &d = doors[i];
         if (base.scene.arenaRooms[d.a] != base.scene.arenaRooms[d.b]) {
-            const Vec3 at{d.x, floorY, d.z};
+            const Vec3 at{d.x, d.base, d.z};
             const Vec3 half = d.alongX ? Vec3{3, 0, .24f} : Vec3{.24f, 0, 3};
             base.block(at - half, at + half + Vec3{0, doorHeight, 0});
         }
@@ -319,6 +319,8 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
         fitProps(scene);
         fitPickups(scene);
         stockLevel(scene);
+        if (arenaLevel < 0)
+            setDifficulty(difficulty, &scene);
         if (currentLayout >= LayoutVersion::Strongholds)
             fitPatrols(scene);
     }

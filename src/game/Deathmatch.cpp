@@ -82,9 +82,10 @@ Deathmatch::Deathmatch(const Scene &scene, int level, unsigned seed, bool infect
     starts_.push_back(kArrivals[level].feet);
     for (auto i : levelPatrols[level]) {
         const auto at = spawns[i].post;
-        if (scene.arenaRooms[spawnRooms[i]] && at.y > floorY + 1.f && scene.navigation->walkable(at, at, radius))
+        const float roomBase = sectors[spawnRooms[i]].base;
+        if (scene.arenaRooms[spawnRooms[i]] && at.y > roomBase + 1.f && scene.navigation->walkable(at, at, radius))
             perches_.push_back(at);
-        if (scene.arenaRooms[spawnRooms[i]] && spawns[i].kind != Kind::Rotfish && std::abs(at.y - floorY) < .1f &&
+        if (scene.arenaRooms[spawnRooms[i]] && spawns[i].kind != Kind::Rotfish && std::abs(at.y - roomBase) < .1f &&
             scene.navigation->walkable(at, at, radius) &&
             std::ranges::none_of(starts_, [&](Vec3 p) { return length(p - at) < 2; }))
             starts_.push_back(at);
@@ -98,12 +99,12 @@ Deathmatch::Deathmatch(const Scene &scene, int level, unsigned seed, bool infect
             if (!scene.arenaRooms[room])
                 continue;
             const auto &s = sectors[room];
-            const Vec3 origin = s.centre() + Vec3{0, floorY, 0};
+            const Vec3 origin = s.centre() + Vec3{0, s.base, 0};
             for (float dx : {0.f, -4.f, 4.f})
                 for (float dz : {-4.f, 4.f}) {
                     const Vec3 point = origin + Vec3{dx, 0, dz};
                     if (!s.contains(point.x, point.z, -1.f) || !scene.navigation->walkable(point, point, .42f) ||
-                        std::abs(scene.navigation->ground(point) - floorY) > .12f ||
+                        std::abs(scene.navigation->ground(point) - s.base) > .12f ||
                         std::ranges::any_of(starts_, [&](Vec3 p) { return length(p - point) < 3.f; }))
                         continue;
                     if (!scene.navigation->route(scene.pump.firstLanding, point, radius).empty())

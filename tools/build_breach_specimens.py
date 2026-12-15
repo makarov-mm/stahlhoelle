@@ -1027,6 +1027,705 @@ def build_a08_rig(rest_pos: np.ndarray) -> ArticulatedRig:
     return rig
 
 
+# ---------------------------------------------------------------------------
+# Combat Rest-Pose Sculpt for Quadruped "Runner" Xenomorph Chimera A-09
+# (all 4 clawed paws on Y = 0, sleek wall/ceiling-climbing Alien-3 silhouette, ~0.83m tall)
+# ---------------------------------------------------------------------------
+def build_a09_combat_mesh() -> bpy.types.Object:
+    sb.reset_scene()
+    mb, mb_obj = sb.new_metaball("A09CombatMeta", resolution=0.0105)
+
+    # 1. Eyeless Streamlined Dolichocephalic Runner Cranial Dome (glass-smooth continuous parabolic arc)
+    dome_pts = [
+        (0.0, 0.52, 0.57),
+        (0.0, 0.63, 0.39),
+        (0.0, 0.73, 0.15),
+        (0.0, 0.80, -0.10),
+        (0.0, 0.82, -0.32),
+    ]
+    dome_chain = sb.catmull_rom_chain([Vector(p) for p in dome_pts], 30)
+    for i in range(len(dome_chain) - 1):
+        u = i / (len(dome_chain) - 1)
+        r = 0.072 + 0.028 * math.sin(u * math.pi * 0.86) - 0.032 * (u ** 2.1)
+        sb.add_meta_capsule(mb, tuple(dome_chain[i]), tuple(dome_chain[i + 1]), r, stiffness=2.0)
+
+    # Snarling maxilla, retracted armoured upper lip & hinged lower mandible
+    sb.add_meta_capsule(mb, (0.0, 0.50, 0.33), (0.0, 0.49, 0.57), 0.064, stiffness=2.1)
+    sb.add_meta_capsule(mb, (0.0, 0.43, 0.28), (0.0, 0.38, 0.51), 0.048, stiffness=2.1)
+    for s in (-1.0, 1.0):
+        sb.add_meta_capsule(mb, (s * 0.068, 0.54, 0.45), (s * 0.092, 0.65, 0.14), 0.035, stiffness=2.1)
+        sb.add_meta_capsule(mb, (s * 0.064, 0.49, 0.33), (s * 0.052, 0.40, 0.44), 0.028, stiffness=2.2)
+        # Carved Gigerian temporal/cheek hollows (eyeless biomechanical skull)
+        sb.add_meta_ellipsoid(
+            mb, (s * 0.108, 0.66, 0.10), (0.030, 0.032, 0.13),
+            rot_euler=(-0.38, 0.0, 0.0), stiffness=1.95, negative=True,
+        )
+    # Oral cavity recess between upper and lower jaws
+    sb.add_meta_ellipsoid(mb, (0.0, 0.44, 0.53), (0.050, 0.038, 0.095), stiffness=2.45, negative=True)
+
+    # 2. Muscular Biomechanical Neck, Deep Quadruped Ribcage, Sinewy Tucked Waist & Pelvic Haunches
+    sb.add_meta_curve(
+        mb,
+        [(0.0, 0.53, 0.34), (0.0, 0.52, 0.18), (0.0, 0.49, -0.04), (0.0, 0.47, -0.24), (0.0, 0.48, -0.38)],
+        0.074, 0.062, segs=10, stiffness=2.0,
+    )
+    for s in (-1.0, 1.0):
+        sb.add_meta_capsule(mb, (s * 0.064, 0.50, 0.28), (s * 0.095, 0.54, 0.10), 0.034, stiffness=2.1)
+
+    # Deep feline/reptilian thorax + sternal keel + 7 pairs of external Giger ribs
+    sb.add_meta_ellipsoid(mb, (0.0, 0.46, 0.08), (0.138, 0.148, 0.195), rot_euler=(0.12, 0.0, 0.0), stiffness=2.0)
+    sb.add_meta_capsule(mb, (0.0, 0.35, 0.24), (0.0, 0.33, -0.06), 0.028, stiffness=2.2)
+    for i in range(7):
+        rz = 0.22 - i * 0.052
+        rw = 0.168 - i * 0.009
+        by = 0.33 + i * 0.010
+        for s in (-1.0, 1.0):
+            sb.add_meta_curve(
+                mb,
+                [
+                    (s * 0.025, 0.58 - i * 0.006, rz - 0.02),
+                    (s * rw, 0.46, rz),
+                    (s * (rw * 0.72), by + 0.03, rz + 0.02),
+                    (s * 0.02, by, rz + 0.03),
+                ],
+                0.018 - i * 0.0007, 0.013, segs=5, stiffness=2.15,
+            )
+
+    # Gaunt tucked predator abdomen & muscular pelvic girdle
+    sb.add_meta_ellipsoid(mb, (0.0, 0.35, -0.22), (0.082, 0.072, 0.115), stiffness=2.1, negative=True)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.48, -0.36), (0.118, 0.096, 0.115), stiffness=2.0)
+    for s in (-1.0, 1.0):
+        sb.add_meta_capsule(mb, (s * 0.072, 0.52, -0.30), (s * 0.125, 0.48, -0.38), 0.036, stiffness=2.1)
+
+    # 3. Four Articulated Quadrupedal Predator Limbs (Forelimbs & Digitigrade Hindlimbs planted on Y = 0.0)
+    fore_claws: list[tuple[float, Vector, Vector]] = []
+    hind_claws: list[tuple[float, Vector, Vector]] = []
+
+    for s in (-1.0, 1.0):
+        # Forelimb: high muscular scapula -> backward-angled elbow -> forward wrist -> 4-taloned climbing paw
+        scap = (s * 0.125, 0.57, 0.14)
+        sh = (s * 0.175, 0.47, 0.18)
+        el = (s * 0.265, 0.30, 0.04)
+        wr = (s * 0.235, 0.12, 0.26)
+        paw = (s * 0.230, 0.038, 0.33)
+
+        sb.add_meta_capsule(mb, (s * 0.055, 0.55, 0.13), scap, 0.052, stiffness=2.0)
+        sb.add_meta_capsule(mb, scap, sh, 0.062, stiffness=2.0)
+        sb.add_meta_capsule(mb, sh, el, 0.056, stiffness=2.0)
+        # Olecranon elbow spur
+        sb.add_meta_capsule(mb, el, (el[0] + s * 0.022, el[1] + 0.025, el[2] - 0.058), 0.024, stiffness=2.15)
+        sb.add_meta_capsule(mb, el, wr, 0.044, stiffness=2.0)
+        sb.add_meta_capsule(mb, wr, paw, 0.038, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, paw, (0.050, 0.032, 0.058), stiffness=2.1)
+
+        p_vec = Vector(paw)
+        for spread in (-0.036, -0.012, 0.012, 0.036):
+            fk = p_vec + Vector((spread * 1.05, -0.008, 0.042))
+            fd = fk + Vector((spread * 0.45, -0.018, 0.056))
+            sb.add_meta_capsule(mb, tuple(p_vec), tuple(fk), 0.015, stiffness=2.1)
+            sb.add_meta_capsule(mb, tuple(fk), tuple(fd), 0.012, stiffness=2.1)
+            fore_claws.append((s, fk, fd))
+
+        # Inner climbing dewclaw
+        dk = p_vec + Vector((-s * 0.042, 0.012, -0.010))
+        dd = dk + Vector((-s * 0.028, -0.018, 0.036))
+        sb.add_meta_capsule(mb, tuple(p_vec), tuple(dk), 0.013, stiffness=2.1)
+        fore_claws.append((s, dk, dd))
+
+        # Digitigrade Hindlimb: muscular hip -> forward stifle/knee -> high spring-loaded backward hock -> 3-taloned paw
+        hip = (s * 0.125, 0.47, -0.36)
+        knee = (s * 0.255, 0.31, -0.15)
+        hock = (s * 0.235, 0.22, -0.50)
+        hpaw = (s * 0.245, 0.038, -0.33)
+
+        sb.add_meta_capsule(mb, (0.0, 0.48, -0.36), hip, 0.064, stiffness=2.0)
+        sb.add_meta_capsule(mb, hip, knee, 0.068, stiffness=2.0)
+        sb.add_meta_capsule(mb, (hip[0], hip[1] - 0.03, hip[2] - 0.03), (knee[0], knee[1] + 0.02, knee[2] - 0.05), 0.044, stiffness=2.1)
+        sb.add_meta_capsule(mb, knee, hock, 0.048, stiffness=2.0)
+        # Calcaneal hock tendon spur
+        sb.add_meta_capsule(mb, hock, (hock[0] + s * 0.012, hock[1] + 0.036, hock[2] - 0.052), 0.022, stiffness=2.15)
+        sb.add_meta_capsule(mb, hock, hpaw, 0.038, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, hpaw, (0.048, 0.032, 0.062), stiffness=2.1)
+
+        h_vec = Vector(hpaw)
+        for spread in (-0.032, 0.0, 0.032):
+            tk = h_vec + Vector((spread, -0.008, 0.044))
+            td = tk + Vector((spread * 0.35, -0.018, 0.058))
+            sb.add_meta_capsule(mb, tuple(h_vec), tuple(tk), 0.0155, stiffness=2.1)
+            sb.add_meta_capsule(mb, tuple(tk), tuple(td), 0.0125, stiffness=2.1)
+            hind_claws.append((s, tk, td))
+
+    # 4. Sinuous Scorpion Whip-Tail extending behind (-Z)
+    tail_ctrl = [
+        (0.0, 0.48, -0.40),
+        (0.0, 0.36, -0.64),
+        (0.0, 0.29, -0.88),
+        (0.0, 0.39, -1.08),
+        (0.0, 0.60, -1.16),
+        (0.0, 0.78, -1.10),
+    ]
+    sb.add_meta_curve(mb, tail_ctrl, 0.058, 0.017, segs=22, stiffness=2.05)
+
+    def sculpt_a09(coords: np.ndarray, _norms: np.ndarray) -> np.ndarray:
+        x, y, z = coords[:, 0], coords[:, 1], coords[:, 2]
+        dome_mask = sp.smoothstep_np(0.55, 0.66, y) * sp.smoothstep_np(-0.38, 0.58, z)
+        rib_striations = 0.0032 * np.sin(z * 56.0 + np.abs(x) * 22.0 + y * 18.0) * (1.0 - dome_mask)
+        tendons = 0.0030 * (sp.ridged3_np(x * 9.5, y * 9.5, z * 9.5, octaves=3) - 0.32) * (1.0 - dome_mask)
+        return (rib_striations + tendons).astype(np.float32)
+
+    core_obj = sp.build_core_mesh_from_metaball(mb, mb_obj, voxel_size=0.010, target_faces=2500, sculpt_fn=sculpt_a09)
+
+    bm = bmesh.new()
+    bm.from_mesh(core_obj.data)
+    mat_layer = bm.faces.layers.int.new("mat_id")
+    for f in bm.faces:
+        f[mat_layer] = sp.MAT_BODY
+
+    # Lateral cranial chitin crests, Giger corrugated neck/shoulder conduits & subtle recessed bio-sensory slits
+    for s in (-1.0, 1.0):
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.072, 0.60, 0.34), (s * 0.118, 0.72, 0.12), (s * 0.122, 0.80, -0.12), (s * 0.082, 0.81, -0.34)],
+            0.021, 0.004, sp.MAT_EXO_CHITIN, steps=8, sides=6, flatten=0.52, ridge_sharpness=0.58,
+        )
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.078, 0.58, 0.24), (s * 0.155, 0.51, 0.16), (s * 0.168, 0.45, 0.04), (s * 0.115, 0.44, -0.10)],
+            0.019, 0.015, sp.MAT_CONDUIT, steps=10, sides=7, corrugation_amp=0.16, corrugation_freq=13.0,
+        )
+        # Aerodynamic swept-back Runner dorsal biomechanical vent-tubes hugged along the shoulders
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.062, 0.57, 0.06), (s * 0.115, 0.67, -0.10), (s * 0.132, 0.72, -0.28)],
+            0.026, 0.017, sp.MAT_CONDUIT, steps=7, sides=7, corrugation_amp=0.13, corrugation_freq=8.0,
+        )
+        # Subtle narrow crimson-amber sensory slit tucked deep above the upper fang line (NO big bug eyes!)
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.066, 0.535, 0.48), (s * 0.080, 0.555, 0.42)],
+            0.0052, 0.0030, sp.MAT_BIO_GLOW, steps=3, sides=6,
+        )
+
+    # Swept-back razor vertebral dorsal spines along thorax & lumbar spine
+    for k in range(9):
+        vz = 0.16 - k * 0.064
+        vy = 0.58 - 0.010 * k + 0.012 * math.sin(k * 0.45)
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(0.0, vy - 0.01, vz + 0.015), (0.0, vy + 0.052 - k * 0.0025, vz - 0.068)],
+            0.016, 0.0025, sp.MAT_EXO_CHITIN, steps=3, sides=5, flatten=0.34,
+        )
+
+    # Metallic-ivory fangs + extendable inner pharyngeal jaw piston
+    for s in (-1.0, 1.0):
+        for k in range(4):
+            u = k / 3.0
+            tx = s * (0.013 + u * 0.040)
+            tz = 0.565 - (u ** 1.45) * 0.085
+            flen = 0.044 - u * 0.012
+            sp.sweep_biomech_tube(
+                bm, mat_layer,
+                [(tx, 0.48, tz), (tx * 0.92, 0.48 - flen, tz - 0.004)],
+                0.0075 - u * 0.0016, 0.0011, sp.MAT_CHROME_TIP, steps=3, sides=5,
+            )
+            lflen = 0.034 - u * 0.009
+            ltz = 0.515 - (u ** 1.45) * 0.075
+            sp.sweep_biomech_tube(
+                bm, mat_layer,
+                [(tx * 0.88, 0.395, ltz), (tx * 0.84, 0.395 + lflen, ltz - 0.003)],
+                0.0066 - u * 0.0015, 0.0011, sp.MAT_CHROME_TIP, steps=3, sides=5,
+            )
+
+    sp.sweep_biomech_tube(
+        bm, mat_layer,
+        [(0.0, 0.445, 0.36), (0.0, 0.442, 0.48), (0.0, 0.440, 0.58)],
+        0.018, 0.014, sp.MAT_CONDUIT, steps=5, sides=6, corrugation_amp=0.14, corrugation_freq=7.0,
+    )
+    for s in (-1.0, 1.0):
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.010, 0.440, 0.575), (s * 0.007, 0.438, 0.625)],
+            0.0052, 0.0010, sp.MAT_CHROME_TIP, steps=3, sides=5,
+        )
+
+    # Hooked wall-climbing scythe talons on all 4 paws
+    for s, fk, fd in fore_claws:
+        tang = (fd - fk).normalized()
+        c_tip = fd + tang * 0.048 + Vector((0.0, -0.016, 0.006))
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [tuple(fd - tang * 0.008), tuple((fd + c_tip) * 0.5 + Vector((0.0, 0.005, 0.004))), tuple(c_tip)],
+            0.0105, 0.0013, sp.MAT_CHROME_TIP, steps=4, sides=5, flatten=0.62,
+        )
+    for _s, tk, td in hind_claws:
+        tang = (td - tk).normalized()
+        c_tip = td + tang * 0.046 + Vector((0.0, -0.014, 0.006))
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [tuple(td - tang * 0.008), tuple(c_tip)],
+            0.0110, 0.0014, sp.MAT_CHROME_TIP, steps=3, sides=5, flatten=0.62,
+        )
+
+    # Segmented tail chevron blades + curved razor scorpion spear-tip
+    tail_pts = sb.catmull_rom_chain([Vector(p) for p in tail_ctrl], 12)
+    for k in range(2, len(tail_pts) - 1):
+        p = tail_pts[k]
+        tang = (tail_pts[k + 1] - tail_pts[k - 1]).normalized()
+        fin_dir = (Vector((0.0, 1.0, 0.0)) - tang * tang.y)
+        fin_dir = fin_dir.normalized() if fin_dir.length > 1e-4 else Vector((0.0, 1.0, 0.0))
+        sc = 1.0 - 0.46 * (k / len(tail_pts))
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [tuple(p - fin_dir * 0.008), tuple(p + fin_dir * (0.056 * sc) - tang * 0.022)],
+            0.014 * sc, 0.002, sp.MAT_EXO_CHITIN, steps=3, sides=5, flatten=0.30,
+        )
+    sp.sweep_biomech_tube(
+        bm, mat_layer,
+        [(0.0, 0.74, -1.11), (0.0, 0.86, -1.04), (0.0, 0.96, -0.90)],
+        0.024, 0.0015, sp.MAT_CHROME_TIP, steps=6, sides=6, flatten=0.22, ridge_sharpness=0.85,
+    )
+
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(core_obj.data)
+    bm.free()
+    core_obj.data.update()
+
+    # Clamp exact rest-pose paws to Y = 0.0
+    me = core_obj.data
+    coords = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", coords)
+    coords = coords.reshape((-1, 3))
+    coords[:, 1] -= float(coords[:, 1].min())
+    me.vertices.foreach_set("co", coords.ravel())
+    me.update()
+    return core_obj
+
+
+def make_a09_shader():
+    """Alien-3 Runner coloration: smoked bronze-obsidian biomechanical carapace, oxblood sinew crevices & bone ridges."""
+    def shader(pos: np.ndarray, norm: np.ndarray, ao: np.ndarray, curv: np.ndarray, mat: np.ndarray):
+        px, py, pz = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
+        ny = norm[:, :, 1]
+        h, w = ao.shape
+
+        fbm_med = sp.fbm3_np(px * 8.0, py * 8.0, pz * 8.0, octaves=4)
+        fbm_fine = sp.fbm3_np(px * 36.0, py * 36.0, pz * 36.0, octaves=3)
+        capillaries = np.clip((sp.ridged3_np(px * 13.5, py * 13.5, pz * 13.5, octaves=3) - 0.38) * 3.0, 0.0, 1.0) ** 1.8
+        giger_ribs = 0.5 + 0.5 * np.sin(pz * 60.0 + np.abs(px) * 24.0 + py * 18.0 + fbm_med * 2.6)
+
+        rgb = np.zeros((h, w, 3), dtype=np.float32)
+        height = np.full((h, w), 0.5, dtype=np.float32)
+        glow = np.zeros((h, w), dtype=np.uint32)
+
+        dome_w = (
+            sp.smoothstep_np(0.55 + 0.04 * fbm_med, 0.68, py)
+            * sp.smoothstep_np(-0.40, 0.05, pz + 0.15)
+            * sp.smoothstep_np(-0.25, 0.25, ny + 0.25)
+        )
+        c_deep = np.array([0.018, 0.015, 0.016], dtype=np.float32)
+        c_viscera = np.array([0.145, 0.026, 0.018], dtype=np.float32)
+        c_chitin = np.array([0.098, 0.074, 0.056], dtype=np.float32)
+        c_bone = np.array([0.35, 0.28, 0.21], dtype=np.float32)
+
+        visc_w = np.clip((0.55 - ao) * 1.8 + 0.45 * capillaries * sp.smoothstep_np(0.30, -0.25, curv), 0.0, 0.85)
+        base_body = c_deep[None, None, :] * (1.0 - visc_w[:, :, None]) + c_viscera[None, None, :] * visc_w[:, :, None]
+        mid_w = np.clip(0.32 + 0.38 * giger_ribs + 0.24 * fbm_med, 0.0, 1.0) * sp.smoothstep_np(0.15, 0.78, ao)
+        base_body = base_body * (1.0 - mid_w[:, :, None]) + c_chitin[None, None, :] * mid_w[:, :, None]
+        bone_w = np.clip(sp.smoothstep_np(0.12, 0.56, curv) * (0.60 + 0.40 * fbm_med) * sp.smoothstep_np(0.30, 0.88, ao), 0.0, 0.86)
+        base_body = base_body * (1.0 - bone_w[:, :, None]) + c_bone[None, None, :] * bone_w[:, :, None]
+
+        # Sleek dark smoked-obsidian dome with faint ghostly inner elongated skull near the front
+        skull_ghost = (
+            sp.smoothstep_np(0.18, 0.50, pz)
+            * (0.55 + 0.45 * np.cos(px * 46.0))
+            * (1.0 - 0.70 * sp.smoothstep_np(0.035, 0.095, np.hypot(np.abs(px) - 0.048, py - 0.62)))
+        )
+        c_dome_dark = np.array([0.026, 0.022, 0.020], dtype=np.float32)
+        c_dome_skull = np.array([0.28, 0.23, 0.17], dtype=np.float32)
+        t_skull = np.clip(0.08 + 0.52 * skull_ghost + 0.18 * sp.smoothstep_np(0.10, 0.50, curv), 0.0, 0.82)
+        dome_col = c_dome_dark[None, None, :] * (1.0 - t_skull[:, :, None]) + c_dome_skull[None, None, :] * t_skull[:, :, None]
+
+        body_col = base_body * (1.0 - dome_w[:, :, None]) + dome_col * dome_w[:, :, None]
+        body_h = (0.44 + 0.24 * giger_ribs + 0.18 * capillaries + 0.12 * fbm_fine) * (1.0 - 0.82 * dome_w) + (0.58 + 0.08 * skull_ghost) * (0.82 * dome_w)
+
+        m = mat == sp.MAT_BODY
+        rgb[m] = body_col[m]
+        height[m] = body_h[m]
+
+        m = mat == sp.MAT_EXO_CHITIN
+        exo_lo = np.array([0.042, 0.034, 0.028], dtype=np.float32)
+        exo_hi = np.array([0.38, 0.31, 0.23], dtype=np.float32)
+        t_exo = np.clip(0.28 + 0.32 * fbm_med + 0.52 * sp.smoothstep_np(-0.05, 0.55, curv), 0.0, 1.0)
+        rgb[m] = (exo_lo[None, None, :] * (1.0 - t_exo[:, :, None]) + exo_hi[None, None, :] * t_exo[:, :, None])[m]
+        height[m] = (0.48 + 0.30 * t_exo + 0.12 * fbm_fine)[m]
+
+        m = mat == sp.MAT_CONDUIT
+        rings = 0.5 + 0.5 * np.sin((px * 20.0 + py * 36.0 + pz * 36.0) * 2.4)
+        cond_lo = np.array([0.038, 0.042, 0.046], dtype=np.float32)
+        cond_hi = np.array([0.27, 0.26, 0.24], dtype=np.float32)
+        t_cond = np.clip(0.22 + 0.48 * rings + 0.35 * sp.smoothstep_np(0.0, 0.5, curv), 0.0, 1.0)
+        rgb[m] = (cond_lo[None, None, :] * (1.0 - t_cond[:, :, None]) + cond_hi[None, None, :] * t_cond[:, :, None])[m]
+        height[m] = (0.32 + 0.50 * rings + 0.08 * fbm_fine)[m]
+
+        m = mat == sp.MAT_CHROME_TIP
+        tip_lo = np.array([0.20, 0.19, 0.17], dtype=np.float32)
+        tip_hi = np.array([0.80, 0.78, 0.73], dtype=np.float32)
+        t_tip = np.clip(0.45 + 0.25 * fbm_fine + 0.38 * sp.smoothstep_np(0.0, 0.55, curv), 0.0, 1.0)
+        rgb[m] = (tip_lo[None, None, :] * (1.0 - t_tip[:, :, None]) + tip_hi[None, None, :] * t_tip[:, :, None])[m]
+        height[m] = (0.60 + 0.24 * fbm_fine)[m]
+
+        m = mat == sp.MAT_UMBILICAL
+        umb_lo = np.array([0.085, 0.018, 0.024], dtype=np.float32)
+        umb_hi = np.array([0.32, 0.072, 0.088], dtype=np.float32)
+        t_umb = np.clip(0.28 + 0.48 * capillaries + 0.28 * sp.smoothstep_np(0.0, 0.5, curv), 0.0, 1.0)
+        rgb[m] = (umb_lo[None, None, :] * (1.0 - t_umb[:, :, None]) + umb_hi[None, None, :] * t_umb[:, :, None])[m]
+        height[m] = (0.42 + 0.38 * capillaries + 0.10 * fbm_fine)[m]
+
+        cavity_shade = np.clip(0.26 + 0.74 * ao, 0.14, 1.0) * np.clip(1.0 + 0.18 * curv, 0.76, 1.15)
+        rgb *= cavity_shade[:, :, None]
+
+        m = mat == sp.MAT_BIO_GLOW
+        rgb[m] = np.array([0.96, 0.28, 0.08], dtype=np.float32)
+        height[m] = 0.82
+        glow[m] = np.uint32(1)
+        return rgb, height, glow
+
+    return shader
+
+
+def build_a09_rig(rest_pos: np.ndarray) -> ArticulatedRig:
+    rig = ArticulatedRig(rest_pos)
+    rig.add_bone("pelvis", None, (0.0, 0.48, -0.34), (0.0, 0.48, -0.10), 0.16, gain=1.15)
+    rig.add_bone("chest", "pelvis", (0.0, 0.48, -0.08), (0.0, 0.50, 0.24), 0.18, gain=1.25)
+    rig.add_bone("head", "chest", (0.0, 0.52, 0.24), (0.0, 0.80, -0.22), 0.23, gain=1.40)
+    rig.add_bone("inner_jaw", "head", (0.0, 0.44, 0.36), (0.0, 0.44, 0.62), 0.042, gain=2.3)
+
+    for tag, s in (("L", 1.0), ("R", -1.0)):
+        rig.add_bone(f"fore_up_{tag}", "chest", (s * 0.175, 0.47, 0.18), (s * 0.265, 0.30, 0.04), 0.12, gain=1.45)
+        rig.add_bone(f"fore_lo_{tag}", f"fore_up_{tag}", (s * 0.265, 0.30, 0.04), (s * 0.230, 0.02, 0.36), 0.13, gain=1.60)
+        rig.add_bone(f"hind_up_{tag}", "pelvis", (s * 0.125, 0.47, -0.36), (s * 0.255, 0.31, -0.15), 0.12, gain=1.45)
+        rig.add_bone(f"hind_lo_{tag}", f"hind_up_{tag}", (s * 0.255, 0.31, -0.15), (s * 0.245, 0.02, -0.36), 0.14, gain=1.60)
+
+    rig.add_bone("tail_0", "pelvis", (0.0, 0.48, -0.40), (0.0, 0.32, -0.76), 0.13, gain=1.45)
+    rig.add_bone("tail_1", "tail_0", (0.0, 0.32, -0.76), (0.0, 0.39, -1.08), 0.13, gain=1.55)
+    rig.add_bone("tail_2", "tail_1", (0.0, 0.39, -1.08), (0.0, 0.94, -0.92), 0.17, gain=1.65)
+    rig.finalize_weights()
+    return rig
+
+
+def animate_a09(rig: ArticulatedRig):
+    """56-frame quadruped Runner animation: Stand(8), Walk(10), Run(8), Attack(10), Pain(5), Death(9), Leap(6)."""
+    def deform(frame: int, rest_pos: np.ndarray, rest_nrm: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        rot: dict[str, tuple[float, float, float]] = {}
+        trn: dict[str, tuple[float, float, float]] = {}
+        clamp_ground = True
+
+        # Clip 0: Stand (0..7, 8 frames, low feline breathing crouch & predatory head/tail scan)
+        if frame < 8:
+            ph = (frame / 8.0) * math.tau
+            breath = math.sin(ph)
+            sway = math.sin(ph + 0.8)
+            trn["pelvis"] = (0.0, -0.018 * (1.0 - breath), 0.0)
+            rot["pelvis"] = (0.03 * breath, 0.05 * sway, 0.0)
+            rot["chest"] = (0.04 * breath, 0.07 * sway, 0.02 * math.cos(ph))
+            rot["head"] = (-0.05 * breath, 0.15 * math.sin(ph), 0.04 * sway)
+            rot["fore_up_L"] = (0.04 * breath, 0.0, 0.0)
+            rot["fore_up_R"] = (-0.04 * breath, 0.0, 0.0)
+            rot["tail_0"] = (0.05 * breath, 0.24 * math.sin(ph), 0.0)
+            rot["tail_1"] = (0.08 * math.cos(ph), 0.30 * math.sin(ph - 0.9), 0.0)
+            rot["tail_2"] = (0.10 * math.sin(ph), 0.34 * math.sin(ph - 1.7), 0.0)
+
+        # Clip 1: Walk (8..17, 10 frames, diagonal-gait salamander/panther prowl: LF+RH vs RF+LH)
+        elif frame < 18:
+            ph = ((frame - 8) / 10.0) * math.tau
+            s = math.sin(ph)
+            c = math.cos(ph)
+            trn["pelvis"] = (0.025 * s, 0.018 * abs(c), 0.0)
+            rot["pelvis"] = (0.03 * c, -0.13 * s, 0.04 * s)
+            rot["chest"] = (-0.03 * c, 0.15 * s, -0.04 * s)
+            rot["head"] = (0.02 * c, -0.10 * s, 0.02 * c)
+            # Diagonal pair 1: Left Fore + Right Hind
+            rot["fore_up_L"] = (-0.42 * s, 0.0, 0.0)
+            rot["fore_lo_L"] = (0.36 * max(0.0, c), 0.0, 0.0)
+            rot["hind_up_R"] = (-0.44 * s, 0.0, 0.0)
+            rot["hind_lo_R"] = (-0.34 * max(0.0, c), 0.0, 0.0)
+            # Diagonal pair 2: Right Fore + Left Hind (180 deg out of phase)
+            rot["fore_up_R"] = (0.42 * s, 0.0, 0.0)
+            rot["fore_lo_R"] = (0.36 * max(0.0, -c), 0.0, 0.0)
+            rot["hind_up_L"] = (0.44 * s, 0.0, 0.0)
+            rot["hind_lo_L"] = (-0.34 * max(0.0, -c), 0.0, 0.0)
+            rot["tail_0"] = (-0.06, 0.24 * s, 0.0)
+            rot["tail_1"] = (0.05 * c, 0.30 * math.sin(ph - 0.8), 0.0)
+            rot["tail_2"] = (0.08 * s, 0.34 * math.sin(ph - 1.6), 0.0)
+
+        # Clip 2: Run (18..25, 8 frames, high-speed surface-hugging rotary gallop for floor, walls & ceilings!)
+        elif frame < 26:
+            ph = ((frame - 18) / 8.0) * math.tau
+            s = math.sin(ph)
+            c = math.cos(ph)
+            # Keep vertical pelvis bounce compact so paws cling tightly to walls & ceilings in Mode::Traverse
+            trn["pelvis"] = (0.02 * c, 0.022 * abs(s), 0.03 * s)
+            rot["pelvis"] = (0.14 * s, -0.14 * c, 0.05 * c)
+            rot["chest"] = (-0.18 * s, 0.16 * c, -0.05 * c)
+            rot["head"] = (0.06 * s - 0.06, -0.10 * c, 0.0)
+
+            # Asymmetric feline gallop phases around the body
+            for tag, p_off in (("L", 0.0), ("R", 2.35)):
+                fa = ph + p_off
+                ha = ph + p_off + math.pi
+                rot[f"fore_up_{tag}"] = (-0.64 * math.sin(fa), 0.0, 0.0)
+                rot[f"fore_lo_{tag}"] = (0.48 * max(0.0, math.cos(fa)), 0.0, 0.0)
+                rot[f"hind_up_{tag}"] = (-0.66 * math.sin(ha), 0.0, 0.0)
+                rot[f"hind_lo_{tag}"] = (-0.44 * max(0.0, math.cos(ha)), 0.0, 0.0)
+
+            rot["tail_0"] = (-0.22 + 0.12 * s, 0.22 * c, 0.0)
+            rot["tail_1"] = (-0.16 + 0.14 * c, 0.28 * math.sin(ph - 0.8), 0.0)
+            rot["tail_2"] = (-0.18 + 0.12 * s, 0.32 * math.sin(ph - 1.5), 0.0)
+
+        # Clip 3: Attack (26..35, 10 frames, rearing quadruped pounce + dual foreclaw rake + inner jaw + scorpion tail!)
+        elif frame < 36:
+            k = frame - 26
+            if k <= 2:
+                # Coil back onto haunches, raise foreclaws & arch scorpion tail overhead
+                u = k / 2.0
+                trn["pelvis"] = (0.0, -0.03 * u, -0.08 * u)
+                rot["pelvis"] = (-0.28 * u, 0.0, 0.0)
+                rot["chest"] = (-0.34 * u, 0.0, 0.0)
+                rot["head"] = (0.24 * u, 0.0, 0.0)
+                rot["fore_up_L"] = (-0.82 * u, 0.25 * u, -0.32 * u)
+                rot["fore_up_R"] = (-0.82 * u, -0.25 * u, 0.32 * u)
+                rot["fore_lo_L"] = (-0.35 * u, 0.0, 0.0)
+                rot["fore_lo_R"] = (-0.35 * u, 0.0, 0.0)
+                rot["tail_0"] = (0.38 * u, 0.0, 0.0)
+                rot["tail_1"] = (0.52 * u, 0.0, 0.0)
+                rot["tail_2"] = (0.58 * u, 0.0, 0.0)
+            elif k <= 5:
+                # Lunging bite + pharyngeal piston thrust + inward claw slash + scorpion tail whip!
+                u = (k - 2) / 3.0
+                punch = math.sin(u * math.pi * 0.65)
+                trn["pelvis"] = (0.0, 0.03 * punch, 0.22 * punch)
+                rot["pelvis"] = (0.16 * punch, 0.0, 0.0)
+                rot["chest"] = (0.22 * punch, 0.0, 0.0)
+                rot["head"] = (-0.20 * punch, 0.0, 0.0)
+                trn["inner_jaw"] = (0.0, 0.0, 0.16 * punch)
+                rot["fore_up_L"] = (-0.55 * punch, -0.32 * punch, 0.24 * punch)
+                rot["fore_up_R"] = (-0.55 * punch, 0.32 * punch, -0.24 * punch)
+                rot["fore_lo_L"] = (-0.22 * punch, -0.24 * punch, 0.0)
+                rot["fore_lo_R"] = (-0.22 * punch, 0.24 * punch, 0.0)
+                rot["hind_up_L"] = (0.38 * punch, 0.0, 0.0)
+                rot["hind_up_R"] = (0.32 * punch, 0.0, 0.0)
+                rot["tail_0"] = (0.58 * punch, 0.0, 0.0)
+                rot["tail_1"] = (0.76 * punch, 0.0, 0.0)
+                rot["tail_2"] = (0.82 * punch, 0.0, 0.0)
+            else:
+                u = 1.0 - (k - 5) / 4.0
+                trn["pelvis"] = (0.0, 0.0, 0.14 * u)
+                rot["chest"] = (0.12 * u, 0.0, 0.0)
+                trn["inner_jaw"] = (0.0, 0.0, 0.06 * u)
+                rot["fore_up_L"] = (-0.22 * u, 0.0, 0.0)
+                rot["fore_up_R"] = (-0.22 * u, 0.0, 0.0)
+                rot["tail_0"] = (0.28 * u, 0.0, 0.0)
+                rot["tail_1"] = (0.36 * u, 0.0, 0.0)
+
+        # Clip 4: Pain (36..40, 5 frames, violent flinch & buckled forelegs)
+        elif frame < 41:
+            u = math.sin(((frame - 36 + 1) / 5.0) * math.pi)
+            trn["pelvis"] = (0.0, -0.06 * u, -0.10 * u)
+            rot["pelvis"] = (-0.16 * u, 0.20 * u, 0.12 * u)
+            rot["chest"] = (0.22 * u, -0.24 * u, 0.14 * u)
+            rot["head"] = (-0.36 * u, 0.28 * u, -0.18 * u)
+            rot["fore_up_L"] = (0.38 * u, 0.0, -0.28 * u)
+            rot["fore_up_R"] = (0.28 * u, 0.0, 0.28 * u)
+            rot["tail_0"] = (0.30 * u, -0.42 * u, 0.0)
+            rot["tail_1"] = (0.38 * u, 0.46 * u, 0.0)
+
+        # Clip 5: Death (41..49, 9 frames, writhe & sprawled belly/flank collapse flat onto Y = 0)
+        elif frame < 50:
+            k = frame - 41
+            if k <= 2:
+                u = (k + 1) / 3.0
+                rot["pelvis"] = (-0.18 * u, 0.16 * u, 0.18 * u)
+                rot["chest"] = (-0.24 * u, -0.18 * u, 0.16 * u)
+                rot["head"] = (-0.32 * u, 0.22 * u, 0.0)
+                rot["fore_up_L"] = (-0.42 * u, 0.20 * u, -0.45 * u)
+                rot["fore_up_R"] = (-0.36 * u, -0.20 * u, 0.45 * u)
+                rot["tail_0"] = (0.28 * u, 0.24 * u, 0.0)
+            else:
+                # Splay all 4 limbs ~83 deg outward onto the floor & roll scorpion tail 85 deg sideways onto Y = 0!
+                u = (k - 2) / 6.0
+                u_s = u * u * (3.0 - 2.0 * u)
+                rot["pelvis"] = (-0.06 * u_s, 0.12 * u_s, 0.12 * u_s)
+                rot["chest"] = (-0.08 * u_s, -0.14 * u_s, 0.14 * u_s)
+                rot["head"] = (-0.42 * u_s, -0.18 * u_s, 0.92 * u_s)
+                rot["fore_up_L"] = (-0.18 * u_s, 0.16 * u_s, 1.08 * u_s)
+                rot["fore_lo_L"] = (0.28 * u_s, 0.0, 0.08 * u_s)
+                rot["fore_up_R"] = (-0.16 * u_s, -0.16 * u_s, -1.18 * u_s)
+                rot["fore_lo_R"] = (0.32 * u_s, 0.0, -0.08 * u_s)
+                rot["hind_up_L"] = (0.18 * u_s, -0.14 * u_s, 1.08 * u_s)
+                rot["hind_lo_L"] = (-0.28 * u_s, 0.0, 0.08 * u_s)
+                rot["hind_up_R"] = (0.16 * u_s, 0.14 * u_s, -1.18 * u_s)
+                rot["hind_lo_R"] = (-0.30 * u_s, 0.0, -0.08 * u_s)
+                rot["tail_0"] = (-0.06 * u_s, 0.44 * u_s, 1.32 * u_s)
+                rot["tail_1"] = (0.04 * u_s, 0.28 * u_s, 0.16 * u_s)
+                rot["tail_2"] = (0.02 * u_s, 0.15 * u_s, 0.08 * u_s)
+
+        # Clip 6: Capsule Breach Leap (50..55, 6 frames: coiled stasis -> 4-limbed mid-air pounce -> landing!)
+        else:
+            k = frame - 50
+            if k == 0:
+                clamp_ground = False
+                trn["pelvis"] = (0.0, 0.16, 0.0)
+                rot["pelvis"] = (0.45, 0.0, 0.0)
+                rot["chest"] = (0.48, 0.0, 0.0)
+                rot["head"] = (0.42, 0.0, 0.0)
+                rot["fore_up_L"] = (0.55, 0.0, 0.22)
+                rot["fore_lo_L"] = (0.68, 0.0, 0.0)
+                rot["fore_up_R"] = (0.55, 0.0, -0.22)
+                rot["fore_lo_R"] = (0.68, 0.0, 0.0)
+                rot["hind_up_L"] = (-0.65, 0.0, 0.0)
+                rot["hind_lo_L"] = (-0.72, 0.0, 0.0)
+                rot["hind_up_R"] = (-0.65, 0.0, 0.0)
+                rot["hind_lo_R"] = (-0.72, 0.0, 0.0)
+                rot["tail_0"] = (0.68, 0.35, 0.0)
+                rot["tail_1"] = (0.82, 0.45, 0.0)
+            elif k <= 3:
+                clamp_ground = False
+                u = k / 3.0
+                trn["pelvis"] = (0.0, 0.12 * (1.0 - 0.5 * u), 0.10 * u)
+                rot["pelvis"] = (-0.16 * u, 0.0, 0.0)
+                rot["chest"] = (-0.12 * u, 0.0, 0.0)
+                rot["head"] = (0.10 * u, 0.0, 0.0)
+                trn["inner_jaw"] = (0.0, 0.0, 0.12 * u)
+                rot["fore_up_L"] = (-0.78 * u, 0.18 * u, -0.26 * u)
+                rot["fore_up_R"] = (-0.78 * u, -0.18 * u, 0.26 * u)
+                rot["hind_up_L"] = (0.58 * u, 0.0, -0.16 * u)
+                rot["hind_up_R"] = (0.58 * u, 0.0, 0.16 * u)
+                rot["tail_0"] = (-0.34 * u, 0.0, 0.0)
+                rot["tail_1"] = (-0.24 * u, 0.0, 0.0)
+            else:
+                u = 1.0 - (k - 4) * 0.55
+                trn["pelvis"] = (0.0, -0.07 * u, 0.04 * u)
+                rot["chest"] = (0.14 * u, 0.0, 0.0)
+                rot["fore_up_L"] = (-0.24 * u, 0.0, -0.18 * u)
+                rot["fore_up_R"] = (-0.24 * u, 0.0, 0.18 * u)
+                rot["hind_up_L"] = (-0.28 * u, 0.0, 0.0)
+                rot["hind_up_R"] = (-0.28 * u, 0.0, 0.0)
+                rot["tail_0"] = (0.28 * u, 0.0, 0.0)
+
+        return rig.evaluate(rest_pos, rest_nrm, rot, trn, ground_clamp=clamp_ground)
+
+    return deform
+
+
+def build_a09_pod_mesh() -> bpy.types.Object:
+    """Coiled suspended quadruped Runner A-09 floating inside incubator capsules (`specimen_a09.smdl`)."""
+    obj = build_a09_combat_mesh()
+    me = obj.data
+    n_v = len(me.vertices)
+    coords = np.empty(n_v * 3, dtype=np.float32)
+    norms = np.empty(n_v * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", coords)
+    me.vertices.foreach_get("normal", norms)
+    coords = coords.reshape((-1, 3))
+    norms = norms.reshape((-1, 3))
+
+    rig = build_a09_rig(coords)
+    rot = {
+        "pelvis": (-1.12, 0.0, 0.0),
+        "chest": (0.34, 0.0, 0.0),
+        "head": (0.72, 0.0, 0.0),
+        "fore_up_L": (0.48, -0.18, 0.22),
+        "fore_lo_L": (0.62, 0.0, 0.0),
+        "fore_up_R": (0.48, 0.18, -0.22),
+        "fore_lo_R": (0.62, 0.0, 0.0),
+        "hind_up_L": (-0.68, 0.0, 0.14),
+        "hind_lo_L": (-0.64, 0.0, 0.0),
+        "hind_up_R": (-0.68, 0.0, -0.14),
+        "hind_lo_R": (-0.64, 0.0, 0.0),
+        "tail_0": (0.62, 0.28, 0.0),
+        "tail_1": (0.78, 0.42, 0.0),
+        "tail_2": (0.64, 0.36, 0.0),
+    }
+    p_pos, _ = rig.evaluate(coords, norms, rot, ground_clamp=False)
+    # Center nicely inside the 1.68 m diameter capsule around (0, 0.05, 0.04)
+    center = 0.5 * (p_pos.min(axis=0) + p_pos.max(axis=0))
+    p_pos[:, 0] -= center[0]
+    p_pos[:, 1] -= center[1] - 0.06
+    p_pos[:, 2] -= center[2] - 0.04
+    me.vertices.foreach_set("co", p_pos.ravel())
+    me.update()
+
+    # Add suspended dorsal life-support hoses & placental umbilical cable inside the fluid column
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    mat_layer = bm.faces.layers.int.get("mat_id") or bm.faces.layers.int.new("mat_id")
+    for s in (-1.0, 1.0):
+        sp.sweep_biomech_tube(
+            bm, mat_layer,
+            [
+                (s * 0.10, 0.32, -0.06),
+                (s * 0.22, 0.62, -0.18),
+                (s * 0.26, 1.02, -0.22),
+                (s * 0.18, 1.42, -0.16),
+            ],
+            0.022, 0.028, sp.MAT_CONDUIT, steps=18, sides=8, corrugation_amp=0.14, corrugation_freq=16.0,
+        )
+    sp.sweep_biomech_tube(
+        bm, mat_layer,
+        [
+            (0.0, -0.04, 0.08),
+            (-0.08, -0.18, 0.20),
+            (-0.26, -0.52, 0.16),
+            (-0.30, -1.04, -0.04),
+            (-0.20, -1.56, -0.12),
+        ],
+        0.032, 0.026, sp.MAT_UMBILICAL, steps=22, sides=8, corrugation_amp=0.11, corrugation_freq=15.0,
+    )
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+    return obj
+
+
+def export_a09_specimen(out_dir: pathlib.Path) -> None:
+    # 1. Animated 56-frame combat quadruped Runner (`specimen_a09_combat.mdl`)
+    obj = build_a09_combat_mesh()
+    sb.unwrap_object(obj)
+
+    rig_holder: list[ArticulatedRig] = []
+    anim_fn_holder = []
+
+    def deform_wrapper(frame_idx: int, rest_pos: np.ndarray, rest_nrm: np.ndarray):
+        if not rig_holder:
+            rig = build_a09_rig(rest_pos)
+            rig_holder.append(rig)
+            anim_fn_holder.append(animate_a09(rig))
+        return anim_fn_holder[0](frame_idx, rest_pos, rest_nrm)
+
+    sb.export_smd2_animated(
+        obj,
+        out_dir / "specimen_a09_combat.mdl",
+        tex_size=512,
+        shader_fn=make_a09_shader(),
+        frame_count=56,
+        deform_fn=deform_wrapper,
+        coord_fn=to_engine_coords,
+        max_ao_dist=0.42,
+        pre_unwrapped=True,
+    )
+
+    # 2. Matching coiled capsule scenery model (`specimen_a09.smdl`)
+    pod_obj = build_a09_pod_mesh()
+    sb.export_smdl_object(
+        pod_obj,
+        out_dir / "specimen_a09.smdl",
+        tex_size=512,
+        shader_fn=make_a09_shader(),
+        max_ao_dist=0.45,
+    )
+
+
 def export_combat_specimen(out_dir: pathlib.Path, mature: bool) -> None:
     obj = build_a07_combat_mesh() if mature else build_a08_combat_mesh()
     sb.unwrap_object(obj)
@@ -1061,9 +1760,12 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
+    parser.add_argument("--only-a09", action="store_true", help="Only build specimen_a09_combat.mdl and specimen_a09.smdl")
     args = parser.parse_args(argv)
-    export_combat_specimen(args.output, mature=True)
-    export_combat_specimen(args.output, mature=False)
+    if not args.only_a09:
+        export_combat_specimen(args.output, mature=True)
+        export_combat_specimen(args.output, mature=False)
+    export_a09_specimen(args.output)
 
 
 if __name__ == "__main__":

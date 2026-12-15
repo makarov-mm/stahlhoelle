@@ -19,7 +19,7 @@ bool inked(ivec2 g,int row) {
     if(g.x<0||g.y<0||g.y>6||g.x>=rowLength(row)*8||g.x%8>6)return false;
     int j=g.x/8;
     uint ch=hud.text[row*int(kTextRowWords)+j/4][j%4];
-    if(ch<32u||ch>126u)return false;
+    if(ch<32u||ch>=32u+uint(heavy.length()))return false;
     uvec2 bits=heavy[ch-32u];
     uint word=g.y<4?bits.x:bits.y;
     return ((word>>uint(24-8*(g.y%4)+7-g.x%8))&1u)!=0u;
@@ -89,91 +89,227 @@ vec3 arsenal(vec3 c,vec2 p,float middle) {
 }
 float segDist(vec2 p,vec2 a,vec2 b){vec2 d=b-a;return length(p-a-d*clamp(dot(p-a,d)/max(.001,dot(d,d)),0.,1.));}
 
-// ---- The map: the sectors as blocks seen from above the south-east, two dots across for one down ----
-// Height at which the view ray through the map point `ground` (metres from the middle of the base, on the
-// floor) enters the block from x0,z0 to x1,z1 that is `top` high, or -1; `face` is 0 for its top, 1 for its
-// east side and 2 for its south side. The ray climbs towards +X +Z by `lean` metres per metre of height.
-vec2 blockHit(vec2 ground,vec4 block,float top,float lean) {
-    float east=(block.z-ground.x)/lean,south=(block.w-ground.y)/lean;
-    float enter=min(top,min(east,south));
-    float leave=max(0.,max((block.x-ground.x)/lean,(block.y-ground.y)/lean));
-    if(enter<=leave)return vec2(-1.,0.);
-    return vec2(enter,enter==top?0.:enter==east?1.:2.);
-}
-bool inRect(vec2 p,vec4 rect) {
-    return all(greaterThanEqual(p,rect.xy)) && all(lessThanEqual(p,rect.zw));
+// ---- The 3D multi-floor map: perspective ray-cast rooms across stacked storeys (-1..+2) ----
+bool inRect(vec2 p,vec4 r) {
+    return p.x>=r.x && p.y>=r.y && p.x<=r.z && p.y<=r.w;
 }
 bool inRoom(vec2 p,vec4 hall,vec4 bay) { return inRect(p,hall)||inRect(p,bay); }
 
+// Ray-box intersection against [bMin, bMax]. Returns vec2(tEnter, face): 0 top (+Y), 1 X-wall, 2 Z-wall, or -1 on miss.
+vec2 boxHit3D(vec3 ro,vec3 invRd,vec3 bMin,vec3 bMax) {
+    vec3 t0=(bMin-ro)*invRd, t1=(bMax-ro)*invRd;
+    vec3 tn=min(t0,t1), tf=max(t0,t1);
+    float enter=max(max(tn.x,tn.y),tn.z);
+    float leave=min(min(tf.x,tf.y),tf.z);
+    if(leave<=max(enter,0.))return vec2(-1.,0.);
+    float face=enter==tn.y?0.:(enter==tn.x?1.:2.);
+    return vec2(enter,face);
+}
+
+// Projects a map-local 3D point onto panel coordinates (x, y) and camera depth z.
+vec3 project3D(vec3 pt,vec3 ro,vec3 camRight,vec3 camDown,vec3 camFwd,float focal) {
+    vec3 v=pt-ro;
+    float z=dot(v,camFwd);
+    float invZ=focal/max(1.,z);
+    return vec3(dot(v,camRight)*invZ,dot(v,camDown)*invZ,z);
+}
+
 vec3 isoMap(vec3 c,vec2 p,vec2 res) {
     bool overview=(frame.state.x&8u)!=0u;
-    vec2 extent=overview?res*vec2(.45,.40):vec2(120.,76.);
+    vec2 extent=overview?res*vec2(.45,.41):vec2(126.,82.);
     vec2 middle=overview?res*.5:vec2(extent.x+12.,res.y-extent.y-12.);
-    c=mix(c,panel(c,p,middle-extent,extent*2.),overview?.89:.60);
+    c=mix(c,panel(c,p,middle-extent,extent*2.),overview?.90:.64);
     vec2 q=p-middle;
     if(abs(q.x)>extent.x-2.||abs(q.y)>extent.y-2.)return c;
-    float across=hud.map.z*(overview?min(extent.x-12.,2.*(extent.y-14.)):1.);
-    float down=across*.5,rise=across*.62; // pixels per metre: along the screen, down it, and up
-    float lean=rise/(2.*down);
-    q.y-=hud.map.w*rise;
-    // The point of the floor that this pixel shows.
-    vec2 ground=vec2(q.x/across+q.y/down,q.y/down-q.x/across)*.5;
-    float nearest=-1.;
-    vec3 ink=vec3(0.);
-    float cover=0.;
-    for(uint j=0u;j<hud.counts.x;j++) {
-        vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
-        float seen=hud.visits[j].x,top=hud.visits[j].y;
-        vec2 hit=blockHit(ground,block,top,lean);
-        bool compound=hud.visits[j].z>.5;
-        vec4 bay=hud.bays[j]-hud.map.xyxy;
-        if(compound) {
-            vec2 second=blockHit(ground,bay,top,lean);
-            if(second.x>hit.x)hit=second;
+
+    float layerStep=overview?19.0:13.5;
+    int activeLayer=int(round(hud.storey.x));
+    int minLayer=int(round(hud.storey.z));
+    int maxLayer=int(round(hud.storey.w));
+
+    vec3 camFwd=normalize(vec3(-.54,-.74,-.54));
+    vec3 camRight=normalize(vec3(1.,0.,-1.));
+    vec3 camDown=cross(camFwd,camRight);
+    float viewRad=min(extent.x,extent.y*1.38);
+    float focal=2.35*viewRad;
+    float camDist=max(64.,hud.map.z*focal/max(24.,viewRad*.88));
+    vec3 target=vec3(0.,hud.map.w*layerStep+1.2,0.);
+    vec3 ro=target-camFwd*camDist;
+    vec3 rd=normalize(camFwd*focal+camRight*q.x+camDown*q.y);
+    vec3 safeRd=vec3(abs(rd.x)<1e-5?-1e-5:rd.x,abs(rd.y)<1e-5?-1e-5:rd.y,abs(rd.z)<1e-5?-1e-5:rd.z);
+    vec3 invRd=1./safeRd;
+
+    // Composite floors from bottom (-1) to top (+2) so current floor is crisp and neighbouring floors are translucent 3D ghosts.
+    for(int layer=minLayer;layer<=maxLayer;++layer) {
+        int dist=abs(layer-activeLayer);
+        if(!overview && dist>1)continue;
+        float y0=float(layer)*layerStep;
+        float nearest=1e9;
+        vec3 layerInk=vec3(0.);
+        float layerAlpha=0.;
+
+        for(uint j=0u;j<hud.counts.x;j++) {
+            int roomLayer=int(round(hud.visits[j].y));
+            float flags=hud.visits[j].z;
+            bool compound=mod(flags,2.)>.5;
+            bool stair=flags>=1.5;
+            if(roomLayer!=layer && !(stair && roomLayer+1==layer))continue;
+            vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
+            float top=y0+hud.visits[j].w;
+            vec2 hit=boxHit3D(ro,invRd,vec3(block.x,y0,block.y),vec3(block.z,top,block.w));
+            vec4 activeBox=block;
+            vec4 bay=hud.bays[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
+            if(compound) {
+                vec2 second=boxHit3D(ro,invRd,vec3(bay.x,y0,bay.y),vec3(bay.z,top,bay.w));
+                if(second.x>0.&&(hit.x<0.||second.x<hit.x)) {
+                    hit=second;
+                    activeBox=bay;
+                }
+            }
+            if(hit.x<0.||hit.x>=nearest)continue;
+            nearest=hit.x;
+
+            vec3 hp=ro+rd*hit.x;
+            float pxWorld=max(.22,hit.x/focal*1.25);
+            float seen=hud.visits[j].x;
+            bool rim=false;
+            if(hit.y<.5) {
+                float edge=min(min(hp.x-activeBox.x,activeBox.z-hp.x),min(hp.z-activeBox.y,activeBox.w-hp.z));
+                if(compound) {
+                    vec2 at=vec2(hp.x,hp.z);
+                    vec2 dx=vec2(pxWorld,0.),dz=vec2(0.,pxWorld);
+                    bool inside=inRoom(at+dx,block,bay)&&inRoom(at-dx,block,bay)&&
+                                inRoom(at+dz,block,bay)&&inRoom(at-dz,block,bay);
+                    rim=!inside;
+                } else {
+                    rim=edge<pxWorld;
+                }
+            } else {
+                float corner=hit.y<1.5?min(hp.z-activeBox.y,activeBox.w-hp.z):min(hp.x-activeBox.x,activeBox.z-hp.x);
+                rim=(top-hp.y)<pxWorld*1.15||(hp.y-y0)<pxWorld*1.05||corner<pxWorld*1.05;
+            }
+
+            if(dist==0) {
+                vec3 metal=seen>2.5?vec3(1.,.52,.06)*hud.keyPin.w:
+                           seen>1.5?vec3(1.,.80,.40):
+                           seen>.5?vec3(.18,.68,.56):vec3(.36,.49,.56);
+                if(stair && seen<1.5)metal=mix(metal,vec3(.36,.84,.96),.38);
+                float shade=hit.y<.5?.68:(hit.y<1.5?.46:.30);
+                layerInk=metal*(rim?1.28:shade);
+                layerAlpha=rim?(seen>.5?.94:.72):(seen>2.5?.62:seen>1.5?.52:seen>.5?.35:.19);
+            } else if(dist==1) {
+                vec3 ghost=layer>activeLayer?vec3(.42,.82,1.):vec3(.46,.58,.90);
+                if(seen>2.5)ghost=mix(ghost,vec3(1.,.58,.12),.55);
+                else if(stair)ghost=mix(ghost,vec3(.48,.95,.92),.35);
+                float shade=hit.y<.5?.82:(hit.y<1.5?.62:.46);
+                layerInk=ghost*(rim?1.15:shade);
+                layerAlpha=rim?(seen>.5?.17:.10):(seen>.5?.042:.020);
+            } else {
+                vec3 faint=layer>activeLayer?vec3(.38,.74,.95):vec3(.42,.52,.82);
+                layerInk=faint*(rim?1.:.55);
+                layerAlpha=rim?.065:.014;
+            }
         }
-        if(hit.x<=nearest)continue;
-        vec2 at=ground+vec2(lean*hit.x);
-        vec3 metal=seen>1.5?vec3(.98,.80,.42):seen>.5?vec3(.16,.62,.50):vec3(.36,.48,.54);
-        float edge=min(min(at.x-block.x,block.z-at.x),min(at.y-block.y,block.w-at.y));
-        float line=1.2/across;
-        if(compound && hit.y<.5) {
-            // A join is interior on both sides, so it contributes no line to the top face.
-            vec2 dx=vec2(line,0.),dz=vec2(0.,line);
-            bool inside=inRoom(at+dx,block,bay)&&inRoom(at-dx,block,bay)&&
-                        inRoom(at+dz,block,bay)&&inRoom(at-dz,block,bay);
-            edge=inside?2.*line:0.;
+        if(layerAlpha>0.)c=mix(c,layerInk,layerAlpha);
+
+        // 3D switchback stair spine connecting `layer` to `layer + 1` inside stairwell shafts.
+        for(uint j=0u;j<hud.counts.x;j++) {
+            if(hud.visits[j].z<1.5||int(round(hud.visits[j].y))!=layer)continue;
+            bool touchesActive=(layer==activeLayer)||(layer+1==activeLayer);
+            if(!overview && !touchesActive)continue;
+            vec4 block=hud.nodes[j]-vec4(hud.map.x,hud.map.y,hud.map.x,hud.map.y);
+            vec2 ctr=vec2((block.x+block.z)*.5,(block.y+block.w)*.5);
+            float yMid=y0+layerStep*.5, yTop=y0+layerStep;
+            vec3 p0=project3D(vec3(ctr.x-2.1,y0+.8,ctr.y-3.2),ro,camRight,camDown,camFwd,focal);
+            vec3 p1=project3D(vec3(ctr.x,yMid+.6,ctr.y+3.6),ro,camRight,camDown,camFwd,focal);
+            vec3 p2=project3D(vec3(ctr.x+2.1,yTop+.8,ctr.y-3.2),ro,camRight,camDown,camFwd,focal);
+            float d=min(segDist(q,vec2(p0.x,p0.y),vec2(p1.x,p1.y)),segDist(q,vec2(p1.x,p1.y),vec2(p2.x,p2.y)));
+            if(d<1.15) {
+                float seen=hud.visits[j].x;
+                float op=touchesActive?(seen>.5?.68:.34):.14;
+                c=mix(c,vec3(.44,.94,.98),op);
+            }
         }
-        nearest=hit.x;
-        if(hit.y<.5) {ink=edge<line?metal*1.25:metal*(seen>.5?.62:.4);cover=edge<line?.91:(seen>1.5?.46:seen>.5?.27:.16);}
-        else {
-            bool rim=hit.x>top-line*1.6||hit.x<line*1.6;
-            ink=metal*(hit.y<1.5?.40:.26)*(rim?1.5:1.);cover=rim?.82:seen>.5?.35:.13;
+
+        // Doors on this floor layer.
+        for(uint i=0u;i<hud.counts.y;i++) {
+            vec4 door=hud.links[i];
+            int doorLayer=int(floor(door.w*.5+.01))-4;
+            if(doorLayer!=layer)continue;
+            vec2 o=vec2(door.x-hud.map.x,door.y-hud.map.y);
+            bool alongX=mod(door.w,2.)>.5;
+            vec3 span3=alongX?vec3(2.1,0.,0.):vec3(0.,0.,2.1);
+            float dy=y0+1.1;
+            vec3 a=project3D(vec3(o.x,dy,o.y)-span3,ro,camRight,camDown,camFwd,focal);
+            vec3 b=project3D(vec3(o.x,dy,o.y)+span3,ro,camRight,camDown,camFwd,focal);
+            float distance=segDist(q,vec2(a.x,a.y),vec2(b.x,b.y));
+            vec3 doorCol=door.z>1.5?vec3(1.,.23,.12):door.z>.5?vec3(.48,1.,.75):vec3(1.,.68,.22);
+            if(dist==0) {
+                if(distance<1.45)c=vec3(.045,.055,.06);
+                if(distance<.9)c=doorCol;
+            } else if(dist==1 && distance<.95) {
+                c=mix(c,doorCol,.16);
+            }
         }
     }
-    c=mix(c,ink,cover);
-    for(uint i=0u;i<hud.counts.y;i++) {
-        vec4 door=hud.links[i];
-        vec2 o=door.xy-hud.map.xy;
-        float height=floor(door.w*.5);
-        vec2 mid=vec2((o.x-o.y)*across,(o.x+o.y)*down-height*rise);
-        vec2 axis=normalize(vec2(mod(door.w,2.)>.5?1.:-1.,.5));
-        float span=clamp(2.12*across,1.,4.);
-        float distance=segDist(q,mid-axis*span,mid+axis*span);
-        if(distance<1.4)c=vec3(.055,.065,.07);
-        if(distance<.85)c=door.z>1.5?vec3(1.,.23,.12):door.z>.5?vec3(.48,1.,.75):vec3(1.,.68,.22);
-    }
+
     for(int i=0;i<4;i++)if(hud.guards[i].w>0.){
-        vec2 at=hud.guards[i].xy-hud.map.xy;
-        vec2 d=abs(q-vec2((at.x-at.y)*across,(at.x+at.y)*down-hud.guards[i].z*rise));
-        if(d.x+d.y<3.1)c=hud.guards[i].w>1.5?vec3(.14,1.,.85):vec3(.98,.26,.17);
+        vec2 at=vec2(hud.guards[i].x-hud.map.x,hud.guards[i].y-hud.map.y);
+        float gy=hud.guards[i].z*layerStep+1.6;
+        vec3 gp=project3D(vec3(at.x,gy,at.y),ro,camRight,camDown,camFwd,focal);
+        vec2 d=abs(q-vec2(gp.x,gp.y));
+        bool sameFloor=abs(hud.guards[i].z-float(activeLayer))<.5;
+        if(d.x+d.y<3.2) {
+            vec3 gCol=hud.guards[i].w>1.5?vec3(.14,1.,.85):vec3(.98,.26,.17);
+            c=mix(c,gCol,sameFloor?1.:.38);
+        }
     }
-    // The player: a white pin over the sector he is in, with a tick along his heading.
+    if(hud.keyPin.w>0.) {
+        vec2 o=vec2(hud.keyPin.x-hud.map.x,hud.keyPin.y-hud.map.y);
+        float keyY=hud.keyPin.z*layerStep+2.0;
+        vec3 kp=project3D(vec3(o.x,keyY,o.y),ro,camRight,camDown,camFwd,focal);
+        if(abs(hud.keyPin.z-float(activeLayer))>.5) {
+            vec3 baseP=project3D(vec3(o.x,float(activeLayer)*layerStep+1.2,o.y),ro,camRight,camDown,camFwd,focal);
+            if(segDist(q,vec2(baseP.x,baseP.y),vec2(kp.x,kp.y))<.8)
+                c=mix(c,vec3(1.,.78,.16)*hud.keyPin.w,.32);
+        }
+        vec2 tgt=vec2(kp.x,kp.y);
+        vec2 ratio=abs(tgt)/(extent-vec2(14.));
+        vec2 k=q-tgt/max(1.,max(ratio.x,ratio.y));
+        float r=length(k+vec2(3.,0.));
+        float shaft=min(segDist(k,vec2(0.),vec2(6.,0.)),segDist(k,vec2(5.,0.),vec2(5.,3.)));
+        if(r<5.||shaft<2.6)c=vec3(.055,.032,.01);
+        if(abs(r-2.95)<1.25||shaft<1.25)c=vec3(1.,.85,.13)*hud.keyPin.w;
+    }
+
+    // The player in 3D space: white pin at his floor height with a 3D heading tick.
     vec2 me=vec2(hud.navigation.x-hud.map.x,hud.navigation.y-hud.map.y);
-    vec2 pin=vec2((me.x-me.y)*across,(me.x+me.y)*down-hud.map.w*rise);
-    vec2 heading=vec2(hud.navigation.z-hud.navigation.w,(hud.navigation.z+hud.navigation.w)*.5);
-    heading=heading/max(.0001,length(heading));
-    if(length(q-pin)<2.6||segDist(q,pin,pin+heading*8.)<1.1)c=vec3(1.);
-    else if(length(q-pin)<3.8||segDist(q,pin,pin+heading*8.)<2.1)c=vec3(.03);
+    float meY=hud.map.w*layerStep+1.6;
+    vec3 pin3=project3D(vec3(me.x,meY,me.y),ro,camRight,camDown,camFwd,focal);
+    vec3 tip3=project3D(vec3(me.x+hud.navigation.z*5.2,meY,me.y+hud.navigation.w*5.2),ro,camRight,camDown,camFwd,focal);
+    vec2 pin=vec2(pin3.x,pin3.y), tip=vec2(tip3.x,tip3.y);
+    vec2 hdir=tip-pin;
+    tip=pin+hdir/max(.001,length(hdir))*8.;
+    if(length(q-pin)<2.6||segDist(q,pin,tip)<1.1)c=vec3(1.);
+    else if(length(q-pin)<3.8||segDist(q,pin,tip)<2.1)c=vec3(.03);
+
+    // Compact 3D floor-layer stack indicator in the top-right corner of the map panel when multiple floors exist.
+    if(maxLayer>minLayer) {
+        vec2 anchor=vec2(extent.x-15.,-extent.y+11.);
+        for(int f=maxLayer;f>=minLayer;--f) {
+            float idx=float(maxLayer-f);
+            vec2 ctr=anchor+vec2(0.,idx*6.5);
+            vec2 rel=q-ctr;
+            // Small isometric diamond slab (12x5 px).
+            float iso=abs(rel.x)/6.2+abs(rel.y)/2.6;
+            if(iso<=1.) {
+                int d=abs(f-activeLayer);
+                vec3 plateCol=d==0?vec3(1.,.82,.40):(f>activeLayer?vec3(.42,.82,1.):vec3(.46,.58,.90));
+                float alpha=d==0?(iso>.76?.98:.74):d==1?(iso>.76?.42:.16):(iso>.76?.20:.06);
+                c=mix(c,plateCol,alpha);
+            }
+        }
+    }
     return c;
 }
 

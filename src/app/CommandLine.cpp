@@ -18,7 +18,7 @@ constexpr long kMaxCaptureFrames = 8192;
 const std::string kUsage =
     std::format("Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
                 "N] [--benchmark] [--clean] [--menu main|pause|modes|records|settings|calendar|controls] [--language "
-                "en|ru|de] [--size W H] "
+                "en|ru|de|fr|it|es|uk|pl] [--size W H] "
                 "[--camera X Y Z YAW PITCH FOV] or --check-campaign or "
                 "--check-deathmatch",
                 kLevels);
@@ -45,14 +45,10 @@ Options parseOptions(std::span<const wchar_t *const> args) {
                 throw std::runtime_error(kUsage);
         } else if (arg == L"--language" && hasValue) {
             const std::wstring_view value = args[++i];
-            if (value == L"ru")
-                opts.language = Language::Russian;
-            else if (value == L"de")
-                opts.language = Language::German;
-            else if (value == L"en")
-                opts.language = Language::English;
-            else
+            const auto language = std::ranges::find(kLanguages, value, &LanguageInfo::code);
+            if (language == kLanguages.end())
                 throw std::runtime_error(kUsage);
+            opts.language = static_cast<Language>(language - kLanguages.begin());
         } else if (arg == L"--menu" && hasValue) {
             const std::wstring_view page = args[++i];
             if (page == L"main")

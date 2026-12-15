@@ -1,6 +1,7 @@
 #ifndef STAHLHOELLE_SHARED_H
 #define STAHLHOELLE_SHARED_H
 #ifdef __cplusplus
+#include <cstddef>
 #include <cstdint>
 namespace gpu {
 using uint = std::uint32_t;
@@ -49,7 +50,7 @@ struct FrameConstants {
     uvec4 counters; // previous accumulated frames, frame index, simulation tick, end of visible lamp range
     uvec4 state;    // x: flags (PT / help / HUD off / map); y: brightness %; z: crosshair style; w: TLAS root node
 };
-CONSTANT uint kMapRooms=48u, kMapDoors=64u;
+CONSTANT uint kMapRooms=64u, kMapDoors=80u;
 // A HUD text row holds 48 characters, four per uvec4. The rows, from the top:
 CONSTANT uint kTextRows=64u, kTextRowWords=12u;
 CONSTANT uint kTitleRow=0u, kSectorRow=1u, kModeRow=2u, kHintRow=3u, kHelpRow=4u, kHelpRows=8u;
@@ -59,23 +60,23 @@ CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kA
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u, kPuffs=40u;
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
-CONSTANT uint kDoorWords = 12u;
+CONSTANT uint kDoorWords = 15u;
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
     vec4 nodes[kMapRooms];      // a sector on the map: x0, z0, x1, z1 in metres
     vec4 bays[kMapRooms];       // optional second section of the same room
-    vec4 visits[kMapRooms];     // x: 0 unseen / 1 visited / 2 current; y: map relief height; z: has a bay
-    vec4 links[kMapDoors];      // a door: x, z, 0 closed / 1 open / 2 locked, twice the map height plus 1 if it spans X
+    vec4 visits[kMapRooms];     // x: 0 unseen / 1 visited / 2 current / 3 key; y: storey (-1..2); z: compound + 2*stairwell; w: wall height
+    vec4 storey;                // x: active storey (-1..2); y: smooth storey; z: min storey; w: max storey
+    vec4 keyPin;                // xz, storey, pulsing intensity (zero while undiscovered or collected)
+    vec4 links[kMapDoors];      // a door: x, z, 0 closed / 1 open / 2 locked, 2*(storey+4) + alongX
     vec4 ripples[8];            // x, z, age, strength
     vec4 navigation;            // the player on the map: x, z and heading
     vec4 map;                   // centre (x, z); local pixels/metre or inverse overview half-span; player pin height
     vec4 screen;                // 0..1 how dark the picture has gone; 0 game / 1 menu / 2 about; chosen menu row;
                                 // rows of the menu
     uvec4 counts;               // rooms on the map, doors on the map, flashes, 1 if the player is dead
-    uint openDoors[kDoorWords], lockedDoors[kDoorWords];
-    float transmission[kDoorWords*32u]; // light admitted through each doorway
     vec4 guards[4]; // x,z on the map, marker height, visible
     vec4 terminal; // xyz selected display, w diagnostics page
-    vec4 portal; // xyz centre, w active
+    vec4 portal; // x: world X, y: level index, z: world Y centre, w: active
     vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
     vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid
     vec4 shaft, vent; // xyz origin, w intensity or animation clock
@@ -85,6 +86,10 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     uvec4 lengths[kTextRows/4u]; // characters in each text row
     uvec4 text[kTextRows*kTextRowWords];
     vec4 puffSphere[kPuffs];    // xyz centre, w radius in metres
+    // Keep scalar arrays after all vectors. Odd door word counts would otherwise
+    // require extra std430 padding before the next vec4 on the GPU.
+    uint openDoors[kDoorWords], lockedDoors[kDoorWords];
+    float transmission[kDoorWords*32u]; // light admitted through each doorway
     float puffStage[kPuffs];   // white heat (0) to dissipated smoke (1)
     uint puffCount;
     uint preview[3600];
@@ -111,6 +116,11 @@ struct BvhInstance {
     uvec4 info; // x: blasRoot, y: customIndex, z: mask, w: unused
 };
 #ifdef __cplusplus
+static_assert(offsetof(HudPacket, guards) % 16 == 0 &&
+              offsetof(HudPacket, lengths) % 16 == 0 &&
+              offsetof(HudPacket, text) % 16 == 0 &&
+              offsetof(HudPacket, puffSphere) % 16 == 0,
+              "HUD vectors must start on std430 boundaries");
 }
 #endif
 #undef CONSTANT

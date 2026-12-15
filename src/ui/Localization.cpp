@@ -1,15 +1,21 @@
 #include "ui/Localization.h"
+#include "shaders/typeface.h"
 #include <algorithm>
 #include <array>
 #include <unordered_map>
 
 namespace {
-struct Phrase {
-    std::string_view english, russian, german;
-};
+using Phrase = std::array<std::string_view, kLanguages.size()>;
 constexpr Phrase phrases[]{
 #include "ui/Phrases.inc"
 };
+static_assert([] {
+    for (const auto &row : phrases)
+        for (const auto &text : row)
+            if (text.empty())
+                return false;
+    return true;
+}(), "Missing translation");
 using Index = std::unordered_multimap<std::string_view, const Phrase *>;
 bool letter(char c) { return c >= 'A' && c <= 'Z'; }
 std::string_view firstWord(std::string_view text) {
@@ -21,12 +27,12 @@ std::string_view firstWord(std::string_view text) {
 } // namespace
 
 std::string translate(std::string_view text, Language language) {
-    if (language == Language::English)
+    if (language == Language::English || static_cast<unsigned>(language) >= kLanguages.size())
         return std::string(text);
     static const Index index = [] {
         Index result;
         for (const auto &p : phrases)
-            result.emplace(firstWord(p.english), &p);
+            result.emplace(firstWord(p.front()), &p);
         return result;
     }();
     // Translate separately before measuring fixed-width label/value columns.
@@ -53,9 +59,9 @@ std::string translate(std::string_view text, Language language) {
         const auto [begin, end] = index.equal_range(word);
         for (auto it = begin; it != end; ++it) {
             const auto &p = *it->second;
-            const auto n = p.english.size();
-            if (text.starts_with(p.english) && (text.size() == n || !letter(text[n])) &&
-                (!match || n > match->english.size()))
+            const auto n = p.front().size();
+            if (text.starts_with(p.front()) && (text.size() == n || !letter(text[n])) &&
+                (!match || n > match->front().size()))
                 match = &p;
         }
         if (!match) {
@@ -63,9 +69,9 @@ std::string translate(std::string_view text, Language language) {
             text.remove_prefix(word.size());
             continue;
         }
-        const auto translated = language == Language::Russian ? match->russian : match->german;
+        const auto translated = (*match)[static_cast<unsigned>(language)];
         result += translated;
-        text.remove_prefix(match->english.size());
+        text.remove_prefix(match->front().size());
         if (text.starts_with("  ")) {
             const auto spaces = text.find_first_not_of(' ');
             if (spaces == text.npos) {
@@ -73,8 +79,22 @@ std::string translate(std::string_view text, Language language) {
                 break;
             }
             const auto width = std::ranges::count_if(translated, [](unsigned char c) { return (c & 192) != 128; });
-            result.append(std::max(1, int(spaces + match->english.size()) - int(width)), ' ');
+            result.append(std::max(1, int(spaces + match->front().size()) - int(width)), ' ');
             text.remove_prefix(spaces);
+        }
+    }
+    return result;
+}
+
+// Translate the complete phrase before substituting the physical interaction key.
+std::string translateHint(std::string_view text, Language language, std::string_view useKey) {
+    auto result = translate(text, language);
+    if (useKey != "E" && (text.starts_with("E - ") || text.contains(" E - ") || text.contains(" E TO EXIT"))) {
+        for (auto i = result.find("E "); i != result.npos; i = result.find("E ", i + 2)) {
+            if (i == 0 || result[i - 1] == ' ') {
+                result.replace(i, 1, useKey);
+                break;
+            }
         }
     }
     return result;
@@ -93,16 +113,12 @@ unsigned readGlyph(std::string_view &text) {
     const unsigned cp = ((a & 31u) << 6) | (b & 63u);
     if (cp >= 0x410 && cp <= 0x42f)
         return 92u + cp - 0x410;
-    switch (cp) {
-    case 0xd6:
+    // The title and Cyrillic alphabet precede the accented capitals in the atlas.
+    if (cp == 0xd6)
         return 91;
-    case 0x401:
-        return 124;
-    case 0xc4:
-        return 125;
-    case 0xdc:
-        return 126;
-    default:
-        return '?';
-    }
+    constexpr std::u32string_view extra = U"\u0401ÄÜÀÁÂÆÇÈÉÊËÌÍÎÏÑÒÓÔŒÙÚÛŸĄĆĘŁŃŚŹŻ\u0404\u0406\u0407\u0490";
+    constexpr unsigned first = 124;
+    static_assert(first + extra.size() == 32 + std::size(typeface::glyphs));
+    const auto index = extra.find(static_cast<char32_t>(cp));
+    return index == extra.npos ? '?' : first + static_cast<unsigned>(index);
 }

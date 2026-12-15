@@ -347,7 +347,7 @@ void glacierFixture(Builder &b, const Frame &f, unsigned variant) {
             bunk(b, f.at(end, 0, .53f), f.n);
         break;
     case 1:
-        iceColumn(b, f.at(-.55f, 0, 1.35f), .73f, floorY + 3.6f);
+        iceColumn(b, f.at(-.55f, 0, 1.35f), .73f, sectors[b.room].base + 3.6f);
         spike(b, f.at(.95f, 0, .83f), .42f, 1.8f);
         workLamp(b, f.at(2.15f, 0, 1.3f), f.n);
         break;
@@ -359,9 +359,10 @@ void glacierFixture(Builder &b, const Frame &f, unsigned variant) {
 }
 
 void dressGlacierRoom(Builder &b, int room) {
-    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    const float base = sectors[room].base;
+    const auto c = sectors[room].centre() + Vec3{0, base, 0};
     for (float side : {-1.f, 1.f}) {
-        iceColumn(b, c + Vec3{side * 8, 0, 7}, .7f, floorY + 3.1f);
+        iceColumn(b, c + Vec3{side * 8, 0, 7}, .7f, base + 3.1f);
         spike(b, c + Vec3{side * 9.4f, 0, 5.6f}, .33f, 1.3f);
         spike(b, {c.x + side * 7.3f, sectors[room].roof, c.z + 6}, .52f, 1.8f, true);
     }

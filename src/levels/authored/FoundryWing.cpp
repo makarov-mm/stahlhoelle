@@ -4,7 +4,7 @@ void buildCastingFloor(Builder &b, int room) {
     auto &casting = b.scene.casting;
     casting.room = room;
     const auto &s = sectors[room];
-    const Vec3 c = s.centre() + Vec3{0, floorY, 0};
+    const Vec3 c = s.centre() + Vec3{0, s.base, 0};
     const auto &entrance = doors[roomDoors[room].front()];
     const float hand = entrance.x > c.x ? -1.f : 1.f;
     const float side = entrance.z > c.z ? -1.f : 1.f;
@@ -13,7 +13,7 @@ void buildCastingFloor(Builder &b, int room) {
     const float halfZ = (s.z1 - s.z0) * .5f, galleryZ = halfZ - 2.1f;
     b.group(room);
     shell(b, room, Cobble, false, {Brick, Rust, Copper});
-    riftGate(b, {c.x, gpu::kPortalY, c.z});
+    riftGate(b, {c.x, s.base + (gpu::kPortalY - floorY), c.z});
     // A raised service gallery links the two banks of the casting bed.
     for (float x : {0.f, 10.4f}) {
         steps(b, at(x, 0, galleryZ - 4.62f), casting.ascent, 11, 2.1f);

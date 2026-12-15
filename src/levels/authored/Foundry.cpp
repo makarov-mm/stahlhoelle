@@ -553,7 +553,7 @@ void foundryFixture(Builder &b, const Frame &f, unsigned variant) {
         b.box(Ember, f.at(0, 1.38f, 1.81f), f.size(2.55f, 1.6f, .08f));
         for (int i = -3; i <= 3; ++i)
             b.box(Iron, f.at(.36f * i, 1.38f, 1.88f), f.size(.08f, 1.7f, .08f));
-        b.tube(Soot, f.at(0, 3.7f, .85f), f.at(0, sectors[b.room].roof - floorY, .85f), .62f);
+        b.tube(Soot, f.at(0, 3.7f, .85f), f.at(0, sectors[b.room].roof - sectors[b.room].base, .85f), .62f);
         b.light(f.at(0, 1.7f, 2.5f), kFire, .7f);
     }
 }
@@ -561,7 +561,7 @@ void foundryFixture(Builder &b, const Frame &f, unsigned variant) {
 void dressFoundryRoom(Builder &b, int room) {
     const auto &s = sectors[room];
     const auto hall = s.hall();
-    const Vec3 at{hall.x0 + 4, floorY, hall.z0 + 3};
+    const Vec3 at{hall.x0 + 4, s.base, hall.z0 + 3};
     if (fitsChamberFeature(room, at, 2.7f, 2.2f))
         furnace(b, at, {0, 0, 1}, s.roof);
 }

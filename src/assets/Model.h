@@ -1,5 +1,5 @@
 #pragma once
-// Vertex-animated models in the Quake MDL format (version 6), as LibreQuake ships them.
+// Vertex-animated SMD2 models and legacy Quake MDL files (version 6).
 
 #include "world/Scene.h"
 

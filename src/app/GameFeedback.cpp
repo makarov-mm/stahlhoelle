@@ -11,7 +11,7 @@ constexpr float kEarshot = 10;     // metres at which a noise is half as loud
 constexpr float kPainEvery = .45f; // seconds between two cries of the player
 constexpr float kArcHum = .55f;    // seconds that the hum of the thunderbolt lasts
 // Where a door is heard from.
-constexpr Vec3 doorway(const Door &door) { return {door.x, floorY + 1.5f, door.z}; }
+constexpr Vec3 doorway(const Door &door) { return {door.x, door.base + 1.5f, door.z}; }
 constexpr std::array reports{Cue::Swing, Cue::Shot, Cue::Boom,   Cue::Nail,
                              Cue::Nail,  Cue::Lob,  Cue::Launch, Cue::Arc}; // by Weapon
 } // namespace

@@ -16,7 +16,8 @@ namespace {
 
     void inspectionGlass(Builder &b, const Frame &wall) {
         float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
-        if (currentLayout >= kLatestLayout) {
+        const float F = sectors[b.room].base;
+        if (currentLayout >= LayoutVersion::CastHouse) {
             // Pick a clear span along this wall that stays inside the room and away from doorways.
             const Sector &s = sectors[b.room];
             const bool alongX = std::abs(wall.u.x) > .5f;
@@ -33,7 +34,7 @@ namespace {
             const auto clearOfDoors = [&](float candidate) {
                 if (std::abs(candidate) > std::max(0.f, halfSpan))
                     return false;
-                const Vec3 pos = wall.at(candidate, floorY, 0);
+                const Vec3 pos = wall.at(candidate, F, 0);
                 if (!s.contains(pos.x + wall.n.x * .6f, pos.z + wall.n.z * .6f, -.4f))
                     return false;
                 for (const auto index : roomDoors[b.room]) {
@@ -54,22 +55,22 @@ namespace {
             if (!found)
                 return;
             // Reserve a shallow 0.34 m strip in front of the mirror so wall furniture never blocks it.
-            b.block(wall.at(along - 2.28f, floorY + .05f, .02f), wall.at(along + 2.28f, floorY + 2.58f, .34f));
+            b.block(wall.at(along - 2.28f, F + .05f, .02f), wall.at(along + 2.28f, F + 2.58f, .34f));
         }
 
-        // Full-body / eye-level mounting: floorY + 0.34 m .. floorY + 2.54 m (player eyes are at floorY + 1.50 m).
-        constexpr float centerY = floorY + 1.44f;
+        // Full-body / eye-level mounting: F + 0.34 m .. F + 2.54 m (player eyes are at F + 1.50 m).
+        const float centerY = F + 1.44f;
         b.box(Iron, wall.at(along, centerY, .11f), wall.size(4.52f, 2.44f, .18f));
         b.box(Silver, wall.at(along, centerY, .22f), wall.size(4.28f, 2.20f, .05f));
-        b.box(Gunmetal, wall.at(along, floorY + .24f, .25f), wall.size(4.56f, .12f, .26f));
+        b.box(Gunmetal, wall.at(along, F + .24f, .25f), wall.size(4.56f, .12f, .26f));
 
         for (const float end : {along - 2.02f, along + 2.02f}) {
-            b.box(Black, wall.at(end, floorY + .48f, .27f), wall.size(.13f, .13f, .035f));
-            b.box(Black, wall.at(end, floorY + 2.40f, .27f), wall.size(.13f, .13f, .035f));
+            b.box(Black, wall.at(end, F + .48f, .27f), wall.size(.13f, .13f, .035f));
+            b.box(Black, wall.at(end, F + 2.40f, .27f), wall.size(.13f, .13f, .035f));
         }
-        if (currentLayout >= kLatestLayout) {
-            b.box(Gunmetal, wall.at(along, floorY + 2.66f, .26f), wall.size(3.4f, .11f, .28f));
-            b.box(Ivory, wall.at(along, floorY + 2.59f, .31f), wall.size(3.1f, .045f, .11f));
+        if (currentLayout >= LayoutVersion::CastHouse) {
+            b.box(Gunmetal, wall.at(along, F + 2.66f, .26f), wall.size(3.4f, .11f, .28f));
+            b.box(Ivory, wall.at(along, F + 2.59f, .31f), wall.size(3.1f, .045f, .11f));
         }
     }
 }
@@ -108,12 +109,12 @@ bool fitsChamberFeature(int room, const Vec3& centre, float halfX, float halfZ) 
 void buildChamber(Builder &b, const int room, const Chamber& type, const Palette &p) {
     b.group(room);
     const Sector &s = sectors[room];
-    const Vec3 c = s.centre() + Vec3 { .x = 0, .y = floorY, .z = 0 };
+    const Vec3 c = s.centre() + Vec3 { .x = 0, .y = s.base, .z = 0 };
 
     if (type == Chamber::Pool) {
         enclosure(b, room, false, {p.wall, p.wall, p.trim});
         floorAround(b, room, p.floor, c.x - 7, c.x + 2, c.z - 7, c.z + 1);
-        basin(b, c.x - 7, c.x + 2, c.z - 7, c.z + 1, floorY - 1.05f, floorY - .22f);
+        basin(b, c.x - 7, c.x + 2, c.z - 7, c.z + 1, s.base - 1.05f, s.base - .22f);
         for (int i = 0; i < 3; ++i)
             b.box(p.trim, c + Vec3{-5.f + float(i), -.88f + .31f * i, .37f}, {1, .35f, 1}, true);
     } else if (room == sector::spillway || room == sector::receiving || room == sector::breach)
@@ -134,7 +135,8 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
 
     plaque(b, s.name, signFace, 0, s.roof - 1, .095f);
     hangingLamp(b, c + Vec3{-3, 4.7f, 0}, s.roof, true, p.lamp, p.light);
-    wallLamp(b, wallFrame(room, intactSide), currentLayout != LayoutVersion::Wings ? 8.f : 5.f, 4, p.lamp, p.light * .55f);
+    wallLamp(b, wallFrame(room, intactSide), currentLayout != LayoutVersion::Wings ? 8.f : 5.f, s.base + (4.f - floorY),
+             p.lamp, p.light * .55f);
     if (!furnished || type == Chamber::Loft || type == Chamber::Ferry || type == Chamber::Tanks) {
         looseCrate(b, c + Vec3{6, 0, -5}, .8f, .72f);
         barrel(b, c + Vec3{7, 0, 6}, room % 4 == 0 ? Crimson : Olive);
@@ -150,7 +152,7 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         break;
 
     case Chamber::Gallery:
-        if (currentLayout >= kLatestLayout && s.plots == 1)
+        if (currentLayout >= LayoutVersion::CastHouse && s.plots == 1)
             inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xLo));
         if ((s.plots > 1 && currentLayout >= LayoutVersion::HallInteriors) ||
             (currentLayout >= LayoutVersion::Strongholds && !s.compound() && s.x1-s.x0 >= 21.f))
@@ -158,31 +160,31 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         for (float x : {-6.f, 6.f}) {
             b.box(p.trim, c + Vec3{x, 2.6f, -4}, {.65f, 5.2f, .65f}, true);
             b.box(p.trim, c + Vec3{x, 2.6f, 4}, {.65f, 5.2f, .65f}, true);
-            if (currentLayout >= kLatestLayout) {
+            if (currentLayout >= LayoutVersion::CastHouse) {
                 for (float z : {-4.f, 4.f}) {
                     const float face = x < 0 ? .335f : -.335f;
                     b.box(Silver, c + Vec3{x + face, 1.44f, z}, {.025f, 2.15f, .44f});
                 }
             }
         }
-        deck(b, c.x - 6.5f, c.x + 6.5f, c.z - 5, c.z - 3, floorY + 3.15f, floorY);
+        deck(b, c.x - 6.5f, c.x + 6.5f, c.z - 5, c.z - 3, s.base + 3.15f, s.base);
         ladder(b, c + Vec3{4, 0, -2.52f});
         break;
 
     case Chamber::Loft: {
         // Keep the landing and its feet inside the main hall, clear of the bay entrance.
         const Vec3 origin = currentLayout >= LayoutVersion::Shaped && s.compound() ? c + Vec3{2.5f, 0, 1.5f} : c;
-        deck(b, origin.x - 8, origin.x - 3, origin.z - 8, origin.z - 4, floorY + 3.15f, floorY);
+        deck(b, origin.x - 8, origin.x - 3, origin.z - 8, origin.z - 4, s.base + 3.15f, s.base);
         freightLift(b, origin + Vec3{-1.58f, 0, -6});
-        if (currentLayout >= kLatestLayout)
+        if (currentLayout >= LayoutVersion::CastHouse)
             inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
     }
 
     case Chamber::Ferry:
-        deck(b, c.x - 9, c.x - 5, c.z - 8, c.z - 4, floorY + 3.15f, floorY);
+        deck(b, c.x - 9, c.x - 5, c.z - 8, c.z - 4, s.base + 3.15f, s.base);
         ladder(b, c + Vec3{-7, 0, -3.52f});
-        deck(b, c.x + 5, c.x + 9, c.z - 8, c.z - 4, floorY + 3.15f, floorY);
+        deck(b, c.x + 5, c.x + 9, c.z - 8, c.z - 4, s.base + 3.15f, s.base);
         freightLift(b, c + Vec3{-3.58f, 2.95f, -6}, 7.16f);
         break;
 
@@ -197,7 +199,8 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         } else {
             blower(b, c + Vec3{5, 3.5f, 8.9f}, 1.7f);
         }
-        pipes(b, wallFrame(room, intactSide), -7, 7, currentLayout != LayoutVersion::Wings ? 5.4f : 3.3f, 3);
+        pipes(b, wallFrame(room, intactSide), -7, 7, s.base + ((currentLayout != LayoutVersion::Wings ? 5.4f : 3.3f) - floorY),
+              3);
         break;
 
     case Chamber::Vault:
@@ -218,13 +221,13 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
         break;
 
     case Chamber::Tanks:
-        if (currentLayout >= kLatestLayout)
+        if (currentLayout >= LayoutVersion::CastHouse)
             inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xLo));
         for (float side : {-6.f, 6.f}) {
             const Vec3 foot = c + Vec3{side, 0, 3};
             if (!fitsChamberFeature(room, foot, 1.45f, 1.45f))
                 continue;
-            if (currentLayout >= kLatestLayout && b.scene.pods.size() < Scene::kMaxPods - 8) {
+            if (currentLayout >= LayoutVersion::CastHouse && b.scene.pods.size() < Scene::kMaxPods - 8) {
                 const auto code = std::format("T-{:02}", b.scene.pods.size() + 1);
                 buildIncubatorPod(DetailFrame{b, facing(foot, {0, 0, -1})}, (room + (side > 0)) % 2 == 0, code, 2.25f,
                                   true);
@@ -250,13 +253,12 @@ void buildChamber(Builder &b, const int room, const Chamber& type, const Palette
     case Chamber::Arena:
         for (const float x : {-5.f, 5.f})
             barrier(b, c + Vec3{x, 0, -4}, true, 2.8f);
-        if (currentLayout >= kLatestLayout)
+        if (currentLayout >= LayoutVersion::CastHouse)
             inspectionGlass(b, wallFrame(room, s.compound() ? intactSide : Side::xHi));
         break;
 
     case Chamber::Portal:
-        riftGate(b, {c.x, gpu::kPortalY, c.z});
-        b.light(c + Vec3{0, 2, -2.5f}, {7, 3, 13}, .6f);
+        riftGate(b, {c.x, s.base + (gpu::kPortalY - floorY), c.z});
         break;
     }
 }

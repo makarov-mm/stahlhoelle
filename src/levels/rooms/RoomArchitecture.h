@@ -12,6 +12,7 @@ struct UpperDeck {
 [[nodiscard]] UpperDeck upperDeck(int room, RoomRect plot, int index);
 bool hasUpperDeck(int room, int plot);
 void buildUpperDeck(Builder &, const UpperDeck &, const Palette &, bool stone);
+void dressArchitecture(Builder &, int room, bool entrance);
 void buildVault(Builder &, RoomRect plot, const Palette &, int style);
 void buildSpikeRotor(Builder &, Vec3 floor, bool stone);
 void slopeWall(Builder &, const Frame &, float span, float roof, const Palette &, int style);

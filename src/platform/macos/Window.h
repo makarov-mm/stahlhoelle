@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+enum class Language;
+
 class Window {
   public:
     Window(std::wstring_view title, int width, int height, bool hidden = false, bool startFullscreen = true);
@@ -21,7 +23,7 @@ class Window {
     bool minimized() const;
     unsigned width() const;
     unsigned height() const;
-    bool confirmRestart();
+    bool confirmRestart(Language language);
     void warnSave(const char *message) const;
     void captureMouseIfFocused();
     void setFullscreen(bool on);

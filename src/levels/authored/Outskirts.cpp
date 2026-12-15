@@ -21,8 +21,8 @@ void specimenTank(Builder &b, Vec3 base, Finish glow, Vec3 rgb) {
     b.tube(Gunmetal, base, base + Vec3{0, .5f, 0}, r + .12f, 20);
     b.tube(Gunmetal, base + Vec3{0, top, 0}, base + Vec3{0, top + .35f, 0}, r + .12f, 20);
     b.tube(Glass, base + Vec3{0, .5f, 0}, base + Vec3{0, top, 0}, r, 20);
-    b.tube(glow, base + Vec3{0, .9f, 0}, base + Vec3{0, 2.9f, 0}, .16f, 8);
-    ball(b, glow, base + Vec3{0, 1.9f, 0}, .34f);
+    DetailFrame{b, facing(base, {0, 0, -1})}.model(glow == Jade ? "specimen_a07" : "specimen_a09", {},
+                                                   {1.15f, 1.15f, 1.15f});
     b.tube(Iron, base + Vec3{0, top + .35f, 0}, base + Vec3{0, 8, 0}, .12f, 8);
     b.block(base - Vec3{r, 0, r}, base + Vec3{r, top, r});
     b.light(base + Vec3{0, 1.9f, -1.6f}, rgb, .3f);
@@ -59,30 +59,6 @@ void standingTank(Builder &b, Vec3 base, float r, float top) {
 
 } // namespace
 
-void riftGate(Builder &b, Vec3 hub) {
-    constexpr int blocks = 24;
-    constexpr float r = 2.75f;
-    for (int i = 0; i < blocks; ++i) {
-        const float a = (float(i) + .5f) * 2 * std::numbers::pi_v<float> / blocks;
-        const float da = std::numbers::pi_v<float> / blocks;
-        const Vec3 in0{std::cos(a - da), std::sin(a - da), 0}, in1{std::cos(a + da), std::sin(a + da), 0};
-        const Finish f = i % 6 == 2 ? Copper : i % 2 ? Gunmetal : Iron;
-        for (const float z : {-.35f, .35f}) {
-            const Vec3 o{0, 0, z};
-            b.quad(f, hub + in0 * (r - .5f) + o, hub + in1 * (r - .5f) + o, hub + in1 * (r + .25f) + o,
-                   hub + in0 * (r + .25f) + o);
-        }
-        const Vec3 front{0, 0, -.35f}, back{0, 0, .35f};
-        b.quad(f, hub + in0 * (r + .25f) + front, hub + in1 * (r + .25f) + front, hub + in1 * (r + .25f) + back,
-               hub + in0 * (r + .25f) + back);
-        b.quad(f, hub + in0 * (r - .5f) + front, hub + in1 * (r - .5f) + front, hub + in1 * (r - .5f) + back,
-               hub + in0 * (r - .5f) + back);
-        if (i % 3 == 0)
-            ball(b, Violet, hub + Vec3{std::cos(a), std::sin(a), 0} * (r - .1f) + Vec3{0, 0, -.37f}, .09f);
-    }
-    b.tube(Rift, hub - Vec3{0, 0, .03f}, hub + Vec3{0, 0, .03f}, r - .45f, 40);
-}
-
 void buildLaboratory(Builder &b) {
     constexpr int id = sector::laboratory;
     const Sector &s = sectors[id];
@@ -94,7 +70,7 @@ void buildLaboratory(Builder &b) {
     constexpr std::array kLabCodes{"B-01", "B-02", "B-03", "B-04", "B-05", "B-06"};
     for (int i = 0; i < 6; ++i) {
         const float x = (i < 3 ? 48.f : 64.3f) + static_cast<float>(i % 3) * 5;
-        if (currentLayout >= kLatestLayout)
+        if (currentLayout >= LayoutVersion::CastHouse)
             buildIncubatorPod(DetailFrame{b, facing({x, F, 35.3f}, {0, 0, -1})}, i % 2 == 0, kLabCodes[i], 2.25f, true);
         else
             specimenTank(b, {x, F, 35.3f}, i % 2 ? Jade : Violet, i % 2 ? kTeal : kPurple);

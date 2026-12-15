@@ -1,5 +1,6 @@
 #include "world/DetailFrame.h"
 
+#include <algorithm>
 #include <cmath>
 
 void DetailFrame::animate(Decoration::Sample sample, Vec3 pivot, float phase, float roll, float scale) const {
@@ -46,23 +47,29 @@ void DetailFrame::oval(Finish m, Vec3 p, Vec3 r, int sides) const {
 void DetailFrame::bend(Finish m, Vec3 a, Vec3 control, Vec3 end, float radius, float tip) const {
     constexpr int sides = 7, steps = 8;
     const Vec3 axis = normalize(cross(control - a, end - a));
-    std::array<Vec3, sides> last{};
+    std::array<Vec3, sides> last{}, previousNormals{};
     for (int i = 0; i <= steps; ++i) {
         const float t = float(i) / steps, s = 1 - t;
         const Vec3 p = a * (s * s) + control * (2 * s * t) + end * (t * t);
         const Vec3 tangent = normalize((control - a) * s + (end - control) * t);
         const Vec3 across = cross(tangent, axis);
-        std::array<Vec3, sides> rim;
+        std::array<Vec3, sides> rim, normals;
+        const float speed = 2 * length((control - a) * s + (end - control) * t);
+        const float taper = (radius - tip) / std::max(.0001f, speed);
         for (int j = 0; j < sides; ++j) {
             const float angle = tau * j / sides;
-            rim[j] = point(p + (axis * std::cos(angle) + across * std::sin(angle)) * (s * radius + t * tip));
+            const Vec3 radial = axis * std::cos(angle) + across * std::sin(angle);
+            rim[j] = point(p + radial * (s * radius + t * tip));
+            normals[j] = normalize(direction(radial + tangent * taper));
         }
         if (i)
             for (int j = 0; j < sides; ++j) {
                 const int k = (j + 1) % sides;
-                b.quad(m, last[j], last[k], rim[k], rim[j]);
+                b.triangle(m, last[j], last[k], rim[k], previousNormals[j], previousNormals[k], normals[k]);
+                b.triangle(m, last[j], rim[k], rim[j], previousNormals[j], normals[k], normals[j]);
             }
         last = rim;
+        previousNormals = normals;
     }
 }
 

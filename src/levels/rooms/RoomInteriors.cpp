@@ -39,7 +39,7 @@ void serviceBench(Builder &b, const Frame &f, unsigned variant) {
     case 0:
         desk(b, facing(f.at(-.65f, 0, .56f), f.n), Jade);
         rack(b, facing(f.at(1.38f, 0, .45f), f.n));
-        if (currentLayout >= kLatestLayout) {
+        if (currentLayout >= LayoutVersion::CastHouse) {
             // Eye-level cleanroom mirror above the desk + upper telemetry strip.
             b.box(Iron, f.at(-.65f, 1.62f, .08f), f.size(2.46f, 1.48f, .14f));
             b.box(Silver, f.at(-.65f, 1.62f, .16f), f.size(2.26f, 1.30f, .04f));
@@ -192,7 +192,7 @@ void citadelFixture(Builder &b, const Frame &f, unsigned variant) {
     }
     b.box(Iron, f.at(0, 4.85f, .5f), f.size(4.5f, .55f, .9f));
     if (variant % 3 == 1) {
-        if (currentLayout >= kLatestLayout) {
+        if (currentLayout >= LayoutVersion::CastHouse) {
             b.box(Crimson, f.at(0, 1.72f, .42f), f.size(2.28f, 2.94f, .08f));
             b.box(Iron, f.at(0, 1.66f, .47f), f.size(2.12f, 2.76f, .10f));
             b.box(Silver, f.at(0, 1.66f, .53f), f.size(1.92f, 2.56f, .04f));
@@ -273,7 +273,7 @@ void hallWallDetail(Builder &b, const Frame &f, const Palette &p, int stage, uns
         b.box(p.lamp, f.at(0, 3.18f, .26f), f.size(.97f, .07f, .20f));
         break;
     case 1:
-        if (currentLayout >= kLatestLayout) {
+        if (currentLayout >= LayoutVersion::CastHouse) {
             // Full-body reflective wall mirror / scrying triptych centred on standing eye level (1.44 m above floor).
             b.box(frame, f.at(0, 1.44f, .11f), f.size(3.84f, 2.44f, .20f));
             b.box(Silver, f.at(0, 1.44f, .22f), f.size(3.56f, 2.18f, .045f));
@@ -313,8 +313,9 @@ bool available(const Builder &b, const Frame &f, std::size_t firstCollider, cons
     const auto overlaps = [&](Vec3 p, float margin) {
         return p.x + margin > lo.x && p.x - margin < hi.x && p.z + margin > lo.z && p.z - margin < hi.z;
     };
+    const float F = sectors[b.room].base;
     for (const auto &box : std::span(b.scene.collision).subspan(firstCollider)) {
-        if (box.lo.y < floorY + 2.85f && box.hi.y > floorY + .15f && box.hi.x > lo.x && box.lo.x < hi.x &&
+        if (box.lo.y < F + 2.85f && box.hi.y > F + .15f && box.hi.x > lo.x && box.lo.x < hi.x &&
             box.hi.z > lo.z && box.lo.z < hi.z)
             return false;
     }
@@ -329,7 +330,9 @@ bool available(const Builder &b, const Frame &f, std::size_t firstCollider, cons
         if (overlaps({d.x, 0, d.z}, doorHalfWidth + 1.3f))
             return false;
     }
-    return std::ranges::none_of(reserved, [&](Vec3 p) { return (currentLayout < LayoutVersion::Strongholds || p.y < floorY + 2.85f) && overlaps(p, 1.15f); });
+    return std::ranges::none_of(reserved, [&](Vec3 p) {
+        return (currentLayout < LayoutVersion::Strongholds || p.y < F + 2.85f) && overlaps(p, 1.15f);
+    });
 }
 // A shared service trench or stone inlay continues through the old partitions.
 // Stop each strip at the junction plate so corners have no overlapping faces.
@@ -338,7 +341,7 @@ void connectHallFloor(Builder &b, const Sector &room) {
     const Finish edging = stone ? Copper : Iron;
     const auto plots = std::span(room.hallPlots).first(room.plots);
     for (const RoomRect &plot : plots) {
-        const auto start = plot.centre() + Vec3{0, floorY, 0};
+        const auto start = plot.centre() + Vec3{0, room.base, 0};
         b.box(edging, start + Vec3{0, .003f, 0}, {1.12f, .006f, 1.12f});
         b.box(stone ? Basalt : Walkway, start + Vec3{0, .008f, 0}, {.88f, .004f, .88f});
         for (const RoomRect &next : plots) {
@@ -346,7 +349,7 @@ void connectHallFloor(Builder &b, const Sector &room) {
             const bool south = next.z0 == plot.z1 && next.x0 == plot.x0;
             if (!east && !south)
                 continue;
-            const auto end = next.centre() + Vec3{0, floorY, 0};
+            const auto end = next.centre() + Vec3{0, room.base, 0};
             const float length = east ? end.x - start.x : end.z - start.z;
             const auto strip = facing((start + end) * .5f, east ? Vec3{0, 0, 1} : Vec3{1, 0, 0});
             b.box(edging, strip.at(0, .002f, 0), strip.size(length - 1.12f, .004f, .64f));
@@ -367,7 +370,7 @@ void furnishHallFloor(Builder &b, const Sector &s, const Palette &p, std::size_t
 
     for (int i = 0; i < s.plots; ++i) {
         const auto &plot = s.hallPlots[i];
-        const Vec3 centre = plot.centre() + Vec3{0, floorY, 0};
+        const Vec3 centre = plot.centre() + Vec3{0, s.base, 0};
         const bool stronghold = currentLayout >= LayoutVersion::Strongholds;
         const bool stone = levels::usesMasonry(s.level);
         if (stronghold) {
@@ -417,7 +420,7 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
     if (s.compound()) {
         const auto join = s.join();
         for (float offset : {-1.f, 1.f}) {
-            const auto crossing = join.centre() + join.normal() * offset + Vec3{0, floorY, 0};
+            const auto crossing = join.centre() + join.normal() * offset + Vec3{0, s.base, 0};
             reserved.push_back(crossing);
             if (s.mainSection.x1 > s.mainSection.x0) {
                 const Vec3 tangent = join.alongX ? Vec3{5, 0, 0} : Vec3{0, 0, 5};
@@ -433,12 +436,12 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
             reserved.push_back(plannedPatrols[i].beat);
         }
     for (const auto &prop : b.scene.props)
-        if (s.contains(prop.base.x, prop.base.z))
+        if (s.contains(prop.base.x, prop.base.z) && std::abs(prop.base.y - s.base) < 3.5f)
             reserved.push_back(prop.base);
     if (type == Chamber::Ferry || type == Chamber::Loft) {
         const auto c = s.centre();
         for (float dx : {-8.f, -4.f, 0.f, 4.f, 8.f})
-            reserved.push_back(c + Vec3{dx, 0, -6.f});
+            reserved.push_back(c + Vec3{dx, s.base, -6.f});
     }
 
     const bool mergedHall = currentLayout >= LayoutVersion::HallInteriors && s.plots > 1;
@@ -454,7 +457,7 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
         if (plot.x1-plot.x0 >= 21.f && plot.z1-plot.z0 >= 15.f) {
             const bool stone = levels::usesMasonry(s.level);
             buildVault(b, plot, p, stone ? 2 : room % 2);
-            if (type == Chamber::Gallery && !s.compound())
+            if (currentLayout < LayoutVersion::Storeys && type == Chamber::Gallery && !s.compound())
                 buildUpperDeck(b, upperDeck(room, plot, 0), p, stone);
         }
     }
@@ -463,11 +466,11 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
         float inner = plane + wallThickness * inward;
         float mid = (from + to) * .5f;
         const auto wall =
-            alongX ? facing({mid, floorY, inner}, {0, 0, inward}) : facing({inner, floorY, mid}, {inward, 0, 0});
+            alongX ? facing({mid, s.base, inner}, {0, 0, inward}) : facing({inner, s.base, mid}, {inward, 0, 0});
         if (currentLayout >= LayoutVersion::Strongholds)
             slopeWall(b, wall, to - from, s.roof, p, (room + s.level) % 2);
         if (to - from > 1.f)
-            upperWall(b, wall, to - from - .55f, s.roof - floorY - .86f, s.level);
+            upperWall(b, wall, to - from - .55f, s.roof - s.base - .86f, s.level);
         // Split the actual wall at its doors before choosing any furniture centres.
         std::vector<float> openings;
         for (auto index : roomDoors[room]) {
@@ -487,8 +490,8 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
             for (int i = 0; i < count; ++i) {
                 float jitter = (static_cast<float>(random() % 101) / 100.f - .5f) * std::min(2.5f, step - 6.8f);
                 const float along = a + (i + .5f) * step + jitter;
-                candidates.push_back(alongX ? facing({along, floorY, inner}, wall.n)
-                                            : facing({inner, floorY, along}, wall.n));
+                candidates.push_back(alongX ? facing({along, s.base, inner}, wall.n)
+                                            : facing({inner, s.base, along}, wall.n));
             }
         };
         float a = from + .6f;
@@ -547,8 +550,8 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
             }
         }
         const Vec3 podLanding = f.at(0, 0, 3.35f);
-        const bool placeWallPod = currentLayout >= kLatestLayout && type != Chamber::Portal &&
-                                  b.scene.pods.size() < Scene::kMaxPods && s.roof - floorY >= 4.2f &&
+        const bool placeWallPod = currentLayout >= LayoutVersion::CastHouse && type != Chamber::Portal &&
+                                  b.scene.pods.size() < Scene::kMaxPods && s.roof - s.base >= 4.2f &&
                                   placed == 1 && ((room + s.level) % 2 == 0) &&
                                   s.contains(podLanding.x, podLanding.z, -.85f);
         if (placeWallPod)
@@ -563,10 +566,10 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
         else
             fixtures[s.level](b, f, variant);
         if (placed % 3 == 0) {
-            const float y = std::min(4.6f, s.roof - floorY - .55f);
+            const float y = std::min(4.6f, s.roof - s.base - .55f);
             b.box(p.trim, f.at(0, y, .32f), f.size(3.3f, .16f, .64f));
             b.box(p.lamp, f.at(0, y - .09f, .41f), f.size(2.85f, .04f, .24f));
-            b.light(f.at(0, y - .3f, 1.08f), p.light * .85f, .62f);
+            b.light(f.at(0, y - .3f, 1.08f), p.light * .56f, .48f);
         }
         if (++placed >= limit)
             break;
@@ -583,7 +586,7 @@ void furnishChamber(Builder &b, int room, Chamber type, const Palette &p, std::s
     const float w = core.x1 - core.x0, d = core.z1 - core.z0;
     std::array<Vec3, 8> stations{};
     for (unsigned i = 0; i < stations.size(); ++i)
-        stations[i] = {core.x0 + w * (.18f + .21f * (i % 4)), floorY, core.z0 + d * (i < 4 ? .33f : .69f)};
+        stations[i] = {core.x0 + w * (.18f + .21f * (i % 4)), s.base, core.z0 + d * (i < 4 ? .33f : .69f)};
     for (auto i = stations.size(); i > 1; --i)
         std::swap(stations[i - 1], stations[random() % i]);
     unsigned islands = 0;

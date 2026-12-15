@@ -42,6 +42,9 @@ void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
         if (openPods_ & (1ull << id))
             continue;
         const auto &pod = scene.pods[id];
+        // The second intake specimen is optional. Only a deliberate breach wakes it.
+        if (pod.room == sector::intake && id != 0)
+            continue;
         if (pod.room != playerRoom)
             continue;
         const float distance = length(pod.landing - feet);

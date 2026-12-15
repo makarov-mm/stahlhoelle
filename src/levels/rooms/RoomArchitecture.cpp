@@ -1,5 +1,7 @@
 #include "levels/rooms/RoomArchitecture.h"
 
+#include <algorithm>
+
 namespace {
 using Machine = Scene::Machine;
 unsigned machineSlot(Builder &b, Machine::Kind kind, Vec3 hub) {
@@ -22,6 +24,8 @@ void rib(Builder &b, Finish finish, const Frame &f, Vec3 a, Vec3 z, float width,
 } // namespace
 
 bool hasUpperDeck(int room, int plot) {
+    if (currentLayout >= LayoutVersion::Storeys)
+        return false;
     const auto &s = sectors[room];
     return s.plots > 1 && ((plot + ((campaignSeed ^ room) & 1u)) % 2 == 0);
 }
@@ -30,7 +34,7 @@ UpperDeck upperDeck(int room, RoomRect plot, int index) {
     const auto variant = (campaignSeed >> 3) + 7u * room + index;
     const float hand = variant & 1u ? 1.f : -1.f;
     const float z = plot.centre().z + (variant & 2u ? .27f : -.27f) * (plot.z1 - plot.z0);
-    return {{hand > 0 ? plot.x0 + 2.65f : plot.x1 - 2.65f, floorY, z}, hand, plot.x1 - plot.x0 - 5.3f,
+    return {{hand > 0 ? plot.x0 + 2.65f : plot.x1 - 2.65f, sectors[room].base, z}, hand, plot.x1 - plot.x0 - 5.3f,
             z < plot.centre().z ? 1.f : -1.f};
 }
 
@@ -62,8 +66,8 @@ void buildUpperDeck(Builder &b, const UpperDeck &g, const Palette &p, bool stone
     // A perpendicular overlook widens the upper route at its far end.
     const float end = g.length - 1.6f;
     b.box(surface, g.at(end, top - .16f, out * 2.88f), {3.15f, .32f, 2.91f}, true);
-    const float roof = sectors[b.room].roof;
-    const Vec3 hub = g.at(middle, roof - floorY - 1.30f);
+    const float roof = sectors[b.room].roof, base = sectors[b.room].base;
+    const Vec3 hub = g.at(middle, roof - base - 1.30f);
     b.box(body, hub + Vec3{0, .75f, 0}, {8.4f, .25f, .36f});
     for (float x : {-3.9f, 3.9f})
         b.tube(body, hub + Vec3{x, .8f, 0}, {hub.x + x, roof, hub.z}, .085f);
@@ -120,7 +124,7 @@ void buildSpikeRotor(Builder &b, Vec3 floor, bool stone) {
 void slopeWall(Builder &b, const Frame &f, float span, float roof, const Palette &p, int style) {
     if (span < 3.2f)
         return;
-    const float end = span * .5f - .16f, h = roof - floorY;
+    const float end = span * .5f - .16f, h = roof - f.origin.y;
     // Clipped ends meet at inside corners while keeping door heads clear.
     const float depth = std::min(end * .48f, style == 0 ? 1.75f : 2.3f);
     const auto band = [&](float d0, float d1, float y0, float y1, Finish finish) {

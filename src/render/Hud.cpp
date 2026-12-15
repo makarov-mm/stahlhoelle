@@ -19,10 +19,33 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         std::ranges::copy(state.preview->pixels, packet.preview);
     }
 
-    // Use the same shallow relief for rooms and the markers standing on them.
-    const auto mapHeight = [&](int room) { return room == state.room ? 3.f : 2.f; };
     const int level = sectors[static_cast<std::size_t>(state.room)].level;
+    const auto &currentSector = sectors[static_cast<std::size_t>(state.room)];
+    const float feetY = view.eye.y - kEyeHeight;
+    const float rawStorey = (feetY - floorY) / storeyPitch;
+    const float cameraStorey = currentSector.stairwell
+                                   ? std::clamp(rawStorey, static_cast<float>(currentSector.storey),
+                                                static_cast<float>(currentSector.storey + 1))
+                                   : static_cast<float>(currentSector.storey);
+    const int activeStorey = currentSector.stairwell
+                                 ? std::clamp(static_cast<int>(std::lround(rawStorey)), currentSector.storey,
+                                              currentSector.storey + 1)
+                                 : currentSector.storey;
+    int keyRoom = -1;
+    if (scene.arenaLevel < 0)
+        for (std::size_t i = 0; i < pickups.size(); ++i) {
+            const int room = pickupRooms[i];
+            if (pickups[i].item != Item::Keycard || sectors[room].level != level || !state.visited[room] ||
+                !scene.placements[scene.slots.items + i].shown)
+                continue;
+            const auto at = pickups[i].at;
+            keyRoom = room;
+            packet.keyPin = {at.x, at.z, static_cast<float>(sectors[room].storey),
+                             .86f + .14f * std::sin(5.f * state.time)};
+            break;
+        }
     float x0 = 1e9f, x1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+    int minStorey = activeStorey, maxStorey = activeStorey;
     std::uint32_t rooms = 0, links = 0;
     for (std::size_t j = 0; j < sectors.size(); j++) {
         const Sector &s = sectors[j];
@@ -32,26 +55,35 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         x1 = std::max(x1, s.x1);
         z0 = std::min(z0, s.z0);
         z1 = std::max(z1, s.z1);
+        minStorey = std::min(minStorey, s.storey);
+        maxStorey = std::max(maxStorey, s.stairwell ? s.storey + 1 : s.storey);
         const auto hall = s.hall();
         packet.nodes[rooms] = {hall.x0, hall.z0, hall.x1, hall.z1};
         packet.bays[rooms] = {s.bay.x0, s.bay.z0, s.bay.x1, s.bay.z1};
-        packet.visits[rooms++] = {int(j) == state.room ? 2.f
-                                  : state.visited[j]   ? 1.f
-                                                       : 0.f,
-                                  mapHeight(int(j)), float(s.compound()), 0};
+        const float seen = int(j) == keyRoom      ? 3.f
+                           : int(j) == state.room ? 2.f
+                           : state.visited[j]     ? 1.f
+                                                  : 0.f;
+        packet.visits[rooms++] = {seen, static_cast<float>(s.storey),
+                                  static_cast<float>(s.compound()) + (s.stairwell ? 2.f : 0.f),
+                                  int(j) == state.room ? 3.2f : 2.35f};
     }
+    packet.storey = {static_cast<float>(activeStorey), cameraStorey, static_cast<float>(minStorey),
+                     static_cast<float>(maxStorey)};
     for (std::size_t i = 0; i < doors.size(); i++)
-        if (scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b] && sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors)
-            packet.links[links++] = {
-                doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
-                2.f * std::max(mapHeight(doors[i].a), mapHeight(doors[i].b)) +
-                    float(doors[i].alongX)};
+        if (scene.arenaRooms[doors[i].a] && scene.arenaRooms[doors[i].b] &&
+            sectors[static_cast<std::size_t>(doors[i].a)].level == level && links < gpu::kMapDoors) {
+            const int doorStorey =
+                std::clamp(static_cast<int>(std::lround((doors[i].base - floorY) / storeyPitch)), -3, 4);
+            packet.links[links++] = {doors[i].x, doors[i].z, state.lockedDoors[i] ? 2.f : float(state.openDoors[i]),
+                                     2.f * static_cast<float>(doorStorey + 4) + float(doors[i].alongX)};
+        }
     packet.navigation = {view.eye.x, view.eye.z, view.forward.x, view.forward.z};
-    const float reach = ((x1 - x0) + (z1 - z0)) * .5f;
+    const float halfSpan = std::max(42.f, .58f * std::max(x1 - x0, z1 - z0) + 14.f);
     if (state.flags & kMapOverview)
-        packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, 1.f / reach, mapHeight(state.room)};
+        packet.map = {(x0 + x1) * .5f, (z0 + z1) * .5f, halfSpan, cameraStorey};
     else
-        packet.map = {view.eye.x, view.eye.z, 1.8f, mapHeight(state.room)};
+        packet.map = {view.eye.x, view.eye.z, 46.f, cameraStorey};
     packet.screen = {state.fade, float(state.screen), float(state.chosen),
                      float(std::min(state.lines.size(), std::size_t{gpu::kMenuRows}))};
 
@@ -94,14 +126,16 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
             if (!spawns[i].portalGuard || spawnRooms[i] != encounter.approach)
                 continue;
             const auto &p = scene.placements[scene.slots.enemies + i];
-            if (p.shown && scene.collision[scene.firstMovingBox + i].hi.y > floorY)
-                packet.guards[count++] = {p.origin.x, p.origin.z, mapHeight(sectorAt(p.origin)), 1};
+            if (p.shown && scene.collision[scene.firstMovingBox + i].hi.y > sectors[spawnRooms[i]].base - 2.f)
+                packet.guards[count++] = {p.origin.x, p.origin.z, static_cast<float>(sectors[sectorAt(p.origin)].storey), 1};
         }
     }
     if (state.markObjective)
-        packet.guards[0] = {state.objective.x, state.objective.z, 3.f, 2.f};
+        packet.guards[0] = {state.objective.x, state.objective.z,
+                            static_cast<float>(sectors[sectorAt(state.objective)].storey), 2.f};
     packet.terminal = scene.activeTerminal;
-    packet.portal = {goal.x, goal.y, goal.z, state.portalReady ? 1.f : 0.f};
+    const float portalY = sectors[static_cast<std::size_t>(encounter.chamber)].base + (gpu::kPortalY - floorY);
+    packet.portal = {goal.x, static_cast<float>(level), portalY, state.portalReady ? 1.f : 0.f};
     packet.prevEye = {view.eye.x, view.eye.y, view.eye.z, 0.f};
     packet.prevForward = {view.forward.x, view.forward.y, view.forward.z, 0.f};
     packet.prevRight = {view.right.x, view.right.y, view.right.z, 0.f};
@@ -118,7 +152,10 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     constexpr std::size_t rowChars = gpu::kTextRowWords * 4;
     const auto line = [&](std::size_t row, std::string_view text) {
         std::string localized;
-        if (state.language != Language::English) {
+        if ((row == gpu::kMessageRow || row == gpu::kPromptRow) && state.useKey != "E") {
+            localized = translateHint(text, state.language, state.useKey);
+            text = localized;
+        } else if (state.language != Language::English) {
             localized = translate(text, state.language);
             text = localized;
         }
@@ -149,11 +186,13 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
                              state.framesPerSecond ? std::format("  {} FPS", state.framesPerSecond) : ""));
             line(gpu::kHintRow, "F / LMB AUTOFOCUS   WHEEL FOCUS   ARROWS DOF");
         } else {
-            line(gpu::kSectorRow,
-                 !state.matchStatus.empty()
-                     ? state.matchStatus
-                     : std::format("{} - SECTOR {:02}", sectors[static_cast<std::size_t>(state.room)].name,
-                                   state.room + 1));
+            const auto &sector = sectors[state.room];
+            if (!state.matchStatus.empty())
+                line(gpu::kSectorRow, state.matchStatus);
+            else if (currentLayout >= LayoutVersion::Storeys && scene.arenaLevel < 0)
+                line(gpu::kSectorRow, std::format("{} - FLOOR {} - SECTOR {:02}", sector.name, activeStorey, state.room + 1));
+            else
+                line(gpu::kSectorRow, std::format("{} - SECTOR {:02}", sector.name, state.room + 1));
             const std::string_view mode = (state.flags & kPathTraced) ? "PATH TRACE" : "LIVE RT";
             const std::string_view tracer = (state.flags & kComputeBvh) ? "  COMPUTE" : "";
             const std::string scaleTag = state.renderScale < 100 ? std::format("  {}%", state.renderScale) : "";

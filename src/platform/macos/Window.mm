@@ -1,4 +1,5 @@
 #include "platform/macos/Window.h"
+#include "ui/Localization.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreText/CoreText.h>
 #import <Foundation/Foundation.h>
@@ -450,11 +451,14 @@ void Window::endProgress() {
 void Window::warnSave(const char *message) const {
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Stahlhölle", message, window_);
 }
-bool Window::confirmRestart() {
-    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
-                                                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart"}};
+bool Window::confirmRestart(Language language) {
+    const auto question = translate("RESTART AND OVERWRITE SAVED PROGRESS?", language);
+    const auto cancel = translate("CANCEL", language);
+    const auto restart = translate("RESTART", language);
+    const SDL_MessageBoxButtonData buttons[] = {{SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, cancel.c_str()},
+                                                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, restart.c_str()}};
     const SDL_MessageBoxData dialog{
-        SDL_MESSAGEBOX_WARNING, window_, "Stahlhölle", "Restart the game?", 2, buttons, nullptr};
+        SDL_MESSAGEBOX_WARNING, window_, "Stahlhölle", question.c_str(), 2, buttons, nullptr};
     int id = 0;
     return SDL_ShowMessageBox(&dialog, &id) && id == 1;
 }

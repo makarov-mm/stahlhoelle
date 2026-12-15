@@ -150,16 +150,7 @@ std::vector<std::string> Controls::lines() const {
     rows.emplace_back("BACK");
     return rows;
 }
-void Controls::useHint(std::string &text) const {
-    if (keys_[Use] == 'E')
-        return;
-    if (text.starts_with("E - "))
-        text.replace(0, 1, keyName(keys_[Use]));
-    else if (auto i = text.find(" E - "); i != text.npos)
-        text.replace(i + 1, 1, keyName(keys_[Use]));
-    else if (auto j = text.find(" E TO EXIT"); j != text.npos)
-        text.replace(j + 1, 1, keyName(keys_[Use]));
-}
+std::string Controls::useKey() const { return keyName(keys_[Use]); }
 
 std::array<std::string, 8> Controls::manual() const {
     const auto name = [&](Action action) {

@@ -3,7 +3,7 @@
 void dressCitadelRoom(Builder &b, int room) {
     // Buttresses carry a vaulted crown over the fighting floor.
     b.group(room);
-    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    const auto c = sectors[room].centre() + Vec3{0, sectors[room].base, 0};
     for (float z : {-7.f, 7.f})
         for (float side : {-1.f, 1.f}) {
             const Vec3 foot = c + Vec3{10.f * side, 0, z};

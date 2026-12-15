@@ -79,7 +79,7 @@ void MenuPage::present(FrameState &state, const MainMenu &menu, const GameSessio
         state.screen = Screen::Menu;
     state.lines = std::move(lines);
     state.chosen = chosen;
-    state.prompt = photoMode                  ? "- + FOV   F2 PT   F3 HUD   F12 SAVE   ESC EXIT"
+    state.prompt = photoMode                  ? "- + FOV  F2 PT  F3 HUD  F12 SAVE  ESC EXIT"
                    : mode == Mode::ArenaLevel ? "CHOOSE LEVEL    ESC - BACK"
                    : mode == Mode::Modes      ? kModeHints[chosen]
                    : mode == Mode::Records    ? "LEFT RIGHT - STATISTICS    ESC - BACK"

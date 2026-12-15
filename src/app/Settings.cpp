@@ -85,7 +85,7 @@ std::string_view aaName(AntiAliasing mode) {
 
 void Settings::clamp() {
     uiScale = std::clamp(uiScale, 75, 150);
-    language = std::clamp(language, Language::English, Language::German);
+    language = std::clamp(language, Language::English, kLastLanguage);
     mouseSensitivity = kSensitivity.snap(mouseSensitivity);
     fov = kFieldOfView.snap(fov);
     soundVolume = kVolume.snap(soundVolume);
@@ -161,7 +161,7 @@ bool Settings::change(int row, int delta, bool toggle, const RenderCaps &caps) {
         showFps = !showFps;
         break;
     case InterfaceLanguage:
-        language = cycle(language, dir, Language::German);
+        language = cycle(language, dir, kLastLanguage);
         break;
     case UiScale:
         uiScale = std::clamp(uiScale + dir * 5, 75, 150);
@@ -209,7 +209,7 @@ std::vector<std::string> Settings::menuLines(int chosen, const RenderCaps &caps)
     rows.push_back(entry(Brightness, "BRIGHTNESS", percent(brightness)));
     rows.push_back(entry(CrosshairStyle, "CROSSHAIR", crosshairName(crosshair)));
     rows.push_back(entry(ShowFps, "SHOW FPS", onOff(showFps)));
-    rows.push_back(entry(InterfaceLanguage, "LANGUAGE", std::array{"ENGLISH", "RUSSIAN", "GERMAN"}[int(language)]));
+    rows.push_back(entry(InterfaceLanguage, "LANGUAGE", kLanguages[static_cast<unsigned>(language)].name));
     rows.push_back(entry(UiScale, "UI SCALE", percent(uiScale)));
     rows.emplace_back("CONTROLS");
     rows.emplace_back("RESET DEFAULTS");

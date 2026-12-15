@@ -81,12 +81,12 @@ void Challenge::environment(Station &s, Scene &scene, Vec3 feet, float dt) {
                 nextSiren_ = lockdown() ? 2.5f : 12.f;
             }
             const auto &room = sectors[sectorAt(feet)];
-            const auto centre = room.centre() + Vec3{0, floorY, 0};
+            const auto centre = room.centre() + Vec3{0, room.base, 0};
             const unsigned fallen = 1 + unsigned(failure * 7);
             for (unsigned i = 0; i < fallen; ++i) {
                 const float age = std::max(0.f, failure * 7.f - i);
                 auto at = centre + circle(i * 2.4f, 2.f + .67f * i);
-                at.y = floorY + .17f + std::max(0.f, 6.f - age * age * 23000);
+                at.y = room.base + .17f + std::max(0.f, 6.f - age * age * 23000);
                 place(8 + i, Exhibit::Debris, at, 2.4f * i);
             }
             if (std::sin(t * 6) > 0)

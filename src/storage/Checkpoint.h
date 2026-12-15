@@ -36,7 +36,7 @@ public:
     // At most one write in flight and one more recent snapshot waiting to replace it on disk.
     bool requestSave(const Player &, const Station &);
     std::optional<bool> pollSave();
-    bool finishSaves();
+    [[nodiscard]] bool finishSaves();
     [[nodiscard]] bool writable() const;
 
     // Allows a damaged save to be overwritten.

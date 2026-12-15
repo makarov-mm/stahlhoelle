@@ -22,6 +22,7 @@
 #endif
 
 #include <algorithm>
+#include <bitset>
 #include <charconv>
 #include <cmath>
 #include <condition_variable>
@@ -43,7 +44,7 @@
 namespace fs = std::filesystem;
 
 namespace {
-constexpr int kVersion = 21; // of the field list in Checkpoint::fields
+constexpr int kVersion = 22; // of the field list in Checkpoint::fields
 static_assert(kVersion == static_cast<int>(kLatestLayout) + 1);
 constexpr std::size_t kMaxSaveBytes = 8 * 1024 * 1024;
 
@@ -122,16 +123,20 @@ bool Checkpoint::writable() const {
 template <class Visit> void Checkpoint::fields(Visit &visit, Player &p, Station &s, LayoutVersion format, bool old) {
     visit(p.feet_.x, p.feet_.y, p.feet_.z, p.yaw_, p.pitch_, p.vertical_, p.grounded_, p.stairOffset_,
           p.ladderDirection_);
-    if (format >= LayoutVersion::Compound)
-        visit(s.visited);
-    else {
-        std::bitset<sector::previousCount> visits;
-        for (std::size_t i = 0; i < visits.size(); ++i)
+    // Each layout writes exactly as many visit bits as its original sector table.
+    const auto visitSubset = [&]<std::size_t N>(std::bitset<N> visits) {
+        for (std::size_t i = 0; i < N; ++i)
             visits[i] = s.visited[i];
         visit(visits);
-        for (std::size_t i = 0; i < visits.size(); ++i)
+        for (std::size_t i = 0; i < N; ++i)
             s.visited[i] = visits[i];
-    }
+    };
+    if (format >= LayoutVersion::Storeys)
+        visit(s.visited);
+    else if (format >= LayoutVersion::Compound)
+        visitSubset(std::bitset<sector::groundCount>{});
+    else
+        visitSubset(std::bitset<sector::previousCount>{});
     auto weapon = static_cast<unsigned>(s.loadout.weapon);
     visit(s.loadout.health, s.loadout.armour, s.loadout.keys, weapon, s.protection, s.elapsed, s.score.shots,
           s.score.items, s.score.wounds);
@@ -264,7 +269,7 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
     for (auto &e : s.garrison_.enemies_) {
         v(e.mode, e.position, e.yaw, e.picture, e.placed, e.outbound, e.moving, e.aware, e.clock, e.rest, e.cooldown,
           e.replan, e.health, e.struck, e.strikes);
-        if (e.mode > Garrison::Mode::Evade || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
+        if (e.mode > Garrison::Mode::Traverse || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
             return false;
     }
     for (auto &b : s.garrison_.projectiles_) {
@@ -475,6 +480,17 @@ bool Checkpoint::writeSnapshot(Snapshot &snapshot) {
     const auto &s = snapshot.station;
     if (s.brokenLights_ || s.openPods_)
         values << "FX1 " << s.brokenLights_ << ' ' << s.openPods_ << ' ';
+    // Keep the fixed simulation record readable for saves predating acid effects.
+    const auto &effects = s.effects_;
+    std::bitset<kStains> stains;
+    std::bitset<kDrops> drops;
+    for (unsigned i = 0; i < kStains; ++i)
+        stains[i] = effects.stains_[i].fluid == WoundFluid::Acid;
+    for (unsigned i = 0; i < kDrops; ++i)
+        drops[i] = effects.drops_[i].life > 0 && effects.drops_[i].fluid == WoundFluid::Acid;
+    const bool tread = effects.tread_ > 0 && effects.treadFluid_ == WoundFluid::Acid;
+    if (stains.any() || drops.any() || tread)
+        values << "ACID1 " << stains.to_ullong() << ' ' << drops.to_ullong() << ' ' << tread << ' ';
     if (const auto specimens = s.garrison_.activeSpecimens(); !specimens.empty()) {
         values << "POD2 " << specimens.size() << ' ';
         for (const auto &sp : specimens) {
@@ -618,7 +634,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     if (!values || !valid)
         return false;
     values >> std::ws;
-    bool seenFx = false, seenPod = false;
+    bool seenFx = false, seenPod = false, seenAcid = false;
     std::vector<Garrison::SavedSpecimen> pendingSpecimens;
     while (full && !values.eof()) {
         std::string tag;
@@ -627,6 +643,19 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         if (tag == "FX1" && !std::exchange(seenFx, true)) {
             if (!(values >> s.brokenLights_ >> s.openPods_) || (s.brokenLights_ >> kLevels) != 0)
                 return false;
+        } else if (tag == "ACID1" && !std::exchange(seenAcid, true)) {
+            static_assert(kStains <= 64 && kDrops <= 32);
+            std::uint64_t stains{};
+            std::uint32_t drops{};
+            bool tread{};
+            if (!(values >> stains >> drops >> tread))
+                return false;
+            const auto fluid = [](bool acid) { return acid ? WoundFluid::Acid : WoundFluid::Blood; };
+            for (unsigned i = 0; i < kStains; ++i)
+                s.effects_.stains_[i].fluid = fluid((stains >> i) & 1u);
+            for (unsigned i = 0; i < kDrops; ++i)
+                s.effects_.drops_[i].fluid = fluid((drops >> i) & 1u);
+            s.effects_.treadFluid_ = fluid(tread);
         } else if (tag == "POD1" && !std::exchange(seenPod, true)) {
             int pod0 = -1, pod1 = -1;
             float leap0 = 0.f, leap1 = 0.f;
@@ -767,7 +796,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
     const Sector &home = sectors[static_cast<std::size_t>(sectorAt(feet))];
     station = s;
     station.tick(scene, feet, 0);
-    if (!home.contains(feet.x, feet.z) || feet.y < floorY - 3 || feet.y > home.roof ||
+    if (!home.contains(feet.x, feet.z) || feet.y < home.base - 3 || feet.y > home.roof ||
         std::ranges::any_of(scene.solids[static_cast<std::size_t>(sectorAt(feet))], embedded)) {
         const auto &arrival = kArrivals[home.level];
         p.arrive(arrival.feet, arrival.yaw);
@@ -779,7 +808,11 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
 }
 
 Checkpoint::Resume Checkpoint::load(Player &p, Station &s, Scene &sc) {
-    finishSaves();
+    // Loading must wait for a stable file, but the UI owns the completion notification.
+    if (writer_) {
+        std::unique_lock lock(writer_->mutex);
+        writer_->changed.wait(lock, [&] { return !writer_->current; });
+    }
     if (file_.empty())
         return Resume::fresh;
     if (restore(file_, p, s, sc)) {

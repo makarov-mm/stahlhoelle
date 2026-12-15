@@ -36,28 +36,57 @@ Frame wallFrame(int room, Side side) {
 namespace {
 void wallSpan(Builder &b, int room, const Frame &f, bool alongX, float half, float base, Finish finish) {
     const Sector &s = sectors[room];
-    // Doors of this sector in this wall, as positions along the frame.
-    std::vector<float> openings;
+    struct Opening {
+        float u, y0, y1;
+    };
+    std::vector<Opening> openings;
     for (const Door &d : doors) {
-        if ((d.a != room && d.b != room) || d.alongX != alongX)
+        if ((d.a != room && d.b != room) || d.alongX != alongX || d.base < s.base - .05f || d.base >= s.roof)
             continue;
         const Vec3 delta = Vec3{d.x, 0, d.z} - f.origin;
         if (std::abs(dot(delta, f.n) + wallThickness) < .01f && std::abs(dot(delta, f.u)) < half)
-            openings.push_back(dot(delta, f.u));
+            openings.push_back({dot(delta, f.u), d.base, d.base + doorHeight});
     }
-    std::ranges::sort(openings);
     const auto slab = [&](float from, float to, float y0, float y1) {
-        if (to - from > .001f)
+        if (to - from > .001f && y1 - y0 > .001f)
             b.box(finish, f.at((from + to) * .5f, (y0 + y1) * .5f, -wallThickness * .5f),
                   f.size(to - from, y1 - y0, wallThickness), true);
     };
-    float from = -half;
-    for (const float opening : openings) {
-        slab(from, opening - doorHalfWidth, base, s.roof);
-        slab(opening - doorHalfWidth, opening + doorHalfWidth, floorY + doorHeight, s.roof);
-        from = opening + doorHalfWidth;
+    if (currentLayout < LayoutVersion::Storeys) {
+        std::ranges::sort(openings, {}, &Opening::u);
+        float from = -half;
+        for (const auto &op : openings) {
+            slab(from, op.u - doorHalfWidth, base, s.roof);
+            slab(op.u - doorHalfWidth, op.u + doorHalfWidth, op.y1, s.roof);
+            from = op.u + doorHalfWidth;
+        }
+        slab(from, half, base, s.roof);
+        return;
     }
-    slab(from, half, base, s.roof);
+    std::vector<float> cuts{-half, half};
+    for (const auto &op : openings) {
+        cuts.push_back(std::clamp(op.u - doorHalfWidth, -half, half));
+        cuts.push_back(std::clamp(op.u + doorHalfWidth, -half, half));
+    }
+    std::ranges::sort(cuts);
+    for (std::size_t i = 0; i + 1 < cuts.size(); ++i) {
+        const float u0 = cuts[i], u1 = cuts[i + 1];
+        if (u1 - u0 <= .001f)
+            continue;
+        const float mid = (u0 + u1) * .5f;
+        std::vector<std::pair<float, float>> holes;
+        for (const auto &op : openings)
+            if (mid > op.u - doorHalfWidth && mid < op.u + doorHalfWidth)
+                holes.emplace_back(op.y0, op.y1);
+        std::ranges::sort(holes);
+        float y = base;
+        for (const auto &[h0, h1] : holes) {
+            if (h0 > y)
+                slab(u0, u1, y, h0);
+            y = std::max(y, h1);
+        }
+        slab(u0, u1, y, s.roof);
+    }
 }
 
 void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
@@ -65,7 +94,7 @@ void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
     const auto hall = s.hall(), bay = s.bay;
     for (const RoomRect &part : {hall, bay}) {
         const auto c = part.centre();
-        b.box(floor, {c.x, floorY - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
+        b.box(floor, {c.x, s.base - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
         b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {part.x1 - part.x0, .44f, part.z1 - part.z0}, true);
     }
     const auto edge = [&](bool alongX, float plane, float from, float to, float inward) {
@@ -73,7 +102,7 @@ void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
             return;
         const float mid = (from + to) * .5f, inner = plane + wallThickness * inward;
         const auto face = alongX ? facing({mid, 0, inner}, {0, 0, inward}) : facing({inner, 0, mid}, {inward, 0, 0});
-        wallSpan(b, room, face, alongX, (to - from) * .5f, floorY - .68f, trim.wall);
+        wallSpan(b, room, face, alongX, (to - from) * .5f, s.base - .68f, trim.wall);
     };
     s.perimeter(edge);
 }
@@ -92,7 +121,7 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
     const float w = s.x1 - s.x0, d = s.z1 - s.z0;
     b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {w, .44f, d}, true);
     const auto &cut = trim.recess;
-    constexpr float base = floorY - .68f;
+    const float base = s.base - .68f;
     for (const Side side : {Side::xLo, Side::xHi, Side::zLo, Side::zHi}) {
         if (!cut.width || side != cut.side) {
             wall(b, room, side, base, trim.wall);
@@ -107,8 +136,8 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
         };
         for (float sign : {-1.f, 1.f})
             panel(sign * (span + cut.width) / 4, (span - cut.width) / 2, base, s.roof);
-        panel(0, cut.width, base, floorY);
-        panel(0, cut.width, floorY + cut.height, s.roof);
+        panel(0, cut.width, base, s.base);
+        panel(0, cut.width, s.base + cut.height, s.roof);
     }
     if (!trim.beams)
         return;
@@ -124,7 +153,7 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
             continue;
         for (const float end : {-1.f, 1.f}) {
             const float reach = end * (span * .5f - wallThickness - .16f);
-            const Vec3 foot = p + (alongX ? Vec3{reach, floorY, 0} : Vec3{0, floorY, reach});
+            const Vec3 foot = p + (alongX ? Vec3{reach, s.base, 0} : Vec3{0, s.base, reach});
             if (cut.width) {
                 const auto f = wallFrame(room, cut.side);
                 if (std::abs(dot(foot - f.origin, f.n)) < .4f && std::abs(dot(foot - f.origin, f.u)) < cut.width / 2)
@@ -134,7 +163,7 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
                     return (door.a == room || door.b == room) && door.distance(foot) < 1.2f;
                 }))
                 continue;
-            const float height = s.roof - floorY;
+            const float height = s.roof - s.base;
             b.box(trim.beam, foot + Vec3{0, height * .5f, 0},
                   alongX ? Vec3{.32f, height, .34f} : Vec3{.34f, height, .32f});
         }
@@ -148,14 +177,14 @@ void shell(Builder &b, int room, Finish floor, bool pilasters, const Trim &trim)
         return;
     }
     const Vec3 c = s.centre();
-    b.box(floor, {c.x, floorY - .34f, c.z}, {s.x1 - s.x0, .68f, s.z1 - s.z0}, true);
+    b.box(floor, {c.x, s.base - .34f, c.z}, {s.x1 - s.x0, .68f, s.z1 - s.z0}, true);
     enclosure(b, room, pilasters, trim);
 }
 
 void floorAround(Builder &b, int room, Finish floor, float x0, float x1, float z0, float z1) {
     const Sector &s = sectors[room];
     const auto slab = [&](float ax, float bx, float az, float bz) {
-        b.box(floor, {(ax + bx) * .5f, floorY - .34f, (az + bz) * .5f}, {bx - ax, .68f, bz - az}, true);
+        b.box(floor, {(ax + bx) * .5f, s.base - .34f, (az + bz) * .5f}, {bx - ax, .68f, bz - az}, true);
     };
     slab(s.x0, s.x1, s.z0, z0);
     slab(s.x0, s.x1, z1, s.z1);
@@ -179,7 +208,7 @@ void portal(Builder &b, int id) {
     const Door &door = doors[static_cast<std::size_t>(id)];
     // `n` crosses the wall, `u` runs along it.
     const Vec3 n = door.alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0}, u = door.alongX ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
-    const Vec3 origin{door.x, 0, door.z};
+    const Vec3 origin{door.x, door.base - floorY, door.z};
     const auto at = [&](float across, float y, float along) { return origin + n * across + u * along + Vec3{0, y, 0}; };
     const auto size = [&](float across, float height, float along) {
         return door.alongX ? Vec3{along, height, across} : Vec3{across, height, along};
@@ -437,7 +466,8 @@ void basin(Builder &b, float x0, float x1, float z0, float z1, float bottom, flo
     b.scene.pools.push_back({b.room, c, (x1 - x0) * .5f, (z1 - z0) * .5f});
     b.box(BasinTile, {c.x, bottom - .1f, c.z}, {x1 - x0, .2f, z1 - z0}, true);
     constexpr float lining = .1f;
-    const float height = floorY - bottom, middle = (floorY + bottom) * .5f;
+    const float rim = sectors[b.room].base;
+    const float height = rim - bottom, middle = (rim + bottom) * .5f;
     for (const float x : {x0 + lining * .5f, x1 - lining * .5f})
         b.box(BasinTile, {x, middle, c.z}, {lining, height, z1 - z0}, true);
     for (const float z : {z0 + lining * .5f, z1 - lining * .5f})

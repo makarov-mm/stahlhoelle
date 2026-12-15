@@ -43,7 +43,7 @@ bool canOccupyPhotoEye(const Scene &scene, const Station &station, Vec3 cand) {
     if (!allowed)
         return false;
     const Sector &sec = sectors[static_cast<std::size_t>(room)];
-    if (!sec.contains(cand.x, cand.z, -.14f) || cand.y > sec.roof - .18f || cand.y < floorY - 3.5f)
+    if (!sec.contains(cand.x, cand.z, -.14f) || cand.y > sec.roof - .18f || cand.y < sec.base - 3.5f)
         return false;
     for (const std::size_t id : scene.solids[static_cast<std::size_t>(room)]) {
         const Box &b = scene.collision[id];

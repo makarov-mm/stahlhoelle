@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Vec3.h"
+#include "levels/LevelId.h"
 
 #include <array>
 #include <filesystem>
@@ -21,8 +22,12 @@ enum class SceneLoop {
     Reservoir,
     Archive,
     Crown,
-    Count
+    FirstPortal,
+    Count = FirstPortal + kLevels
 };
+constexpr SceneLoop portalLoop(int level) {
+    return static_cast<SceneLoop>(static_cast<int>(SceneLoop::FirstPortal) + level);
+}
 inline constexpr auto kSceneLoops = static_cast<std::size_t>(SceneLoop::Count);
 
 struct Stereo {
@@ -50,6 +55,7 @@ class SceneryAudio {
     void render(const SceneryMix &target, std::span<Stereo> output, int sampleRate);
 
   private:
+    void synthesizePortals();
     struct Track {
         std::vector<float> samples;
         float rate{};

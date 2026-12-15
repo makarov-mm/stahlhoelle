@@ -1,4 +1,5 @@
 #include "platform/windows/Window.h"
+#include "ui/Localization.h"
 
 #include <algorithm>
 #include <hidusage.h>
@@ -41,14 +42,24 @@ Window::Window(std::wstring_view title, int width, int height, bool hidden, bool
     // The destructor does not run if the constructor throws.
     try {
         const std::wstring caption{title};
-        CreateWindowExW(0, kClassName, caption.c_str(), kStyle, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, nullptr, nullptr, instance_, this);
+        // A hidden capture has no window frame. A decorated window can lose part of
+        // the requested image height when Windows clamps it to the monitor.
+        if (hidden)
+            CreateWindowExW(0, kClassName, caption.c_str(), WS_POPUP, 0, 0, width, height, nullptr, nullptr, instance_, this);
+        else
+            CreateWindowExW(0, kClassName, caption.c_str(), kStyle, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
+                            CW_USEDEFAULT, nullptr, nullptr, instance_, this);
 
         if (!hwnd_)
             throw std::runtime_error("CreateWindowExW failed");
 
-        // Windows has now picked the startup monitor. Only the non-client frame scales with its DPI.
-        if (SIZE frame{}; !frameSizeForClient({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) || !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
-            throw std::runtime_error("Could not set the initial client size");
+        if (!hidden) {
+            // Windows has now picked the startup monitor. Only the non-client frame scales with its DPI.
+            SIZE frame{};
+            if (!frameSizeForClient({0, 0, width, height}, GetDpiForWindow(hwnd_), frame) ||
+                !SetWindowPos(hwnd_, nullptr, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE))
+                throw std::runtime_error("Could not set the initial client size");
+        }
 
         const RAWINPUTDEVICE mouse {
             .usUsagePage = HID_USAGE_PAGE_GENERIC,
@@ -97,8 +108,18 @@ bool Window::processMessages() {
         DispatchMessageW(&message);
     }
 
-    if (open_ && captureOnFocus_)
-        captureMouseIfFocused();
+    if (open_) {
+        if (captureOnFocus_)
+            captureMouseIfFocused();
+        if (grabbed_) {
+            if (GetForegroundWindow() == hwnd_ && !IsIconic(hwnd_))
+                cursorClipped_ = lockCursorToCenter() || cursorClipped_;
+            else {
+                captureOnFocus_ = true;
+                grabMouse(false);
+            }
+        }
+    }
 
     return open_;
 }
@@ -123,10 +144,11 @@ UINT Window::height() const {
     return static_cast<UINT>(rect.bottom - rect.top);
 }
 
-bool Window::confirmRestart() {
+bool Window::confirmRestart(Language language) {
+    const auto question = translate("RESTART AND OVERWRITE SAVED PROGRESS?", language);
     const bool captured = grabbed_;
     grabMouse(false);
-    const int choice = MessageBoxW(hwnd_, L"Start again at the intake and replace your saved progress?", L"Restart Stahlhölle", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
+    const int choice = MessageBoxW(hwnd_, widen(question).c_str(), L"Stahlhölle", MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION);
 
     if (captured && GetForegroundWindow() == hwnd_)
         grabMouse(true);
@@ -186,10 +208,41 @@ void Window::setFullscreen(bool on) {
 }
 
 void Window::captureMouseIfFocused() {
-    if (GetForegroundWindow() == hwnd_ && IsWindowVisible(hwnd_)) {
+    if (GetForegroundWindow() == hwnd_ && IsWindowVisible(hwnd_) && !IsIconic(hwnd_)) {
         grabMouse(true);
         captureOnFocus_ = !grabbed_;
     }
+}
+
+void Window::centerCursor() const {
+    if (!hwnd_ || IsIconic(hwnd_))
+        return;
+    RECT r{};
+    if (!GetClientRect(hwnd_, &r) || r.right <= 0 || r.bottom <= 0)
+        return;
+    POINT center{r.right / 2, r.bottom / 2};
+    ClientToScreen(hwnd_, &center);
+    POINT cur{};
+    if (!GetCursorPos(&cur) || cur.x != center.x || cur.y != center.y)
+        SetCursorPos(center.x, center.y);
+}
+
+bool Window::lockCursorToCenter() {
+    if (!hwnd_ || IsIconic(hwnd_))
+        return false;
+    RECT r{};
+    if (!GetClientRect(hwnd_, &r) || r.right <= 0 || r.bottom <= 0)
+        return false;
+    POINT center{r.right / 2, r.bottom / 2};
+    ClientToScreen(hwnd_, &center);
+    // Clip to a tiny box around the window centre so the OS cursor can never reach screen edges,
+    // the auto-hide taskbar, window borders, titlebar buttons, or adjacent monitors.
+    const RECT lock{center.x - 1, center.y - 1, center.x + 2, center.y + 2};
+    const bool clipped = ClipCursor(&lock) != FALSE;
+    POINT cur{};
+    if (!GetCursorPos(&cur) || cur.x != center.x || cur.y != center.y)
+        SetCursorPos(center.x, center.y);
+    return clipped;
 }
 
 void Window::grabMouse(bool on) {
@@ -197,10 +250,10 @@ void Window::grabMouse(bool on) {
         return;
 
     if (on) {
-        RECT r{};
-        GetClientRect(hwnd_, &r);
-        MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT *>(&r), 2);
-        cursorClipped_ = ClipCursor(&r) != FALSE;
+        if (!hwnd_ || GetForegroundWindow() != hwnd_ || IsIconic(hwnd_))
+            return;
+
+        cursorClipped_ = lockCursorToCenter();
 
         // A desktop can allow relative input while restricting system-wide cursor clipping.
         if (!cursorClipped_) {
@@ -212,13 +265,16 @@ void Window::grabMouse(bool on) {
         grabbed_ = true;
         SetCursor(nullptr);
     } else {
-        grabbed_ = false;
+        const bool wasGrabbed = std::exchange(grabbed_, false);
 
         if (std::exchange(cursorClipped_, false))
             ClipCursor(nullptr);
 
         if (GetCapture() == hwnd_)
             ReleaseCapture();
+
+        if (wasGrabbed && open_ && hwnd_ && GetForegroundWindow() == hwnd_ && !IsIconic(hwnd_))
+            centerCursor();
 
         SetCursor(LoadCursorW(nullptr, IDC_ARROW));
     }
@@ -236,6 +292,7 @@ void Window::onKeyDown(WPARAM key) {
         break;
     case VK_ESCAPE:
         // Gives the mouse back and opens the menu, or leaves a page of it.
+        captureOnFocus_ = false;
         grabMouse(false);
         input_.back = true;
         break;
@@ -421,8 +478,20 @@ LRESULT Window::handleMessage(UINT message, WPARAM wParam, LPARAM lParam) {
         if (grabbed_ && !cursorClipped_ && reinterpret_cast<HWND>(lParam) != hwnd_)
             grabMouse(false);
         break;
+    case WM_MOVE:
+    case WM_SIZE:
+    case WM_EXITSIZEMOVE:
+        if (message == WM_SIZE && wParam == SIZE_MINIMIZED) {
+            captureOnFocus_ = captureOnFocus_ || grabbed_;
+            grabMouse(false);
+        } else if (grabbed_ && GetForegroundWindow() == hwnd_) {
+            cursorClipped_ = lockCursorToCenter();
+        }
+        break;
     case WM_KILLFOCUS:
     case WM_ENTERSIZEMOVE:
+        if (message == WM_KILLFOCUS && grabbed_)
+            captureOnFocus_ = true;
         grabMouse(false);
         wheelRemainder_ = 0;
         input_ = {};
@@ -503,5 +572,5 @@ bool Window::keyHeld(int code) const {
 }
 
 void Window::warnSave(const char *message) const {
-    MessageBoxW(hwnd_, widen(message).c_str(), L"Stahlhölle / save", MB_OK | MB_ICONWARNING);
+    MessageBoxW(hwnd_, widen(message).c_str(), L"Stahlhölle", MB_OK | MB_ICONWARNING);
 }

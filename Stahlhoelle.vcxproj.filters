@@ -49,6 +49,7 @@
     <ClCompile Include="src\audio\SceneryAudio.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="src\audio\Sound.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="src\game\ai\Garrison.cpp"><Filter>src\game\ai</Filter></ClCompile>
+    <ClCompile Include="src\game\ai\Traversal.cpp"><Filter>src\game\ai</Filter></ClCompile>
     <ClCompile Include="src\game\ai\Navigation.cpp"><Filter>src\game\ai</Filter></ClCompile>
     <ClCompile Include="src\game\Blood.cpp"><Filter>src\game</Filter></ClCompile>
     <ClCompile Include="src\game\modes\Rewards.cpp"><Filter>src\game\modes</Filter></ClCompile>
@@ -95,6 +96,9 @@
     <ClCompile Include="src\levels\Level.cpp"><Filter>src\levels</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\CampaignRooms.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\RoomArchitecture.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
+    <ClCompile Include="src\levels\rooms\Storeys.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
+    <ClCompile Include="src\levels\rooms\Portals.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
+    <ClCompile Include="src\levels\rooms\RoomFacades.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\RoomInteriors.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\main.cpp"><Filter>src</Filter></ClCompile>
     <ClCompile Include="src\physics\ContactWorld.cpp"><Filter>src\physics</Filter></ClCompile>
@@ -147,6 +151,7 @@
     <ClInclude Include="src\game\Challenge.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Deathmatch.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Effects.h"><Filter>src\game</Filter></ClInclude>
+    <ClInclude Include="src\game\Wound.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Items.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Loadout.h"><Filter>src\game</Filter></ClInclude>
     <ClInclude Include="src\game\Player.h"><Filter>src\game</Filter></ClInclude>

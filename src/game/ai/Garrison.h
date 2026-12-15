@@ -2,6 +2,7 @@
 // The enemies of the base. They stand guard or walk a beat until they notice the player, then hunt him across
 // the sectors and attack each in its own way.
 
+#include "game/Wound.h"
 #include "levels/Population.h"
 
 #include <array>
@@ -13,6 +14,7 @@
 #include "shaders/shared.h"
 
 struct Scene;
+struct Placement;
 
 struct Clip {
     unsigned first, count; // key frames of the model
@@ -91,17 +93,25 @@ inline constexpr std::array<Clip, 7> kSpecimenClips{{
     {0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}, kSpecimenLeapClip,
 }};
 // clang-format off
-inline constexpr std::array<Breed, 2> kSpecimenBreeds{{
+inline constexpr unsigned kCrawler = 3; // one-based specimen ID in the save file
+inline constexpr std::array<Breed, 3> kSpecimenBreeds{{
     {"specimen_a07_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 285, 1.4f, 5.8f, .40f, 1.82f, 1.52f, Strike::Bite, 16, 0, {4, kNever}, {}, .52f},
     {"specimen_a08_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 165, 1.6f, 6.5f, .35f, 1.05f, .75f, Strike::Bite, 10, 0, {4, kNever}, {}, .44f},
+    {"specimen_a09_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 195, 1.7f, 6.1f, .43f, .84f, .54f, Strike::Bite, 8, 0, {4, kNever}, {}, .75f},
 }};
 // clang-format on
+inline constexpr auto &kCrawlerBreed = kSpecimenBreeds[kCrawler - 1];
 inline constexpr unsigned kSpecimenPictures = kSpecimenBreeds[0].pictures() + kSpecimenLeapClip.count * kSubFrames;
 [[nodiscard]] constexpr unsigned specimenPictureBase(Kind original, unsigned pod) {
     return breedOf(original).pictures() + pod * kSpecimenPictures;
 }
 
-// An enemy stands at `post`, or walks between `post` and `beat` if the two differ.
+// Shared by the release event and the campaign supply budget.
+struct SpecimenProfile {
+    unsigned variant; // one-based
+    float health;
+};
+[[nodiscard]] SpecimenProfile specimenProfile(int room, bool mature);
 
 // Something that can be heard in a fight.
 enum class Noise { Attack, Pain, Death, Alert, Blast, Bounce, Ricochet, Breach, Count };
@@ -122,7 +132,11 @@ struct Combat {
     bool scalded{};             // some of it by lava
     std::optional<Vec3> damageFrom; // world-space origin of directional damage, if any
     std::vector<Heard> heard;   // what made a noise, and where
-    std::vector<Vec3> blastWounds;
+    struct BlastWound {
+        Vec3 at;
+        WoundFluid fluid;
+    };
+    std::vector<BlastWound> blastWounds;
     std::vector<Vec3> grenades; // where grenades have landed
     std::vector<Fall> falls;    // who has fallen, and where
 };
@@ -147,8 +161,8 @@ class Garrison {
     float noiseTime{};
     // Advances every enemy and projectile by `dt`; `player` is where the player's feet are.
     void tick(Scene &scene, Vec3 player, float dt, Combat &combat);
-    // Wounds the enemy that a shot from `eye` meets within `reach`; false if it meets none.
-    bool shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float damage, Combat &combat);
+    // Returns the fluid of the wounded enemy, or no value on a miss.
+    std::optional<WoundFluid> shoot(Scene &scene, Vec3 eye, Vec3 direction, float reach, float damage, Combat &combat);
     // A round has already travelled this far. Nearby mobile enemies can react to its passage.
     void reactToShot(const Scene &, Vec3 origin, Vec3 direction, float distance);
     // Distance at which the ray meets an enemy, or `limit`.
@@ -175,7 +189,7 @@ class Garrison {
 
   private:
     friend class Checkpoint;
-    enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead, Evade };
+    enum class Mode { Duty, Hunt, Attack, Pain, Dying, Dead, Evade, Traverse };
     [[nodiscard]] static bool alive(Mode mode) { return mode != Mode::Dying && mode != Mode::Dead; }
     struct Enemy {
         Mode mode = Mode::Duty;
@@ -190,7 +204,7 @@ class Garrison {
         float health{};
         float struck{};     // seconds left of the start that a wound gives the body
         unsigned strikes{}; // of the current attack
-        unsigned specimen{}; // 0: patrol breed, 1: A-07, 2: A-08
+        unsigned specimen{}; // 0: patrol breed, 1: A-07, 2: A-08, 3: A-09
         float leap{};        // seconds remaining in capsule-breach leap arc
         Vec3 leapFrom{};
         std::vector<Vec3> way;
@@ -202,6 +216,8 @@ class Garrison {
         return enemies_[i].specimen ? specimenPictureBase(spawns[i].kind, enemies_[i].specimen - 1) : 0u;
     }
     [[nodiscard]] int voiceOf(std::size_t i) const {
+        if (enemies_[i].specimen == kCrawler)
+            return 16; // Shares the juvenile call set.
         return enemies_[i].specimen ? 14 + static_cast<int>(enemies_[i].specimen) : static_cast<int>(spawns[i].kind);
     }
     struct Projectile {
@@ -214,6 +230,12 @@ class Garrison {
     void duty(const Scene &, std::size_t i, Vec3 player, float dt);
     void hunt(const Scene &, std::size_t i, Vec3 player, bool sees, float dt);
     void attack(std::size_t i, Vec3 player, float dt, Combat &);
+    WoundFluid fluidOf(std::size_t i) const {
+        return enemies_[i].specimen ? WoundFluid::Acid : WoundFluid::Blood;
+    }
+    void planTraverse(const Scene &, Enemy &, Vec3 player);
+    void traverse(Enemy &, float dt);
+    static void orientCrawler(const Enemy &, Placement &);
     void wound(std::size_t i, float damage, Combat &);
     // Moves enemy `i` towards `goal` unless the player or another enemy is in the way; true if it moved.
     bool advance(const Scene &, std::size_t i, Vec3 goal, float speed, Vec3 player, float dt,

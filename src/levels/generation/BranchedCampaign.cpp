@@ -228,11 +228,31 @@ namespace campaign {
 
         // Find a door-sized stretch of shared exterior wall, including the returns of L-shaped halls.
         std::optional<Door> sharedDoor(const int a, const int b) {
+            const Sector &sa = sectors[a], &sb = sectors[b];
+            float doorBase = sa.base;
+            if (currentLayout >= LayoutVersion::Storeys) {
+                if (!sa.stairwell && !sb.stairwell) {
+                    if (sa.storey != sb.storey)
+                        return std::nullopt;
+                    doorBase = sa.base;
+                } else if (sa.stairwell && !sb.stairwell) {
+                    if (sb.storey != sa.storey && sb.storey != sa.storey + 1)
+                        return std::nullopt;
+                    doorBase = sb.base;
+                } else if (!sa.stairwell && sb.stairwell) {
+                    if (sa.storey != sb.storey && sa.storey != sb.storey + 1)
+                        return std::nullopt;
+                    doorBase = sa.base;
+                } else {
+                    return std::nullopt;
+                }
+            }
+
             std::optional<Door> door;
             float longest = 2 * (doorHalfWidth + .8f) - .01f;
 
-            sectors[a].perimeter([&](bool axis, float plane, float lo, float hi, float normal) {
-                sectors[b].perimeter([&](const bool otherAxis, const float otherPlane, const float from, const float to, const float otherNormal) {
+            sa.perimeter([&](bool axis, float plane, float lo, float hi, float normal) {
+                sb.perimeter([&](const bool otherAxis, const float otherPlane, const float from, const float to, const float otherNormal) {
                     if (axis != otherAxis || normal == otherNormal || std::abs(plane - otherPlane) > .01f)
                         return;
 
@@ -249,7 +269,8 @@ namespace campaign {
                         .b = b, 
                         .x = axis ? mid : plane, 
                         .z = axis ? plane : mid, 
-                        .alongX = axis
+                        .alongX = axis,
+                        .base = doorBase
                     };
                 });
             });
@@ -257,11 +278,11 @@ namespace campaign {
             return door;
         }
 
-        void connectInterior(Plan &plan, LayoutRandom &random) {
+        void connectNodes(Plan &plan, std::span<const int> nodes, LayoutRandom &random) {
             std::vector<Door> candidates;
 
-            for (auto a = plan.interior.begin(); a != plan.interior.end(); ++a)
-                for (auto b = a + 1; b != plan.interior.end(); ++b)
+            for (auto a = nodes.begin(); a != nodes.end(); ++a)
+                for (auto b = a + 1; b != nodes.end(); ++b)
                     if (auto door = sharedDoor(*a, *b))
                         candidates.push_back(*door);
 
@@ -269,7 +290,7 @@ namespace campaign {
 
             std::array<int, sector::count> parent{};
 
-            for (const int id : plan.interior)
+            for (const int id : nodes)
                 parent[id] = id;
 
             const auto root = [&](int id) {
@@ -294,9 +315,9 @@ namespace campaign {
 
             const int loops = extraLoopsPerLevel + (plan.stage == levels::Base ? 2 : 1);
 
-            if (plan.links.size() != plan.interior.size() || std::ssize(shortcuts) < loops)
-                throw std::logic_error(std::format("Stage {}: {} connections for {} interior rooms, {} spare doors",
-                                                   plan.stage + 1, plan.links.size(), plan.interior.size(), shortcuts.size()));
+            if (plan.links.size() != nodes.size() || std::ssize(shortcuts) < loops)
+                throw std::logic_error(std::format("Stage {}: {} connections for {} rooms, {} spare doors",
+                                                   plan.stage + 1, plan.links.size(), nodes.size(), shortcuts.size()));
             // Open the longest detour first. Recompute after each door so shortcuts serve different branches.
             for (int n = 0; n < loops; ++n) {
                 auto best = std::ranges::max_element(shortcuts, {}, [&](const Door &d) { return plan.distances(d.a)[d.b]; });
@@ -304,9 +325,269 @@ namespace campaign {
                 shortcuts.erase(best);
             }
         }
+
+        void connectInterior(Plan &plan, LayoutRandom &random) {
+            connectNodes(plan, plan.interior, random);
+        }
+
+        void placeStoreyRooms(Plan &plan, LayoutRandom &random, std::size_t firstDoor, float minZ) {
+            const auto &lobby = sectors[plan.foyer];
+            const auto &entry = sectors[plan.start];
+            const Vec3 centre = lobby.centre();
+
+            constexpr int rows = 6;
+            const int direction = plan.links.front().alongX && random.draw(2) ? -1 : 1;
+            const float w = 26.f + random.draw(5), h = 22.f + random.draw(2);
+            const float gridZ = std::max(minZ, centre.z - rows * h * .5f + (plan.stage == levels::Base ? -h : 0.f));
+            const int entryRow = std::clamp(static_cast<int>((centre.z - gridZ) / h), 0, rows - 1);
+            const int rowA = entryRow == 0 ? 1 : entryRow == rows - 1 ? rows - 2 : entryRow - 1;
+            const int rowB = entryRow == 0 ? 2 : entryRow == rows - 1 ? rows - 3 : entryRow + 1;
+            const Cell landing{2, entryRow};
+            const Grid grid{(direction > 0 ? lobby.x1 : lobby.x0) - direction * 2 * w, gridZ, w, h, rows, direction};
+
+            // Dedicated vertical stairwell cores on the column-2 spine, keeping columns 3+ completely hole-free.
+            const bool flipStairs = random.draw(2) != 0;
+            const Cell stairCell0{2, flipStairs ? rowB : rowA}; // connects Floor -1 <-> Floor 0
+            const Cell stairCell1{2, flipStairs ? rowA : rowB}; // connects Floor  0 <-> Floor +1
+            const Cell stairCell2 = stairCell0;                 // connects Floor +1 <-> Floor +2 (stacked above stair 0)
+
+            const int firstStair = sector::groundCount + plan.stage * sector::stairsPerLevel;
+            const std::array<std::pair<Cell, int>, sector::stairsPerLevel> stairDefs{{
+                {stairCell0, -1},
+                {stairCell1, 0},
+                {stairCell2, 1},
+            }};
+            for (int s = 0; s < sector::stairsPerLevel; ++s) {
+                const RoomRect rect = grid.rect(stairDefs[s].first);
+                const Vec3 c = rect.centre();
+                const int lowStorey = stairDefs[s].second;
+                const float roof = floorY + float(lowStorey + 1) * storeyPitch + 7.4f;
+                plan.place(firstStair + s, c.x, c.z, rect.x1 - rect.x0, rect.z1 - rect.z0, roof, Chamber::Gallery,
+                           lowStorey, true);
+                auto &sec = sectors[firstStair + s];
+                sec.x0 = rect.x0;
+                sec.x1 = rect.x1;
+                sec.z0 = rect.z0;
+                sec.z1 = rect.z1;
+            }
+
+            auto ids = plan.interior;
+            std::erase(ids, plan.foyer);
+            const auto sizes = drawHallSizes(random);
+
+            // Distribute rooms and merged halls across all four stacked storeys: 0, +1, -1, +2.
+            constexpr std::array<int, 4> kStoreys{0, 1, -1, 2};
+            std::array<int, 4> roomCounts{};
+            for (int i = 0; i < std::ssize(ids); ++i)
+                ++roomCounts[i % 4];
+            std::array<std::vector<int>, 4> floorHalls;
+            for (int i = 0; i < std::ssize(sizes); ++i)
+                floorHalls[i % 4].push_back(sizes[i]);
+
+            const auto stairsOnFloor = [&](int storey) {
+                std::vector<Cell> reserved;
+                if (storey == -1 || storey == 0)
+                    reserved.push_back(stairCell0);
+                if (storey == 0 || storey == 1)
+                    reserved.push_back(stairCell1);
+                if (storey == 1 || storey == 2)
+                    reserved.push_back(stairCell2);
+                return reserved;
+            };
+
+            const auto availableOn = [&](Cell c, int storey, const std::vector<Cell> &reserved) {
+                if (c.col < 2 || c.row < 0 || c.row >= rows)
+                    return false;
+                if (std::ranges::find(reserved, c) != reserved.end())
+                    return false;
+                if (storey == 0 && (overlaps(grid.rect(c), entry) || overlaps(grid.rect(c), lobby)))
+                    return false;
+                return true;
+            };
+
+            const auto placeRoom = [&](int id, RoomRect rect, Chamber type, int storey) {
+                const Vec3 c = rect.centre();
+                const float base = floorY + float(storey) * storeyPitch;
+                // Keep normal single-storey room ceiling heights (6.8 .. 8.8 m above floor).
+                plan.place(id, c.x, c.z, rect.x1 - rect.x0, rect.z1 - rect.z0, base + 6.8f + random.draw(3), type,
+                           storey, false);
+                auto &s = sectors[id];
+                s.x0 = rect.x0;
+                s.x1 = rect.x1;
+                s.z0 = rect.z0;
+                s.z1 = rect.z1;
+            };
+
+            // Choose which storey hosts the locked guard hall and exit portal (Foundry keeps Floor 0 for molten pour).
+            const int exitStorey = plan.stage == levels::Foundry ? 0 : (plan.stage % 2 == 0 ? 2 : -1);
+            std::set<Cell> exitStoreyCells;
+            bool placedPool = false, placedFerry = false, placedLoft = false;
+
+            for (int fIdx = 0; fIdx < 4; ++fIdx) {
+                const int storey = kStoreys[fIdx];
+                const auto reserved = stairsOnFloor(storey);
+                int plots = roomCounts[fIdx];
+                for (int sz : floorHalls[fIdx])
+                    plots += sz - 1;
+
+                std::set<Cell> cells, frontier;
+                const auto seedCell = [&](Cell c) {
+                    if (availableOn(c, storey, reserved) && !cells.contains(c) && std::ssize(cells) < plots) {
+                        cells.insert(c);
+                        frontier.erase(c);
+                        for (auto off : offsets) {
+                            Cell n = c + off;
+                            if (availableOn(n, storey, reserved) && !cells.contains(n))
+                                frontier.insert(n);
+                        }
+                    }
+                };
+
+                // Seed the hole-free column-3 spine so the lobby and stairwell doors on this storey always connect.
+                if (storey == 0) {
+                    seedCell(landing);
+                    seedCell({3, entryRow});
+                    seedCell({3, rowA});
+                    seedCell({3, rowB});
+                } else if (storey == 1) {
+                    seedCell({3, entryRow});
+                    seedCell({3, rowA});
+                    seedCell({3, rowB});
+                } else {
+                    const Cell anchor = storey == -1 ? stairCell0 : stairCell2;
+                    seedCell({3, anchor.row});
+                    seedCell({3, entryRow});
+                }
+
+                constexpr int centreCol = 4;
+                while (std::ssize(cells) < plots) {
+                    Cell best{};
+                    int lowest = INT_MAX;
+                    for (Cell c : frontier) {
+                        const int dx = c.col - centreCol, dz = 2 * c.row - (rows - 1);
+                        const int score = 4 * dx * dx + dz * dz + random.draw(12);
+                        if (score < lowest) {
+                            best = c;
+                            lowest = score;
+                        }
+                    }
+                    seedCell(best);
+                }
+
+                if (storey == exitStorey)
+                    exitStoreyCells = cells;
+
+                auto freeCells = cells;
+                for (const auto &parts : packHalls(freeCells, floorHalls[fIdx], random)) {
+                    const auto main = parts[0].bounds(grid), wing = parts[1].bounds(grid);
+                    const int id = ids.back();
+                    ids.pop_back();
+                    placeRoom(id,
+                              {std::min(main.x0, wing.x0), std::max(main.x1, wing.x1), std::min(main.z0, wing.z0),
+                               std::max(main.z1, wing.z1)},
+                              random.draw(2) ? Chamber::Gallery : Chamber::Machinery, storey);
+                    auto &room = sectors[id];
+                    room.mainSection = main;
+                    room.bay = wing;
+                    room.plots = parts[0].length + parts[1].length;
+                    int plot = 0;
+                    for (const auto &run : parts)
+                        for (int i = 0; i < run.length; ++i)
+                            room.hallPlots[plot++] = grid.rect(run.at(i));
+                }
+
+                std::vector<Cell> singles(freeCells.begin(), freeCells.end());
+                random.shuffle(singles);
+                const auto touchesStair = [&](Cell c) {
+                    return std::ranges::any_of(reserved, [&](Cell sc) {
+                        return std::abs(c.col - sc.col) + std::abs(c.row - sc.row) == 1;
+                    });
+                };
+                for (int i = 0; i < std::ssize(singles); ++i) {
+                    const int id = ids.back();
+                    ids.pop_back();
+                    Chamber type = static_cast<Chamber>(random.draw(8));
+                    if (!placedPool) {
+                        type = Chamber::Pool;
+                        plan.pool = id;
+                        placedPool = true;
+                    } else if (!placedFerry) {
+                        type = Chamber::Ferry;
+                        plan.ferry = id;
+                        placedFerry = true;
+                    } else if (!placedLoft) {
+                        type = Chamber::Loft;
+                        plan.loft = id;
+                        placedLoft = true;
+                    }
+                    placeRoom(id, grid.rect(singles[i]), type, storey);
+                    if ((storey != 0 || singles[i] != landing) && !touchesStair(singles[i]) && i % 2 == 0)
+                        shapeChamber(sectors[id], (i + fIdx) % 4, random);
+                }
+            }
+
+            // Place the locked guard hall and portal exit on `exitStorey` adjacent to a regular room on that floor.
+            const auto exitReserved = stairsOnFloor(exitStorey);
+            std::set<Cell> exitFrontier;
+            for (Cell c : exitStoreyCells)
+                for (auto off : offsets) {
+                    Cell n = c + off;
+                    if (availableOn(n, exitStorey, exitReserved) && !exitStoreyCells.contains(n))
+                        exitFrontier.insert(n);
+                }
+            Cell guardCell{}, exitCell{};
+            int bestScore = INT_MAX;
+            for (Cell guard : exitFrontier)
+                for (auto off : offsets) {
+                    Cell exit = guard + off;
+                    if (!availableOn(exit, exitStorey, exitReserved) || exitStoreyCells.contains(exit))
+                        continue;
+                    const int dxG = guard.col - 3, dxE = exit.col - 3;
+                    const int score = 6 * (dxG * dxG + dxE * dxE) + random.draw(12);
+                    if (score < bestScore) {
+                        bestScore = score;
+                        guardCell = guard;
+                        exitCell = exit;
+                    }
+                }
+            if (bestScore == INT_MAX)
+                throw std::logic_error("Missing adjacent guard and exit plots on exit storey");
+
+            placeRoom(plan.guard, grid.rect(guardCell), Chamber::Arena, exitStorey);
+            placeRoom(plan.exit, grid.rect(exitCell), Chamber::Portal, exitStorey);
+
+            std::vector<int> allNodes = plan.interior;
+            for (int s = 0; s < sector::stairsPerLevel; ++s)
+                allNodes.push_back(firstStair + s);
+            connectNodes(plan, allNodes, random);
+
+            const auto distance = plan.distances(plan.start);
+            std::optional<Door> gate;
+            for (int id : plan.interior)
+                if (!gate || distance[id] > distance[gate->a])
+                    if (auto d = sharedDoor(id, plan.guard))
+                        gate = d;
+            if (!gate)
+                throw std::logic_error("Guard chamber has no approach on exit storey");
+
+            auto &lock = kLocks[plan.stage];
+            lock.doors.reset();
+            lock.doors.set(firstDoor + plan.links.size());
+            lock.found = "KEY ACCEPTED - GUARD HALL UNLOCKED";
+            plan.links.push_back(*gate);
+            plan.links.push_back(sharedDoor(plan.guard, plan.exit).value());
+            kGoals[plan.stage] = sectors[plan.exit].centre() + Vec3{0, sectors[plan.exit].base, 0};
+            const auto fromGate = plan.distances(plan.guard);
+            plan.key = *std::ranges::max_element(
+                plan.interior, {}, [&](int id) { return std::min(distance[id], fromGate[id]) * 100 + distance[id]; });
+        }
     }
 
     void placeBranchRooms(Plan &plan, LayoutRandom &random, std::size_t firstDoor, float minZ) {
+        if (currentLayout >= LayoutVersion::Storeys) {
+            placeStoreyRooms(plan, random, firstDoor, minZ);
+            return;
+        }
         const auto &lobby = sectors[plan.foyer];
         const auto &entry = sectors[plan.start];
         const Vec3 centre = lobby.centre();
@@ -494,7 +775,7 @@ namespace campaign {
             ++stock[id];
             contents[id].set(static_cast<std::size_t>(item));
         };
-        const auto floor = [](int id) { return sectors[id].centre() + Vec3{0, floorY, 0}; };
+        const auto floor = [](int id) { return sectors[id].centre() + Vec3{0, sectors[id].base, 0}; };
 
         const auto put = [&](const Item& item, const int room) {
             const Sector &s = sectors[room];
@@ -502,7 +783,7 @@ namespace campaign {
             const Vec3 at = stock[room] && s.compound() 
                 ? s.bay.centre() + Vec3 {
                     .x = 0,
-                    .y = floorY,
+                    .y = s.base,
                     .z = 0
                 }
                 : floor(room) + (stock[room] 

@@ -135,7 +135,7 @@ std::vector<Vec3> Props::tick(Scene &scene, std::span<const Walker> walkers, flo
             for (auto id : roomDoors[room]) {
                 const auto &door = doors[id];
                 const auto at = middle(i);
-                if (door.distance(at) >= 2.2f + scene.props[i].half || item.y > floorY + 1.f)
+                if (door.distance(at) >= 2.2f + scene.props[i].half || item.y > door.base + 1.f)
                     continue;
                 const double side = door.alongX ? at.z - door.z : at.x - door.x;
                 double &speed = door.alongX ? body.v.z : body.v.x;

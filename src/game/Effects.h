@@ -2,6 +2,7 @@
 // What an explosion looks like: balls of fire that swell, rise and turn to smoke, sparks and wreckage that
 // fly, fall and bounce.
 
+#include "game/Wound.h"
 #include "world/Scene.h"
 
 #include <array>
@@ -19,7 +20,7 @@ class Effects {
     // A few sparks off a surface with normal `normal`.
     void sparks(Vec3 at, Vec3 normal, unsigned count);
     void tick(Scene &scene, float dt);
-    void bleed(Vec3 wound, Vec3 direction);
+    void bleed(Vec3 wound, Vec3 direction, WoundFluid fluid = WoundFluid::Blood);
     void track(Scene &, Vec3 feet, Vec3 velocity, float dt);
 
   private:
@@ -34,6 +35,11 @@ class Effects {
         Vec3 at, velocity;
         float life{};
     };
+    struct Drop {
+        Vec3 at, velocity;
+        float life{};
+        WoundFluid fluid{};
+    };
     struct Stain {
         Vec3 point{}, normal{};
         int prop = -1;
@@ -42,14 +48,17 @@ class Effects {
         std::size_t collider = ~std::size_t{};
         Vec3 surfaceOrigin{};
         Vec3 heading{};
+        WoundFluid fluid{};
     };
-    unsigned mark(Scene &, Vec3 point, Vec3 normal, float size, bool print, int prop, std::size_t collider);
+    unsigned mark(Scene &, Vec3 point, Vec3 normal, float size, bool print, int prop, std::size_t collider,
+                  WoundFluid fluid);
     void showStain(Scene &, unsigned index) const;
     void bloodStep(Scene &, float dt);
     std::array<Stain, kStains> stains_{};
-    std::array<Spark, kDrops> drops_{};
+    std::array<Drop, kDrops> drops_{};
     unsigned stainHead_{}, dropHead_{}, steps_{};
     float tread_{}, stride_{};
+    WoundFluid treadFluid_{};
     struct Chunk {
         Vec3 at, velocity;
         float life{}, turn{}, spin{};

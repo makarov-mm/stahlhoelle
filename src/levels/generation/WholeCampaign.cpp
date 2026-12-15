@@ -60,7 +60,7 @@ static Plan planLevel(int stage, int firstExtra, LayoutRandom &random, std::size
     const float fx = threshold.x + (threshold.alongX ? 0 : width / 2);
     const float fz = threshold.z + (threshold.alongX ? height / 2 : 0);
     const auto &lobby = plan.place(foyer, fx, fz, width, height, 9, static_cast<Chamber>(random.draw(8)));
-    plan.links.push_back({start, foyer, threshold.x, threshold.z, threshold.alongX});
+    plan.links.push_back({start, foyer, threshold.x, threshold.z, threshold.alongX, floorY});
 
     if (currentLayout >= LayoutVersion::Branched) {
         placeBranchRooms(plan, random, firstDoor, minZ);
@@ -214,7 +214,7 @@ static void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRan
         std::ranges::copy_if(rooms, std::back_inserter(halls), [](int id) { return sectors[id].plots > 1; });
         rooms.insert(rooms.begin(), halls.begin(), halls.end());
     }
-    auto floor = [](int room) { return sectors[room].centre() + Vec3{0, floorY, 0}; };
+    auto floor = [](int room) { return sectors[room].centre() + Vec3{0, sectors[room].base, 0}; };
     std::array<unsigned, sector::count> stationed{};
     constexpr std::array posts{Vec3{-2, 0, 1}, Vec3{3, 0, 3}, Vec3{-3, 0, -2},
                                Vec3{2, 0, -4}, Vec3{0, 0, 7}, Vec3{-8, 0, -1}};
@@ -224,12 +224,12 @@ static void populate(const Plan &plan, int firstExtra, int extraCount, LayoutRan
         const auto &s = sectors[room];
         if (currentLayout >= LayoutVersion::HallInteriors && s.plots > 1) {
             const auto &plot = s.hallPlots[n % s.plots];
-            const auto centre = plot.centre() + Vec3{0, floorY, 0};
+            const auto centre = plot.centre() + Vec3{0, s.base, 0};
             const float hand = (room + n) % 2 ? 1.f : -1.f;
             const Vec3 flank = n < static_cast<unsigned>(s.plots) ? Vec3{-3, 0, hand * 2.5f} : Vec3{3, 0, -hand * 4.f};
             return Spawn{kind, centre + flank, centre + flank + Vec3{4, 0, hand}, guard};
         }
-        const auto anchor = s.plots > 1 && n % 2 == 0 ? s.bay.centre() + Vec3{0, floorY, 0} : floor(room);
+        const auto anchor = s.plots > 1 && n % 2 == 0 ? s.bay.centre() + Vec3{0, s.base, 0} : floor(room);
         const auto at = anchor + posts[n % posts.size()];
         return Spawn{kind, at, at + Vec3{1.5f, 0, 0}, guard};
     };
@@ -339,6 +339,9 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
         if (currentLayout >= LayoutVersion::Branched) {
             for (int id : plan.interior)
                 minZ = std::max(minZ, sectors[id].z1 + 3.f);
+            if (currentLayout >= LayoutVersion::Storeys)
+                for (int s = 0; s < sector::stairsPerLevel; ++s)
+                    minZ = std::max(minZ, sectors[sector::groundCount + stage * sector::stairsPerLevel + s].z1 + 3.f);
             minZ = std::max({minZ, sectors[plan.guard].z1 + 3.f, sectors[plan.exit].z1 + 3.f});
         }
         const int count = static_cast<int>(std::ranges::count(authoredSectors, stage, &Sector::level));
@@ -385,11 +388,11 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
                 break;
             }
             if (!room.contains(at.x, at.z, -1.15f) || !room.contains(beat.x, beat.z, -1.15f)) {
-                at = room.centre() + Vec3{1, floorY, -1};
+                at = room.centre() + Vec3{1, room.base, -1};
                 beat = at + Vec3{2, 0, 0};
             }
             const auto &ranged = shooters[room.level];
-            const auto &roster = at.y > floorY + 2 && !ranged.empty() ? ranged : pool;
+            const auto &roster = at.y > room.base + 2 && !ranged.empty() ? ranged : pool;
             spawns.push_back({spawns[roster[(i * 7u + seed) % roster.size()]].kind, at, beat});
         }
     }
@@ -412,6 +415,10 @@ void buildWholeCampaign(Builder &b) {
     styles[starts[levels::Citadel]] = Chamber::Arena;
     for (int id = 0; id < std::ssize(sectors); ++id) {
         const auto stage = sectors[id].level;
+        if (sectors[id].stairwell) {
+            buildStairwell(b, id, levelPalette(stage));
+            continue;
+        }
         if (stage < levels::Reservoir && id == starts[stage])
             continue;
         if (id == encounters[levels::Foundry].chamber && currentLayout >= LayoutVersion::CastHouse &&
@@ -447,4 +454,7 @@ void buildWholeCampaign(Builder &b) {
         if (currentLayout >= LayoutVersion::Furnished)
             furnishChamber(b, id, style, levelPalette(stage), firstCollider);
     }
+    for (int id = 0; id < std::ssize(sectors); ++id)
+        if (!sectors[id].stairwell)
+            dressArchitecture(b, id, id == starts[sectors[id].level]);
 }

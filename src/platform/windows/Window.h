@@ -15,6 +15,8 @@
 
 #include "platform/Input.h"
 
+enum class Language;
+
 class Window {
 public:
     // Client size in physical pixels, excluding the caption and borders. A window that is not hidden opens
@@ -43,7 +45,7 @@ public:
     // Client area in pixels; zero while minimised.
     [[nodiscard]] UINT width() const;
     [[nodiscard]] UINT height() const;
-    bool confirmRestart();
+    bool confirmRestart(Language language);
     bool minimized() const { return IsIconic(hwnd_); }
     bool keyHeld(int code) const;
     void warnSave(const char *message) const;
@@ -62,8 +64,10 @@ private:
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT handleMessage(UINT message, WPARAM wParam, LPARAM lParam);
     void onKeyDown(WPARAM key);
-    // Confines and hides the cursor for mouse look, or gives it back.
+    // Confines, hides and pins the cursor to the client centre for mouse look, or gives it back.
     void grabMouse(bool on);
+    bool lockCursorToCenter();
+    void centerCursor() const;
     void destroy() noexcept;
 
     HINSTANCE instance_ = nullptr;

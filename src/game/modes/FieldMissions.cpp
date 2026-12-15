@@ -32,7 +32,7 @@ std::vector<Vec3> locks(int stage, const DoorSet &locked, std::size_t count) {
                 continue;
             rooms.push_back(next);
             // Stand beside the jamb, on the approachable side of the door.
-            Vec3 at{door.x, floorY, door.z};
+            Vec3 at{door.x, door.base, door.z};
             const auto centre = sectors[rooms[head]].centre();
             if (door.alongX) {
                 at.x += 1.55f;
@@ -42,7 +42,7 @@ std::vector<Vec3> locks(int stage, const DoorSet &locked, std::size_t count) {
                 at.x += std::copysign(1.f, centre.x - door.x);
             }
             if (!sectors[rooms[head]].contains(at.x, at.z, -.5f))
-                at = {door.x, floorY, door.z};
+                at = {door.x, door.base, door.z};
             points.push_back(at);
             if (points.size() == count)
                 return points;

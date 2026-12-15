@@ -1,21 +1,24 @@
 #include "game/Effects.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace {
     constexpr std::size_t noBox = ~std::size_t{};
 }
 
-void Effects::bleed(Vec3 wound, Vec3 direction) {
+void Effects::bleed(Vec3 wound, Vec3 direction, WoundFluid fluid) {
     for (int i = 0; i < 6; ++i)
         drops_[dropHead_++ % kDrops] = {
             .at = wound, 
             .velocity = (direction * .72f + scatter(.25f)) * (2.5f + random() * 3.4f),
-            .life = 1.25f
+            .life = 1.25f,
+            .fluid = fluid
         };
 }
 
-unsigned Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, int prop, std::size_t collider) {
+unsigned Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, int prop, std::size_t collider,
+                       WoundFluid fluid) {
     const unsigned i = scene.decalSlot(scene.slots.stains, kStains, stainHead_, at);
     Stain &s = stains_[i];
 
@@ -25,7 +28,8 @@ unsigned Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool prin
         .prop = prop, 
         .size = size,
         .print = print,
-        .collider = collider
+        .collider = collider,
+        .fluid = fluid
     };
 
     if (prop >= 0) {
@@ -43,9 +47,7 @@ void Effects::showStain(Scene &scene, unsigned i) const {
     const Stain &s = stains_[i];
     Vec3 at = s.point, n = s.normal;
 
-    Placement decal {
-        .shown = true
-    };
+    Placement decal{.shown = true, .frame = static_cast<unsigned>(s.fluid)};
 
     if (s.prop >= 0) {
         const auto &p = scene.placements[scene.slots.props + s.prop];
@@ -74,7 +76,7 @@ void Effects::bloodStep(Scene &scene, float dt) {
             showStain(scene, i);
 
     for (unsigned i = 0; i < kDrops; ++i) {
-        auto &[at, velocity, life] = drops_[i];
+        auto &[at, velocity, life, fluid] = drops_[i];
         Placement shape{};
 
         if (life > 0 && dt > 0) {
@@ -96,13 +98,22 @@ void Effects::bloodStep(Scene &scene, float dt) {
             at = at + way * hit.distance;
 
             if (hit.distance < reach) {
-                mark(scene, at, hit.normal, .55f + random() * .85f, false, prop, hit.box);
+                mark(scene, at, hit.normal, .55f + random() * .85f, false, prop, hit.box, fluid);
                 life = 0;
             } else {
                 shape.shown = true;
+                shape.frame = static_cast<unsigned>(fluid);
                 shape.room = sectorAt(at);
                 shape.aim(at, way);
-                shape.x = shape.x * 1.65f;
+                if (fluid == WoundFluid::Acid) {
+                    // Fast spray stretches into narrow streaks and rounds off as it slows.
+                    const float speed = length(velocity);
+                    const float width = .82f - .04f * std::min(speed, 9.f);
+                    shape.x = shape.x * (.82f + .27f * speed);
+                    shape.y = shape.y * width;
+                    shape.z = shape.z * width;
+                } else
+                    shape.x = shape.x * 1.65f;
             }
         }
 
@@ -114,6 +125,7 @@ void Effects::track(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     for (const Stain &s : stains_)
         if (s.size > 0 && !s.print && s.prop < 0 && s.normal.y > .8f && length(feet - s.point) < .37f) {
             tread_ = 1.f;
+            treadFluid_ = s.fluid;
             break;
         }
 
@@ -135,7 +147,7 @@ void Effects::track(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     if (distance >= .22f || normal.y < .8f)
         return;
 
-    const unsigned index = mark(scene, origin - Vec3{0, distance, 0}, normal, tread_, true, -1, box);
+    const unsigned index = mark(scene, origin - Vec3{0, distance, 0}, normal, tread_, true, -1, box, treadFluid_);
 
     stains_[index].heading = {
         .x = velocity.x / speed, 

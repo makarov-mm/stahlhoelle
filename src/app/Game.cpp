@@ -98,7 +98,10 @@ void run(const Options &opt) {
     };
     if (crashedLastTime)
         announce("HARDWARE RT CRASHED - COMPUTE TRACER ACTIVE");
-    // Loading takes a while; the window shows how far it has got.
+    const auto localized = [&](std::string_view text) { return translate(text, settings.language); };
+    const auto progress = [&](float fraction, std::string_view text) {
+        window.showProgress(fraction, widen(localized(text)));
+    };
 #ifdef __APPLE__
     using Context = MetalContext;
     using Renderer = MetalRenderer;
@@ -113,10 +116,10 @@ void run(const Options &opt) {
         render.reset();
         context.reset();
 #ifdef __APPLE__
-        window.showProgress(0, L"STARTING METAL");
+        progress(0, "STARTING METAL");
         context.emplace(window, allowHardwareRt);
 #else
-        window.showProgress(0, L"STARTING VULKAN");
+        progress(0, "STARTING VULKAN");
         context.emplace(window.instance(), window.handle(), allowHardwareRt);
 #endif
         if (context->hasHardwareRayTracing() && health.hardwareBlocked(context->deviceKey())) {
@@ -154,7 +157,7 @@ void run(const Options &opt) {
             if (opt.benchmark && (done == .15f || done == .55f || done == .95f))
                 std::println("Renderer {:.0f}% at {:.1f} ms", done * 100,
                              std::chrono::duration<double, std::milli>(Clock::now() - started).count());
-            window.showProgress(.65f + .35f * done, L"PREPARING THE RENDERER");
+            progress(.65f + .35f * done, "PREPARING THE RENDERER");
         });
         render->setVsync(settings.vsync);
         // The device opened with ray tracing, but its pipeline or structures could not be built.
@@ -181,7 +184,7 @@ void run(const Options &opt) {
     std::optional<Benchmark> benchmark;
     AssetCache assets;
     const auto assetRoot = resourceDirectory() / "assets";
-    const auto levelProgress = [&](float done) { window.showProgress(.05f + .6f * done, L"BUILDING THE LEVEL"); };
+    const auto levelProgress = [&](float done) { progress(.05f + .6f * done, "BUILDING THE LEVEL"); };
     const auto finishWorld = [&] {
         if (benchmark)
             benchmark->worldReady(scene);
@@ -298,9 +301,13 @@ void run(const Options &opt) {
     std::size_t shot = 0;
     std::uint32_t lastPhotoMask = 0;
 
+    const auto warnSave = [&](std::string_view error) {
+        const auto message = localized(error) + ".\n" + localized("CHECK DISK SPACE AND FOLDER ACCESS") + ".";
+        window.warnSave(message.c_str());
+    };
     const auto reportSave = [&](bool ok) {
         if (!ok && !saveWarning)
-            window.warnSave("Could not write the game save. Check available disk space and folder access.");
+            warnSave("SAVE FAILED");
         saveWarning = !ok;
     };
     const auto saveGame = [&] {
@@ -434,7 +441,7 @@ void run(const Options &opt) {
             begun = true;
             chosen = 0;
         };
-        if (input.reset && !capture && !run.active() && mode == Mode::Playing && window.confirmRestart()) {
+        if (input.reset && !capture && !run.active() && mode == Mode::Playing && window.confirmRestart(settings.language)) {
             mode = Mode::Skill;
             chosen = static_cast<int>(Difficulty::Normal);
         }
@@ -611,7 +618,7 @@ void run(const Options &opt) {
                 } else if (choice == MenuAction::Load) {
                     mode = Mode::Slots;
                     slots.saving = slots.confirm = false;
-                    checkpoint->finishSaves();
+                    reportSave(checkpoint->finishSaves());
                     slots.refresh(saveDir);
                 } else if (choice == MenuAction::Settings) {
                     mode = Mode::Settings;
@@ -791,7 +798,7 @@ void run(const Options &opt) {
                 if (!freshPreview)
                     buildWorld(std::random_device{}(), selected);
                 else
-                    setDifficulty(selected);
+                    setDifficulty(selected, &scene);
                 freshPreview = false;
                 restart();
                 checkpoint->confirmNewGame();
@@ -879,7 +886,7 @@ void run(const Options &opt) {
         if (settingsDirty && !capture) {
             const bool failed = !settings.save(saveDir);
             if (failed && !settingsSaveFailed)
-                window.warnSave("Could not save your settings. Check available disk space and folder access.");
+                warnSave("COULD NOT SAVE SETTINGS");
             settingsSaveFailed = failed;
         }
         const bool playing = mode == Mode::Playing;
@@ -1033,8 +1040,7 @@ void run(const Options &opt) {
             saveRecords();
         MenuPage{mode, chosen, begun, modifier, pending}.present(state, mainMenu(), session, std::move(lines),
                                                                  noticeLife > 0 ? notice : "");
-        bindings.useHint(state.message);
-        bindings.useHint(state.prompt);
+        state.useKey = bindings.useKey();
         if (state.flags & kHelpShown)
             state.manual = bindings.manual();
         state.preview = nullptr;

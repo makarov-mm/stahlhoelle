@@ -122,7 +122,9 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
         else if(s>scores.y){scores.z=scores.y; ids.z=ids.y; scores.y=s; ids.y=i;}
         else if(s>scores.z){scores.z=s;ids.z=i;}
     }
-    vec3 lit=color*(vec3(.055,.073,.077)*(1.+.30*n.y)+.14*fill);
+    // Secondary fill must not wash out the shadows of bright, partially hidden lamps.
+    vec3 bounce=fill/(1.+.38*fill);
+    vec3 lit=color*(vec3(.040,.047,.058)*(1.+.34*n.y)+.086*bounce);
     for(int i=0;i<4;i++) {
         int id=i<3?ids[i]:flash; // the fourth is the strongest flash, if there is one
         if(id<0) continue;
@@ -319,8 +321,21 @@ vec3 scattering(vec3 o,vec3 d,float farT) {
         if(t<0. || t>farT+1.8) continue;
         vec3 off=rel-t*d;
         float d2=dot(off,off);
-        sum+=lampEnergy(lamps[i])*(.0016*exp(-d2*1.5)+.0005*exp(-d2*.14))
-            *smoothstep(-1.8,.9,farT-t);
+        vec3 energy=lampEnergy(lamps[i]);
+        sum+=energy*(.0016*exp(-d2*1.5)+.00038*exp(-d2*.14))*smoothstep(-1.8,.9,farT-t);
+        // Faint drifting dust in the cone directly below a hanging fixture.
+        if(rel.y>1.8 && lamps[i].position.w>.3 && d2<13. && farT>t) {
+            vec3 local=rel-vec3(0,1.8,0);
+            float along=clamp(dot(local,d),0.,farT);
+            vec3 v=along*d-rel;
+            float radius=.28-.29*v.y;
+            float cone=1.-smoothstep(.0,max(.08,radius),length(v.xz));
+            float height=smoothstep(.15,.75,-v.y)*(1.-smoothstep(2.2,4.6,-v.y));
+            if(cone*height>0.) {
+                float dust=noise3(v*vec3(3.2,.9,3.2)+frame.effects.x*vec3(.12,.06,-.1));
+                sum+=energy*(.0018*cone*height*(.45+dust)*smoothstep(0.,1.,farT-along));
+            }
+        }
     }
     return sum;
 }
@@ -359,7 +374,9 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     if(first.t>0.) {
         if(pt) geometry=vec4(first.normal,first.t);
         else {
-            bool reactive=first.material==kWater || first.material==kGlass || first.material==kMirror ||
+            // The sky enclosure is a background, not a corner that can cast contact shadows.
+            bool reactive=first.material==kSky || first.material==kStarfield ||
+                          first.material==kWater || first.material==kGlass || first.material==kMirror ||
                           first.material==kPortal || gas.a>.001 || first.material==kLava ||
                           first.material==kCoolant || first.material==kTerminal;
             float nScale=first.motionTag==1u?2.:(first.motionTag==2u?.5:1.);

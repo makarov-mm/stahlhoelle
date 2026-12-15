@@ -881,20 +881,305 @@ def shade_observer_eye(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, curv:
     return rgb, height, glow
 
 
+# ---------------------------------------------------------------------------
+# Monumental Level Sculptures (`temple_guardian.smdl`, `inferno_skull.smdl`, `inferno_egg.smdl`)
+# ---------------------------------------------------------------------------
+SM_SANDSTONE = 0  # Carved weathered temple sandstone
+SM_GOLD = 1       # Beaten pharaonic gold headdress, collar & bracelets
+SM_LAPIS = 2      # Dark basalt / lapis-lazuli inlay stripes on Nemes headdress
+SM_BONE = 3       # Charred ancient ossuary cranium bone & teeth
+SM_FLESH_EGG = 4  # Veined leathery biomechanical ovomorph husk
+SM_JADE_GLOW = 5  # Emissive jade guardian eyes
+SM_EMBER_GLOW = 6 # Emissive molten volcanic egg core
+
+
+def build_temple_guardian() -> bpy.types.Object:
+    """Monumental seated jackal-pharaoh stone colossus (Y = 1.00..4.95 m atop the 1.0 m sandstone plinth)."""
+    reset_scene()
+    mb, mb_obj = new_metaball("GuardianMeta", resolution=0.036)
+
+    # Carved stone body seated on throne above Y = 1.00 m, facing +Z
+    # Pelvis, broad pharaonic chest, muscular shoulders, thighs, shins, stone feet, forearms & hands on knees
+    add_meta_ellipsoid(mb, (0.0, 1.88, -0.36), (0.56, 0.34, 0.44), stiffness=2.0)
+    add_meta_capsule(mb, (0.0, 1.95, -0.38), (0.0, 3.22, -0.34), 0.44, stiffness=2.0)
+    add_meta_ellipsoid(mb, (0.0, 3.05, -0.30), (0.68, 0.46, 0.38), stiffness=2.0)
+    add_meta_capsule(mb, (0.0, 3.32, -0.32), (0.0, 3.74, -0.26), 0.24, stiffness=2.0)
+
+    for s in (-1.0, 1.0):
+        # Deltoids, upper arms, forearms resting along thighs, and clenched hands on knees
+        add_meta_ellipsoid(mb, (s * 0.72, 3.18, -0.30), (0.24, 0.25, 0.24), stiffness=2.0)
+        add_meta_capsule(mb, (s * 0.72, 3.14, -0.30), (s * 0.68, 2.26, -0.16), 0.19, stiffness=2.0)
+        add_meta_capsule(mb, (s * 0.68, 2.26, -0.16), (s * 0.48, 2.14, 0.46), 0.16, stiffness=2.0)
+        add_meta_ellipsoid(mb, (s * 0.46, 2.13, 0.56), (0.14, 0.11, 0.18), stiffness=2.1)
+        # Seated thighs, knees, vertical shins & stone feet on Y = 1.02
+        add_meta_capsule(mb, (s * 0.40, 1.92, -0.28), (s * 0.44, 1.96, 0.56), 0.25, stiffness=2.0)
+        add_meta_capsule(mb, (s * 0.44, 1.94, 0.58), (s * 0.44, 1.14, 0.56), 0.20, stiffness=2.0)
+        add_meta_ellipsoid(mb, (s * 0.44, 1.10, 0.74), (0.19, 0.11, 0.32), stiffness=2.1)
+
+    stone_obj = remesh_metaball(
+        mb, mb_obj, voxel_size=0.035, target_faces=2600,
+        sculpt_fn=lambda c, _n: (0.008 * (ridged3_np(c[:, 0] * 3.5, c[:, 1] * 3.5, c[:, 2] * 3.5) - 0.35)).astype(np.float32),
+    )
+
+    # Sculpted gilded Anubis / Jackal-Pharaoh head + tall alert ears (separate MetaBall so gold material is crisp!)
+    mb_h, mb_h_obj = new_metaball("GuardianHeadMeta", resolution=0.024)
+    add_meta_ellipsoid(mb_h, (0.0, 3.92, -0.18), (0.31, 0.32, 0.36), stiffness=2.0)
+    add_meta_capsule(mb_h, (0.0, 3.84, -0.02), (0.0, 3.74, 0.46), 0.155, stiffness=2.05)
+    add_meta_capsule(mb_h, (0.0, 3.68, -0.02), (0.0, 3.62, 0.38), 0.115, stiffness=2.1)
+    for s in (-1.0, 1.0):
+        # Recessed orbital sockets & tall jackal ears
+        add_meta_ellipsoid(mb_h, (s * 0.18, 3.95, 0.08), (0.075, 0.055, 0.09), stiffness=2.2, negative=True)
+        add_meta_curve(
+            mb_h,
+            [(s * 0.17, 4.14, -0.22), (s * 0.24, 4.58, -0.28), (s * 0.22, 4.96, -0.26)],
+            0.105, 0.024, segs=8, stiffness=2.05,
+        )
+    head_obj = remesh_metaball(mb_h, mb_h_obj, voxel_size=0.024, target_faces=1400)
+
+    bm = bmesh.new()
+    bm.from_mesh(stone_obj.data)
+    ml = bm.faces.layers.int.new("mat_id")
+    for f in bm.faces:
+        f[ml] = SM_SANDSTONE
+
+    # Append gilded jackal head
+    bm_h = bmesh.new()
+    bm_h.from_mesh(head_obj.data)
+    vmap = {v.index: bm.verts.new(v.co) for v in bm_h.verts}
+    for f in bm_h.faces:
+        nf = bm.faces.new(tuple(vmap[v.index] for v in f.verts))
+        nf[ml] = SM_GOLD
+        nf.smooth = True
+    bm_h.free()
+    bpy.data.objects.remove(stone_obj, do_unlink=True)
+    bpy.data.objects.remove(head_obj, do_unlink=True)
+
+    # Carved sandstone throne block & high dorsal stele pillar behind the guardian
+    add_box_beveled(bm, ml, (0.0, 1.52, -0.46), (1.56, 1.04, 1.18), SM_SANDSTONE, bevel=0.045, segments=2)
+    add_box_beveled(bm, ml, (0.0, 2.75, -0.88), (1.42, 3.50, 0.34), SM_SANDSTONE, bevel=0.045, segments=2)
+
+    # Catmull-Clark SUBSURF Pharaonic Nemes Headdress hood & shoulder lappets + Usekh gold collar
+    nemes_grid = [
+        [(-0.34, 3.05, 0.02), (-0.54, 3.48, -0.10), (-0.42, 4.18, -0.06), (0.0, 4.34, -0.08), (0.42, 4.18, -0.06), (0.54, 3.48, -0.10), (0.34, 3.05, 0.02)],
+        [(-0.42, 3.02, -0.16), (-0.64, 3.56, -0.32), (-0.52, 4.22, -0.34), (0.0, 4.38, -0.36), (0.52, 4.22, -0.34), (0.64, 3.56, -0.32), (0.42, 3.02, -0.16)],
+        [(-0.36, 3.10, -0.44), (-0.52, 3.58, -0.58), (-0.44, 4.12, -0.62), (0.0, 4.26, -0.66), (0.44, 4.12, -0.62), (0.52, 3.58, -0.58), (0.36, 3.10, -0.44)],
+    ]
+    _add_subsurf_quad_grid(bm, ml, nemes_grid, SM_GOLD, SM_LAPIS, thickness=0.045, subdiv_levels=2)
+
+    # Broad ceremonial gold Usekh collar, royal beard & arm cuffs
+    sweep_tube(
+        bm, ml,
+        [(-0.56, 3.36, -0.18), (-0.36, 3.18, 0.08), (0.0, 3.12, 0.14), (0.36, 3.18, 0.08), (0.56, 3.36, -0.18)],
+        0.095, 0.095, SM_GOLD, steps=14, sides=10, flatten=0.42,
+    )
+    sweep_tube(bm, ml, [(0.0, 3.62, 0.28), (0.0, 3.30, 0.34)], 0.048, 0.032, SM_GOLD, steps=6, sides=8)
+    for s in (-1.0, 1.0):
+        sweep_tube(bm, ml, [(s * 0.53, 2.18, 0.26), (s * 0.50, 2.16, 0.40)], 0.175, 0.168, SM_GOLD, steps=4, sides=14)
+        add_ellipsoid_mesh(bm, ml, (s * 0.17, 3.95, 0.09), (0.056, 0.032, 0.062), SM_JADE_GLOW, rot_euler=(0.0, s * 0.32, 0.0), segments=14, rings=10)
+
+    return finalize_bmesh_to_object(bm, "temple_guardian")
+
+
+def build_inferno_skull() -> bpy.types.Object:
+    """Anatomically sculpted weathered ossuary cranium (`inferno_skull.smdl`, ~0.32 m centred at origin facing +Z)."""
+    reset_scene()
+    mb, mb_obj = new_metaball("InfernoSkullMeta", resolution=0.0085)
+
+    # Cranial vault, frontal brow ridge, zygomatic arches & maxilla
+    add_meta_ellipsoid(mb, (0.0, 0.035, -0.025), (0.132, 0.128, 0.155), stiffness=2.0)
+    add_meta_capsule(mb, (-0.075, 0.035, 0.105), (0.075, 0.035, 0.105), 0.036, stiffness=2.1)
+    add_meta_ellipsoid(mb, (0.0, -0.055, 0.075), (0.088, 0.078, 0.082), stiffness=2.05)
+    for s in (-1.0, 1.0):
+        add_meta_capsule(mb, (s * 0.095, -0.015, 0.085), (s * 0.118, -0.010, -0.015), 0.026, stiffness=2.1)
+        # Deep dark orbital eye sockets & temporal fossae
+        add_meta_ellipsoid(mb, (s * 0.054, 0.006, 0.128), (0.038, 0.034, 0.048), stiffness=2.35, negative=True)
+        add_meta_ellipsoid(mb, (s * 0.128, 0.015, 0.020), (0.026, 0.042, 0.055), stiffness=2.1, negative=True)
+    # Piriform nasal cavity & hollow underside foramen/palate
+    add_meta_ellipsoid(mb, (0.0, -0.032, 0.145), (0.022, 0.034, 0.042), stiffness=2.4, negative=True)
+    add_meta_ellipsoid(mb, (0.0, -0.125, 0.010), (0.072, 0.048, 0.092), stiffness=2.2, negative=True)
+
+    skull_obj = remesh_metaball(
+        mb, mb_obj, voxel_size=0.008, target_faces=1400,
+        sculpt_fn=lambda c, _n: (0.0028 * (ridged3_np(c[:, 0] * 26.0, c[:, 1] * 26.0, c[:, 2] * 26.0) - 0.36)).astype(np.float32),
+    )
+
+    bm = bmesh.new()
+    bm.from_mesh(skull_obj.data)
+    ml = bm.faces.layers.int.new("mat_id")
+    for f in bm.faces:
+        f[ml] = SM_BONE
+    bpy.data.objects.remove(skull_obj, do_unlink=True)
+
+    # Upper maxillary tooth row
+    for k in range(-3, 4):
+        ang = k * 0.24
+        tx = math.sin(ang) * 0.056
+        tz = 0.078 + math.cos(ang) * 0.058
+        sweep_tube(bm, ml, [(tx, -0.105, tz), (tx * 0.96, -0.138, tz - 0.004)], 0.009, 0.005, SM_BONE, steps=3, sides=6)
+
+    return finalize_bmesh_to_object(bm, "inferno_skull")
+
+
+def build_inferno_egg() -> bpy.types.Object:
+    """Veined biomechanical ovomorph egg with glowing volcanic ember fissure (`inferno_egg.smdl`, Y = 0..1.16 m)."""
+    reset_scene()
+    mb, mb_obj = new_metaball("InfernoEggMeta", resolution=0.016)
+
+    add_meta_ellipsoid(mb, (0.0, 0.56, 0.0), (0.46, 0.58, 0.46), stiffness=2.0)
+    add_meta_ellipsoid(mb, (0.0, 0.22, 0.0), (0.52, 0.26, 0.52), stiffness=2.05)
+    # 4 organic outer lobes & creeping basal root tendrils
+    for k in range(4):
+        a = k * math.tau / 4.0 + 0.35
+        ca, sa = math.cos(a), math.sin(a)
+        add_meta_curve(
+            mb,
+            [(ca * 0.36, 0.18, sa * 0.36), (ca * 0.44, 0.58, sa * 0.44), (ca * 0.22, 1.02, sa * 0.22)],
+            0.095, 0.048, segs=7, stiffness=2.1,
+        )
+        add_meta_curve(
+            mb,
+            [(ca * 0.38, 0.14, sa * 0.38), (ca * 0.58, 0.05, sa * 0.58), (ca * 0.72, 0.02, sa * 0.70)],
+            0.082, 0.022, segs=6, stiffness=2.1,
+        )
+    # Carved 4-way apical crown split
+    add_meta_ellipsoid(mb, (0.0, 1.06, 0.0), (0.20, 0.18, 0.20), stiffness=2.3, negative=True)
+
+    egg_obj = remesh_metaball(
+        mb, mb_obj, voxel_size=0.016, target_faces=1900,
+        sculpt_fn=lambda c, _n: (0.009 * (ridged3_np(c[:, 0] * 7.5, c[:, 1] * 7.5, c[:, 2] * 7.5) - 0.34)).astype(np.float32),
+    )
+
+    bm = bmesh.new()
+    bm.from_mesh(egg_obj.data)
+    ml = bm.faces.layers.int.new("mat_id")
+    for f in bm.faces:
+        f[ml] = SM_FLESH_EGG
+    bpy.data.objects.remove(egg_obj, do_unlink=True)
+
+    # Inner glowing molten embryonic core & front volcanic fissure seams
+    add_ellipsoid_mesh(bm, ml, (0.0, 0.76, 0.0), (0.27, 0.34, 0.27), SM_EMBER_GLOW, segments=18, rings=14)
+    for k in range(4):
+        a = k * math.tau / 4.0
+        sweep_tube(
+            bm, ml,
+            [(math.cos(a) * 0.06, 1.02, math.sin(a) * 0.06), (math.cos(a) * 0.41, 0.62, math.sin(a) * 0.41), (math.cos(a) * 0.45, 0.36, math.sin(a) * 0.45)],
+            0.036, 0.010, SM_EMBER_GLOW, steps=8, sides=7,
+        )
+
+    obj = finalize_bmesh_to_object(bm, "inferno_egg")
+    me = obj.data
+    coords = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", coords)
+    coords = coords.reshape((-1, 3))
+    coords[:, 1] -= float(coords[:, 1].min())
+    me.vertices.foreach_set("co", coords.ravel())
+    me.update()
+    return obj
+
+
+def shade_level_sculptures(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, curv: np.ndarray, mat: np.ndarray):
+    px, py, pz = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
+    h, w = mat.shape
+    rgb = np.zeros((h, w, 3), dtype=np.float32)
+    height = np.full((h, w), 0.5, dtype=np.float32)
+    glow = np.zeros((h, w), dtype=np.uint32)
+
+    fbm = fbm3_np(px * 4.5, py * 4.5, pz * 4.5, 4)
+    fine = fbm3_np(px * 24.0, py * 24.0, pz * 24.0, 3)
+    veins = ridged3_np(px * 9.5, py * 9.5, pz * 9.5, 3)
+    edge = smoothstep_np(0.04, 0.52, curv)
+
+    # 0: Carved Temple Sandstone with sedimentary strata & worn pale ridges
+    m = mat == SM_SANDSTONE
+    strata = 0.5 + 0.5 * np.sin(py * 18.0 + fbm * 3.2)
+    c_sand = mix_col(
+        np.array([0.34, 0.25, 0.15]),
+        np.array([0.74, 0.60, 0.42]),
+        np.clip(0.28 + 0.30 * strata + 0.22 * fbm + 0.38 * edge, 0.0, 1.0),
+    )
+    rgb[m] = c_sand[m]
+    height[m] = (0.44 + 0.24 * strata + 0.22 * fine)[m]
+
+    # 1: Beaten Pharaonic Gold with Nemes stripes
+    m = mat == SM_GOLD
+    nemes_band = 0.5 + 0.5 * np.sin(py * 42.0)
+    c_gold = mix_col(
+        np.array([0.34, 0.21, 0.045]),
+        np.array([0.92, 0.72, 0.24]),
+        np.clip(0.35 + 0.25 * nemes_band + 0.48 * edge, 0.0, 1.0),
+    )
+    rgb[m] = c_gold[m]
+    height[m] = (0.52 + 0.26 * nemes_band + 0.14 * fine)[m]
+
+    # 2: Dark Lapis / Basalt inner Nemes trim
+    m = mat == SM_LAPIS
+    c_lap = mix_col(np.array([0.05, 0.08, 0.16]), np.array([0.18, 0.26, 0.44]), 0.30 + 0.50 * edge + 0.20 * fbm)
+    rgb[m] = c_lap[m]
+    height[m] = (0.48 + 0.20 * fine)[m]
+
+    # 3: Charred Ancient Ossuary Bone
+    m = mat == SM_BONE
+    soot = smoothstep_np(0.52, 0.18, ao) * (0.5 + 0.5 * fbm)
+    c_bone = mix_col(
+        np.array([0.28, 0.23, 0.18]),
+        np.array([0.76, 0.70, 0.58]),
+        np.clip(0.35 + 0.35 * fine + 0.42 * edge, 0.0, 1.0),
+    )
+    c_bone = mix_col(c_bone, np.array([0.06, 0.05, 0.045]), soot * 0.72)
+    rgb[m] = c_bone[m]
+    height[m] = (0.46 + 0.32 * fine + 0.16 * edge)[m]
+
+    # 4: Veined Leathery Flesh Ovomorph Egg
+    m = mat == SM_FLESH_EGG
+    c_egg = mix_col(
+        np.array([0.11, 0.024, 0.028]),
+        np.array([0.42, 0.12, 0.095]),
+        np.clip(0.24 + 0.48 * veins + 0.32 * edge, 0.0, 1.0),
+    )
+    rgb[m] = c_egg[m]
+    height[m] = (0.38 + 0.44 * veins + 0.12 * fine)[m]
+
+    shade = np.clip(0.24 + 0.76 * ao, 0.12, 1.0) * np.clip(1.0 + 0.16 * curv, 0.78, 1.15)
+    rgb *= shade[:, :, None]
+
+    m = mat == SM_JADE_GLOW
+    rgb[m] = np.array([0.22, 0.96, 0.74], dtype=np.float32)
+    height[m] = 0.84
+    glow[m] = np.uint32(1)
+
+    m = mat == SM_EMBER_GLOW
+    rgb[m] = (np.array([0.98, 0.38, 0.06], dtype=np.float32)[None, None, :] * (0.78 + 0.22 * fine[:, :, None]))[m]
+    height[m] = 0.84
+    glow[m] = np.uint32(1)
+
+    return rgb, height, glow
+
+
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path, required=True)
+    parser.add_argument("--only-sculptures", action="store_true", help="Only build temple_guardian, inferno_skull, and inferno_egg")
     args = parser.parse_args(argv)
 
-    rem = build_autopsy_remains()
-    export_smdl_object(rem, args.output / "autopsy_remains.smdl", tex_size=512, shader_fn=shade_autopsy, max_ao_dist=0.45)
+    if not args.only_sculptures:
+        rem = build_autopsy_remains()
+        export_smdl_object(rem, args.output / "autopsy_remains.smdl", tex_size=512, shader_fn=shade_autopsy, max_ao_dist=0.45)
 
-    obs_h = build_observer_housing()
-    export_smdl_object(obs_h, args.output / "observer_housing.smdl", tex_size=384, shader_fn=shade_observer_housing, max_ao_dist=0.85)
+        obs_h = build_observer_housing()
+        export_smdl_object(obs_h, args.output / "observer_housing.smdl", tex_size=384, shader_fn=shade_observer_housing, max_ao_dist=0.85)
 
-    obs_e = build_observer_eye()
-    export_smdl_object(obs_e, args.output / "observer_eye.smdl", tex_size=512, shader_fn=shade_observer_eye, max_ao_dist=0.55)
+        obs_e = build_observer_eye()
+        export_smdl_object(obs_e, args.output / "observer_eye.smdl", tex_size=512, shader_fn=shade_observer_eye, max_ao_dist=0.55)
+
+    guard = build_temple_guardian()
+    export_smdl_object(guard, args.output / "temple_guardian.smdl", tex_size=512, shader_fn=shade_level_sculptures, max_ao_dist=1.15)
+
+    sk = build_inferno_skull()
+    export_smdl_object(sk, args.output / "inferno_skull.smdl", tex_size=256, shader_fn=shade_level_sculptures, max_ao_dist=0.22)
+
+    egg = build_inferno_egg()
+    export_smdl_object(egg, args.output / "inferno_egg.smdl", tex_size=512, shader_fn=shade_level_sculptures, max_ao_dist=0.65)
 
 
 if __name__ == "__main__":

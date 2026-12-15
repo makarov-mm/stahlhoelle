@@ -12,7 +12,7 @@ void buildServiceRigs(Builder &b) {
         Vec3 at = entry.feet + front * 4.5f;
         if (!sector.contains(at.x, at.z, -2))
             at = entry.feet + front * 2.5f;
-        at.y = std::min(sector.roof - .75f, floorY + 3.85f);
+        at.y = std::min(sector.roof - .75f, sector.base + 3.85f);
         b.scene.rigs[level] = {room, at};
         b.group(room);
         b.box(Gunmetal, at + Vec3{0, .17f, 0}, {1.78f, .23f, .51f});

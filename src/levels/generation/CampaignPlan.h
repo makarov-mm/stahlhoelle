@@ -59,12 +59,14 @@ namespace campaign {
         std::vector<int> interior{};
         std::vector<Door> links{};
 
-        const Sector &place(int id, float x, float z, float w, float h, float roof, Chamber style) const {
+        const Sector &place(int id, float x, float z, float w, float h, float roof, Chamber style,
+                            int storey = 0, bool stairwell = false) const {
             styles[id] = style;
+            const float base = floorY + float(storey) * storeyPitch;
 
-            const std::string_view label = id == exit || id == guard
-                ? authoredSectors[id].name
-                : names[static_cast<int>(style)];
+            const std::string_view label = stairwell                       ? "STAIRWELL"
+                                           : (id == exit || id == guard)   ? authoredSectors[id].name
+                                                                           : names[static_cast<int>(style)];
 
             return sectors[id] = {
                 .name = label, 
@@ -73,7 +75,10 @@ namespace campaign {
                 .z0 = z - h / 2, 
                 .z1 = z + h / 2, 
                 .roof = roof, 
-                .level = stage
+                .level = stage,
+                .base = base,
+                .storey = storey,
+                .stairwell = stairwell
             };
         }
 

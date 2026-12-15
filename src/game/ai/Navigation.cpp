@@ -11,7 +11,7 @@ namespace {
 constexpr float kClearanceRange = 1.f;
 constexpr float kRadius = .25f;                 // of the walker
 constexpr float kHeadroom = 1.7f, kKnee = .55f; // obstacles between these heights above the floor block the way
-constexpr float kLowest = floorY - 1.5f, kHighest = floorY + 6.f;
+constexpr float kLowest = floorY - storeyPitch - 2.5f, kHighest = floorY + 2 * storeyPitch + 9.5f;
 constexpr int kMaxExpansions = 600000;
 
 } // namespace
@@ -78,6 +78,11 @@ Navigation::Navigation(const Scene &scene) {
                 const float h = b.hi.y;
                 if (cx < b.lo.x || cx > b.hi.x || cz < b.lo.z || cz > b.hi.z || h < kLowest || h > kHighest)
                     continue;
+                if (currentLayout >= LayoutVersion::Storeys) {
+                    const int r = sectorAt({cx, h + .25f, cz});
+                    if (!sectors[r].contains(cx, cz) || h > sectors[r].roof - 1.f || h < sectors[r].base - 2.6f)
+                        continue;
+                }
                 const bool blocked = std::ranges::any_of(near[cell], [&](std::uint32_t other) {
                     const Box &o = scene.collision[other];
                     return o.lo.x < cx + kRadius && o.hi.x > cx - kRadius && o.lo.z < cz + kRadius &&

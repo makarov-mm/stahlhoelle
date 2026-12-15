@@ -159,7 +159,8 @@ void Effects::breachCapsule(Scene &scene, Vec3 frontFace, Vec3 outward, bool mat
         const Vec3 vel =
             normalize(dir * (1.1f + .5f * random()) + side * lat + Vec3{0, .15f + .55f * random(), 0}) *
             (3.6f + 5.4f * random());
-        drops_[dropHead_++ % drops_.size()] = {.at = spawnAt, .velocity = vel, .life = 1.1f + .6f * random()};
+        drops_[dropHead_++ % drops_.size()] = {
+            .at = spawnAt, .velocity = vel, .life = 1.1f + .6f * random(), .fluid = WoundFluid::Acid};
     }
     // Ruptured collar electrical sparks
     for (int i = 0; i < 22; ++i) {

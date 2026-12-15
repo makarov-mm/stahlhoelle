@@ -3,6 +3,7 @@
 // room with the last rift.
 #include "levels/Objectives.h"
 #include "levels/rooms/CampaignRooms.h"
+#include "world/DetailFrame.h"
 #include "game/Items.h"
 
 #include <cmath>
@@ -42,11 +43,10 @@ void ribs(Builder &b, Vec3 middle, Vec3 across, float half, float height) {
 
 // A skull that looks along `n`.
 void skull(Builder &b, Vec3 middle, Vec3 n) {
-    const Frame f = facing(middle, n);
-    b.box(Plaster, middle, f.size(.3f, .26f, .34f));
-    b.box(Plaster, f.at(0, -.16f, .08f), f.size(.22f, .1f, .2f));
-    for (const float side : {-.07f, .07f})
-        b.box(Black, f.at(side, .01f, .172f), f.size(.08f, .08f, .01f));
+    const DetailFrame d{b, facing(middle, n)};
+    d.animate([](float, Vec3, float) { return Placement{}; }, {});
+    d.model("inferno_skull");
+    d.still();
 }
 
 // A heap of skulls.
@@ -165,8 +165,10 @@ void buildFleshPits(Builder &b) {
     // Eggs that glow from inside.
     for (int k = 0; k < 7; ++k) {
         const Vec3 at{5.5f + 4.4f * float(k), F, k % 2 ? 696.f : 724.4f};
-        ball(b, Flesh, at + Vec3{0, .55f, 0}, .6f);
-        b.box(Ember, at + Vec3{0, .55f, k % 2 ? .57f : -.57f}, {.1f, .5f, .02f});
+        const DetailFrame d{b, facing(at, {0, 0, k % 2 ? 1.f : -1.f})};
+        d.animate([](float, Vec3, float) { return Placement{}; }, {});
+        d.model("inferno_egg");
+        d.still();
         b.block(at - Vec3{.5f, 0, .5f}, at + Vec3{.5f, 1.1f, .5f});
     }
     ribs(b, {33.f, F, 700.f}, {0, 0, 1}, 3.f, 5.f);
@@ -344,7 +346,7 @@ void buildThrone(Builder &b) {
 void infernoFixture(Builder &b, const Frame &f, unsigned variant) {
     ribs(b, f.at(0, 0, .55f), f.u, 2.7f, 4.4f);
     if (variant % 3 == 0) {
-        cage(b, f.at(0, 0, 1.2f), sectors[b.room].roof, floorY + .9f);
+        cage(b, f.at(0, 0, 1.2f), sectors[b.room].roof, sectors[b.room].base + .9f);
         skulls(b, f.at(1.65f, 0, 1.f), 4);
     } else {
         b.box(Basalt, f.at(0, .58f, .76f), f.size(3.6f, 1.16f, 1.48f), true);
@@ -356,7 +358,7 @@ void infernoFixture(Builder &b, const Frame &f, unsigned variant) {
 }
 
 void dressInfernoRoom(Builder &b, int room) {
-    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    const auto c = sectors[room].centre() + Vec3{0, sectors[room].base, 0};
     for (float side : {-1.f, 1.f}) {
         if (!fitsChamberFeature(room, c + Vec3{side * 8, 0, -7}, 1.f, 2.f))
             continue;

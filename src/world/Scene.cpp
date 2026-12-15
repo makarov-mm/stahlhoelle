@@ -76,7 +76,9 @@ namespace {
 template <class Visit> void rayObstacles(const Scene &scene, Vec3 origin, Vec3 direction, float reach, Visit visit) {
     const int room = sectorAt(origin);
     const Vec3 end = origin + direction * reach;
-    if (sectors[room].contains(origin.x, origin.z) && sectors[room].contains(end.x, end.z)) {
+    const Sector &s = sectors[room];
+    if (s.contains(origin.x, origin.z) && s.contains(end.x, end.z) && origin.y >= s.base - 2.f &&
+        origin.y <= s.roof + 1.f && end.y >= s.base - 2.f && end.y <= s.roof + 1.f) {
         for (const auto i : scene.solids[room])
             if (i < scene.firstMovingBox)
                 visit(i);

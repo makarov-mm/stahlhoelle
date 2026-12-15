@@ -243,6 +243,10 @@ def build_fiend(out_dir: pathlib.Path) -> None:
     sb.add_meta_ellipsoid(mb, (0.0, 1.24, 0.43), (0.155, 0.145, 0.205), stiffness=2.0)
     sb.add_meta_capsule(mb, (0.0, 1.12, 0.44), (0.0, 1.05, 0.63), 0.088, stiffness=2.1)
     sb.add_meta_ellipsoid(mb, (0.0, 1.16, 0.58), (0.092, 0.068, 0.115), stiffness=2.4, negative=True)
+    for s in (-1.0, 1.0):
+        # Frowning demonic brow ridge & recessed orbital sockets (no stuck-on ball eyes!)
+        sb.add_meta_capsule(mb, (s * 0.04, 1.31, 0.54), (s * 0.125, 1.29, 0.49), 0.026, stiffness=2.15)
+        sb.add_meta_ellipsoid(mb, (s * 0.092, 1.26, 0.55), (0.026, 0.022, 0.032), stiffness=2.3, negative=True)
     sb.add_meta_curve(mb, [(0.0, 0.70, -0.26), (0.0, 0.56, -0.64), (0.0, 0.62, -1.06)], 0.10, 0.022, segs=14)
 
     wrist_pos = {}
@@ -250,12 +254,18 @@ def build_fiend(out_dir: pathlib.Path) -> None:
         sb.add_meta_capsule(mb, (s * 0.17, 0.70, -0.14), (s * 0.24, 0.42, 0.12), 0.108, stiffness=2.0)
         sb.add_meta_capsule(mb, (s * 0.24, 0.42, 0.12), (s * 0.20, 0.18, -0.18), 0.080, stiffness=2.0)
         sb.add_meta_capsule(mb, (s * 0.20, 0.18, -0.18), (s * 0.21, 0.05, 0.08), 0.066, stiffness=2.1)
+        for ts in (-0.038, 0.0, 0.038):
+            sb.add_meta_capsule(mb, (s * 0.21 + ts, 0.045, 0.09), (s * 0.21 + ts * 1.15, 0.022, 0.175), 0.022, stiffness=2.1)
         sh = (s * 0.32, 1.12, 0.14)
         el = (s * 0.46, 0.80, 0.04)
         wr = (s * 0.35, 0.68, 0.42)
+        sb.add_meta_ellipsoid(mb, sh, (0.115, 0.125, 0.115), stiffness=2.05)
         sb.add_meta_capsule(mb, (s * 0.16, 1.10, 0.14), sh, 0.108, stiffness=2.0)
         sb.add_meta_capsule(mb, sh, el, 0.102, stiffness=2.0)
-        sb.add_meta_capsule(mb, el, wr, 0.088, stiffness=2.0)
+        sb.add_meta_capsule(mb, el, wr, 0.084, stiffness=2.0)
+        # Sculpted 3-knuckle raptorial hand around the scythe claws
+        for fs in (-0.056, 0.0, 0.056):
+            sb.add_meta_capsule(mb, (wr[0] + fs * 0.7, wr[1], wr[2]), (wr[0] + fs, wr[1] - 0.03, wr[2] + 0.085), 0.030, stiffness=2.1)
         wrist_pos[tag] = wr
 
     obj = sb.remesh_metaball(
@@ -278,7 +288,11 @@ def build_fiend(out_dir: pathlib.Path) -> None:
             [(s * 0.11, 1.31, 0.36), (s * 0.30, 1.44, 0.20), (s * 0.36, 1.36, -0.02), (s * 0.28, 1.22, -0.10)],
             0.062, 0.007, MAT_BONE_HORN, steps=12, sides=9,
         )
-        add_ellipsoid(bm, ml, (s * 0.092, 1.27, 0.55), (0.022, 0.016, 0.022), MAT_GLOW_EYE, segments=8, rings=6)
+        sb.sweep_tube(
+            bm, ml,
+            [(s * 0.075, 1.26, 0.545), (s * 0.108, 1.268, 0.525)],
+            0.012, 0.006, MAT_GLOW_EYE, steps=3, sides=6,
+        )
         for fk in range(4):
             fz = 0.61 - fk * 0.032
             sb.sweep_tube(bm, ml, [(s * (0.024 + fk * 0.022), 1.20, fz), (s * (0.020 + fk * 0.022), 1.11, fz + 0.01)], 0.013, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
@@ -403,14 +417,18 @@ def build_shambler(out_dir: pathlib.Path) -> None:
     for tag, s in (("L", 1.0), ("R", -1.0)):
         sb.add_meta_capsule(mb, (s * 0.34, 1.40, -0.04), (s * 0.39, 0.72, 0.06), 0.24, stiffness=2.0)
         sb.add_meta_capsule(mb, (s * 0.39, 0.72, 0.06), (s * 0.39, 0.14, -0.02), 0.20, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, (s * 0.40, 0.09, 0.12), (0.20, 0.09, 0.26), stiffness=2.1)
+        sb.add_meta_ellipsoid(mb, (s * 0.40, 0.09, 0.10), (0.19, 0.09, 0.22), stiffness=2.1)
+        for ts in (-0.11, 0.0, 0.11):
+            sb.add_meta_capsule(mb, (s * 0.40 + ts, 0.07, 0.18), (s * 0.40 + ts * 1.15, 0.04, 0.34), 0.055, stiffness=2.1)
         sh = (s * 0.74, 2.42, 0.04)
         el = (s * 0.96, 1.72, 0.08)
         wr = (s * 0.78, 1.22, 0.48)
         sb.add_meta_ellipsoid(mb, sh, (0.25, 0.26, 0.24), stiffness=2.05)
         sb.add_meta_capsule(mb, sh, el, 0.24, stiffness=2.0)
-        sb.add_meta_capsule(mb, el, wr, 0.22, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, wr, (0.18, 0.15, 0.20), stiffness=2.1)
+        sb.add_meta_capsule(mb, el, wr, 0.21, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, wr, (0.18, 0.15, 0.19), stiffness=2.1)
+        for sp_x in (-0.11, -0.036, 0.036, 0.11):
+            sb.add_meta_capsule(mb, (wr[0] + sp_x * 0.8, wr[1] - 0.02, wr[2] + 0.04), (wr[0] + sp_x, wr[1] - 0.08, wr[2] + 0.18), 0.048, stiffness=2.1)
         claws.append((s, wr))
 
     def sculpt_yeti(c: np.ndarray, _n: np.ndarray) -> np.ndarray:
@@ -426,9 +444,12 @@ def build_shambler(out_dir: pathlib.Path) -> None:
         if (cent.y > 2.52 and cent.z > 0.34) or (abs(cent.x) > 0.56 and cent.y < 1.56 and cent.z > 0.20):
             f[ml] = MAT_FLESH
 
-    for s in (-1.0, 1.0):
-        add_cylinder(bm, ml, (s * 0.56, 2.55, 0.24), (0.0, 2.02, 0.46), 0.052, 0.052, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
-        add_cylinder(bm, ml, (s * 0.54, 2.52, -0.22), (0.0, 2.02, -0.36), 0.052, 0.052, MAT_ARMOR_SEC, sides=10, rings=6, corrugate=0.22)
+    # Contoured Catmull-Clark SUBSURF forged-iron restraint chest harness (replaces the 4 straight cylinder pipes!)
+    harness_grid = [
+        [(-0.56, 2.58, 0.18), (-0.28, 2.28, 0.44), (0.0, 2.12, 0.48), (0.28, 2.28, 0.44), (0.56, 2.58, 0.18)],
+        [(-0.52, 2.44, 0.20), (-0.26, 2.14, 0.45), (0.0, 1.98, 0.48), (0.26, 2.14, 0.45), (0.52, 2.44, 0.20)],
+    ]
+    add_subsurf_quad_patch(bm, ml, bl, harness_grid, MAT_ARMOR_SEC, inner_mat=MAT_ARMOR_SEC, thickness=0.032, subdiv_levels=2)
     for k in range(5):
         sb.sweep_tube(bm, ml, [(0.0, 2.66 - k * 0.22, -0.30), (0.0, 2.78 - k * 0.22, -0.58)], 0.072 - k * 0.008, 0.010, MAT_BONE_HORN, steps=5, sides=7)
     for k in range(8):
@@ -438,12 +459,23 @@ def build_shambler(out_dir: pathlib.Path) -> None:
         sb.sweep_tube(bm, ml, [(fx, 2.97, fz), (fx * 0.88, 2.80, fz + 0.03)], 0.032, 0.005, MAT_BONE_HORN, steps=5, sides=7)
         sb.sweep_tube(bm, ml, [(fx * 0.92, 2.56, fz), (fx * 0.84, 2.73, fz + 0.03)], 0.030, 0.005, MAT_BONE_HORN, steps=5, sides=7)
     for s, (wx, wy, wz) in claws:
-        add_cylinder(bm, ml, (wx, wy + 0.08, wz - 0.08), (wx, wy + 0.16, wz - 0.12), 0.23, 0.23, MAT_ARMOR_SEC, sides=14)
-        add_ellipsoid(bm, ml, (wx - s * 0.05, wy, wz + 0.14), (0.055, 0.055, 0.055), MAT_GLOW_EYE, segments=10, rings=8)
-        for sp_x in (-0.10, -0.03, 0.04, 0.11):
-            sb.sweep_tube(bm, ml, [(wx + sp_x, wy - 0.04, wz + 0.10), (wx + sp_x * 0.8 - s * 0.06, wy - 0.24, wz + 0.40)], 0.042, 0.005, MAT_CHROME_BLADE, steps=6, sides=7, flatten=0.4)
-        sb.sweep_tube(bm, ml, [(s * 0.48, 2.66, -0.06), (s * 0.68, 2.98, -0.18), (s * 0.74, 3.28, -0.32)], 0.14, 0.022, MAT_BONE_HORN, steps=8, sides=8)
-        add_ellipsoid(bm, ml, (s * 0.74, 3.28, -0.32), (0.042, 0.042, 0.042), MAT_GLOW_EYE, segments=10, rings=8)
+        # Forged broken iron shackle band & arcing bio-electric lightning vein across knuckles (no balls or cylinder cuffs!)
+        shackle_pts = [
+            (wx - 0.19, wy + 0.12, wz - 0.10), (wx, wy + 0.25, wz - 0.02),
+            (wx + 0.19, wy + 0.12, wz - 0.10), (wx, wy - 0.04, wz - 0.18),
+            (wx - 0.19, wy + 0.12, wz - 0.10),
+        ]
+        sb.sweep_tube(bm, ml, shackle_pts, 0.034, 0.034, MAT_ARMOR_SEC, steps=16, sides=8, flatten=0.55)
+        sb.sweep_tube(
+            bm, ml,
+            [(wx - 0.09, wy + 0.04, wz + 0.12), (wx, wy + 0.02, wz + 0.16), (wx + 0.09, wy + 0.04, wz + 0.12)],
+            0.016, 0.012, MAT_GLOW_EYE, steps=6, sides=6,
+        )
+        for sp_x in (-0.11, -0.036, 0.036, 0.11):
+            sb.sweep_tube(bm, ml, [(wx + sp_x, wy - 0.07, wz + 0.15), (wx + sp_x * 0.85 - s * 0.05, wy - 0.25, wz + 0.42)], 0.038, 0.004, MAT_CHROME_BLADE, steps=6, sides=7, flatten=0.4)
+        for ts in (-0.11, 0.0, 0.11):
+            sb.sweep_tube(bm, ml, [(s * 0.40 + ts * 1.15, 0.04, 0.32), (s * 0.40 + ts * 1.2, 0.015, 0.43)], 0.028, 0.004, MAT_BONE_HORN, steps=4, sides=6)
+        sb.sweep_tube(bm, ml, [(s * 0.48, 2.66, -0.06), (s * 0.68, 2.98, -0.18), (s * 0.74, 3.28, -0.32)], 0.14, 0.016, MAT_BONE_HORN, steps=8, sides=8)
     _ensure_auto_tags(bm, bl)
 
     obj, vtags = finalize_character(obj, bm, target_tris=3500)
@@ -548,6 +580,8 @@ def build_wizard(out_dir: pathlib.Path) -> None:
         rz = 0.30 - k * 0.07
         for s in (-1.0, 1.0):
             sb.add_meta_curve(mb, [(0.0, 1.28, rz), (s * 0.16, 1.15, rz + 0.02), (s * 0.04, 1.02, rz + 0.03)], 0.018, 0.012, segs=4)
+    # Organic ribbed acid-crop throat pouch integrated into body (replaces the glowing green egg sphere!)
+    sb.add_meta_ellipsoid(mb, (0.0, 1.05, 0.25), (0.095, 0.075, 0.135), stiffness=2.0)
     sb.add_meta_curve(mb, [(0.0, 1.24, 0.52), (0.0, 1.32, 0.34), (0.0, 1.38, 0.08)], 0.115, 0.055, segs=8)
     sb.add_meta_ellipsoid(mb, (0.0, 1.20, 0.56), (0.068, 0.068, 0.075), stiffness=2.4, negative=True)
     sb.add_meta_curve(mb, [(0.0, 1.10, -0.06), (0.0, 0.86, -0.38), (0.0, 0.52, -0.58), (0.0, 0.24, -0.44)], 0.105, 0.016, segs=16)
@@ -575,9 +609,13 @@ def build_wizard(out_dir: pathlib.Path) -> None:
         add_subsurf_quad_patch(bm, ml, bl, wing_grid, MAT_CLOTH_UND, inner_mat=MAT_FLESH, thickness=0.010, subdiv_levels=2)
         sb.sweep_tube(bm, ml, [(s * 0.50, 1.35, 0.08), (s * 0.48, 1.25, -0.10), (s * 0.42, 1.14, -0.29)], 0.018, 0.004, MAT_BONE_HORN, steps=6, sides=6)
         sb.sweep_tube(bm, ml, [(s * 0.50, 1.35, 0.08), (s * 0.55, 1.43, 0.21)], 0.020, 0.003, MAT_BONE_HORN, steps=5, sides=7)
-        add_ellipsoid(bm, ml, (s * 0.078, 1.27, 0.52), (0.017, 0.017, 0.017), MAT_GLOW_EYE, segments=8, rings=6)
+        sb.sweep_tube(bm, ml, [(s * 0.068, 1.265, 0.525), (s * 0.092, 1.275, 0.495)], 0.009, 0.005, MAT_GLOW_EYE, steps=3, sides=6)
 
-    add_ellipsoid(bm, ml, (0.0, 1.02, 0.24), (0.090, 0.080, 0.135), MAT_GLOW_EYE, segments=14, rings=10)
+    # Thin glowing bio-acid gill slits tucked between ribs under the throat crop
+    for k in range(3):
+        gz = 0.31 - k * 0.065
+        for s in (-1.0, 1.0):
+            sb.sweep_tube(bm, ml, [(s * 0.035, 1.01, gz), (s * 0.088, 1.04, gz - 0.02)], 0.009, 0.005, MAT_GLOW_EYE, steps=3, sides=6)
     for k in range(8):
         ang = (k / 8.0) * math.tau
         sb.sweep_tube(
@@ -654,42 +692,61 @@ def build_wizard(out_dir: pathlib.Path) -> None:
 # ---------------------------------------------------------------------------
 def build_tarbaby(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
-    mb, mb_obj = sb.new_metaball("TarbabyMeta", resolution=0.013)
+    mb, mb_obj = sb.new_metaball("TarbabyMeta", resolution=0.0125)
     sb.add_meta_ellipsoid(mb, (0.0, 0.40, 0.0), (0.42, 0.36, 0.44), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.70, -0.05), (0.29, 0.27, 0.29), stiffness=2.0)
-    sb.add_meta_ellipsoid(mb, (0.0, 0.50, 0.36), (0.15, 0.22, 0.17), stiffness=2.45, negative=True)
-    for k in range(9):
-        ang = (k / 9.0) * math.tau
+    sb.add_meta_ellipsoid(mb, (0.0, 0.68, -0.05), (0.30, 0.28, 0.30), stiffness=2.0)
+    # Deep recessed vertical maw & sculpted fleshy orbital eye hoods (NO pink ball stickers!)
+    sb.add_meta_ellipsoid(mb, (0.0, 0.49, 0.37), (0.14, 0.23, 0.19), stiffness=2.45, negative=True)
+    eye_sockets = (
+        (0.21, 0.63, 0.20, 0.036),
+        (-0.20, 0.58, 0.22, 0.032),
+        (0.08, 0.83, 0.14, 0.034),
+        (-0.14, 0.76, 0.16, 0.028),
+    )
+    for ex, ey, ez, er in eye_sockets:
+        sb.add_meta_ellipsoid(mb, (ex, ey, ez), (er * 1.6, er * 1.5, er * 1.6), stiffness=2.1)
+        sb.add_meta_ellipsoid(mb, (ex * 1.06, ey, ez + er * 0.7), (er * 0.95, er * 0.85, er * 1.1), stiffness=2.35, negative=True)
+    for k in range(10):
+        ang = (k / 10.0) * math.tau
         rx, rz = math.cos(ang), math.sin(ang)
         sb.add_meta_curve(
             mb,
-            [(rx * 0.28, 0.16, rz * 0.28), (rx * 0.48, 0.07, rz * 0.48), (rx * 0.60, 0.15 + 0.04 * (k % 2), rz * 0.60)],
-            0.082, 0.020, segs=8,
+            [(rx * 0.28, 0.16, rz * 0.28), (rx * 0.48, 0.06, rz * 0.48), (rx * 0.62, 0.14 + 0.04 * (k % 2), rz * 0.62)],
+            0.084, 0.018, segs=9,
         )
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.013, target_faces=2200,
-        sculpt_fn=lambda c, _n: (0.015 * (sb.ridged3_np(c[:, 0] * 10.0, c[:, 1] * 10.0, c[:, 2] * 10.0) - 0.38)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.0125, target_faces=2400,
+        sculpt_fn=lambda c, _n: (0.014 * (sb.ridged3_np(c[:, 0] * 11.0, c[:, 1] * 11.0, c[:, 2] * 11.0) - 0.36)).astype(np.float32),
     )
     bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
-    for px, py, pz, pr in (
-        (0.24, 0.64, 0.14, 0.062), (-0.22, 0.58, 0.18, 0.056),
-        (0.05, 0.86, 0.08, 0.068), (-0.18, 0.72, -0.22, 0.064),
-        (0.26, 0.46, -0.20, 0.060), (0.0, 0.50, 0.25, 0.072),
-    ):
-        add_ellipsoid(bm, ml, (px, py, pz), (pr, pr, pr), MAT_GLOW_EYE, segments=12, rings=8)
+    for f in bm.faces:
+        cent = f.calc_center_median()
+        if abs(cent.x) < 0.13 and 0.30 < cent.y < 0.68 and cent.z > 0.19:
+            f[ml] = MAT_FLESH
+    # Recessed abyssal eyes tucked deep inside the fleshy hoods + curved interlocking fangs
+    for ex, ey, ez, er in eye_sockets:
+        sb.sweep_tube(
+            bm, ml,
+            [(ex - 0.015, ey, ez + er * 0.45), (ex + 0.015, ey + 0.004, ez + er * 0.45)],
+            er * 0.55, er * 0.45, MAT_GLOW_EYE, steps=3, sides=7,
+        )
     for k in range(6):
-        fy = 0.34 + k * 0.064
+        fy = 0.33 + k * 0.062
         for s in (-1.0, 1.0):
-            sb.sweep_tube(bm, ml, [(s * 0.13, fy, 0.34), (s * 0.03, fy, 0.39)], 0.016, 0.002, MAT_BONE_HORN, steps=4, sides=6)
+            sb.sweep_tube(
+                bm, ml,
+                [(s * 0.135, fy, 0.32), (s * 0.085, fy + 0.008 * (1 if k % 2 else -1), 0.375), (s * 0.025, fy - 0.010, 0.385)],
+                0.018, 0.002, MAT_BONE_HORN, steps=5, sides=6,
+            )
     _ensure_auto_tags(bm, bl)
 
-    obj, _ = finalize_character(obj, bm, target_tris=2800)
+    obj, _ = finalize_character(obj, bm, target_tris=2900)
     shader = make_character_shader(
-        pri_lo=(0.03, 0.025, 0.045), pri_hi=(0.19, 0.12, 0.25),
-        cloth_lo=(0.04, 0.03, 0.06), cloth_hi=(0.16, 0.10, 0.22),
-        flesh_lo=(0.12, 0.04, 0.16), flesh_hi=(0.34, 0.12, 0.42),
-        glow_col=(0.88, 0.24, 1.00),
+        pri_lo=(0.022, 0.028, 0.034), pri_hi=(0.12, 0.15, 0.16),
+        cloth_lo=(0.03, 0.04, 0.045), cloth_hi=(0.14, 0.16, 0.17),
+        flesh_lo=(0.14, 0.028, 0.035), flesh_hi=(0.38, 0.095, 0.085),
+        glow_col=(0.45, 0.96, 0.62),
         metallic_pri=False,
     )
     clips = {"walk": (0, 12), "run": (25, 12), "attack": (50, 6), "pain": (56, 4), "death": (60, 1)}
@@ -748,18 +805,22 @@ def build_fish(out_dir: pathlib.Path) -> None:
     )
     bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
 
-    # Swept Catmull-Clark SUBSURF dorsal sail, forked caudal tail-fan & pectoral fins (NO rectangular boxes!)
+    # Swept Catmull-Clark SUBSURF dorsal sail, forked caudal tail-fan & pectoral fins with ribbed fin-rays (MAT_FLESH avoids ripstop cloth weave!)
     dorsal_grid = [
         [(0.0, cy + 0.22, 0.32), (0.0, cy + 0.20, -0.05), (0.0, cy + 0.15, -0.46)],
         [(0.0, cy + 0.45, 0.20), (0.0, cy + 0.48, -0.18), (0.0, cy + 0.32, -0.58)],
     ]
-    add_subsurf_quad_patch(bm, ml, bl, dorsal_grid, MAT_CLOTH_UND, thickness=0.010, subdiv_levels=2)
+    add_subsurf_quad_patch(bm, ml, bl, dorsal_grid, MAT_FLESH, inner_mat=MAT_FLESH, thickness=0.010, subdiv_levels=2)
+    for rz0, rz1, ry1 in ((0.28, 0.18, 0.44), (0.06, -0.06, 0.47), (-0.18, -0.32, 0.41), (-0.38, -0.52, 0.32)):
+        sb.sweep_tube(bm, ml, [(0.0, cy + 0.18, rz0), (0.0, cy + ry1, rz1)], 0.012, 0.003, MAT_BONE_HORN, steps=4, sides=6)
 
     caudal_grid = [
         [(0.0, cy + 0.06, -1.16), (0.0, cy, -1.22), (0.0, cy - 0.06, -1.16)],
         [(0.0, cy + 0.36, -1.56), (0.0, cy, -1.38), (0.0, cy - 0.36, -1.56)],
     ]
-    add_subsurf_quad_patch(bm, ml, bl, caudal_grid, MAT_CLOTH_UND, thickness=0.010, subdiv_levels=2)
+    add_subsurf_quad_patch(bm, ml, bl, caudal_grid, MAT_FLESH, inner_mat=MAT_FLESH, thickness=0.010, subdiv_levels=2)
+    for sy in (-1.0, 1.0):
+        sb.sweep_tube(bm, ml, [(0.0, cy + sy * 0.04, -1.18), (0.0, cy + sy * 0.34, -1.55)], 0.014, 0.003, MAT_BONE_HORN, steps=5, sides=6)
 
     for s in (-1.0, 1.0):
         pec_grid = [
@@ -768,22 +829,25 @@ def build_fish(out_dir: pathlib.Path) -> None:
         ]
         if s < 0:
             pec_grid = [list(reversed(r)) for r in pec_grid]
-        add_subsurf_quad_patch(bm, ml, bl, pec_grid, MAT_CLOTH_UND, thickness=0.009, subdiv_levels=2)
-        add_ellipsoid(bm, ml, (s * 0.13, cy + 0.08, 0.72), (0.026, 0.028, 0.028), MAT_GLOW_EYE, segments=10, rings=8)
+        add_subsurf_quad_patch(bm, ml, bl, pec_grid, MAT_FLESH, inner_mat=MAT_FLESH, thickness=0.009, subdiv_levels=2)
+        sb.sweep_tube(bm, ml, [(s * 0.16, cy - 0.08, 0.35), (s * 0.43, cy - 0.22, 0.16)], 0.012, 0.003, MAT_BONE_HORN, steps=4, sides=6)
+        sb.sweep_tube(bm, ml, [(s * 0.125, cy + 0.08, 0.73), (s * 0.135, cy + 0.085, 0.70)], 0.016, 0.012, MAT_GLOW_EYE, steps=3, sides=7)
         for fk in range(5):
             tz = 0.88 - fk * 0.062
             sb.sweep_tube(bm, ml, [(s * 0.072, cy - 0.05, tz), (s * 0.062, cy + 0.045, tz + 0.01)], 0.013, 0.002, MAT_CHROME_BLADE, steps=4, sides=6)
 
-    sb.sweep_tube(bm, ml, [(0.0, cy + 0.18, 0.62), (0.0, cy + 0.36, 0.76), (0.0, cy + 0.34, 0.90)], 0.015, 0.007, MAT_BONE_HORN, steps=7, sides=7)
-    add_ellipsoid(bm, ml, (0.0, cy + 0.33, 0.92), (0.034, 0.034, 0.034), MAT_GLOW_EYE, segments=10, rings=8)
+    # Organic curved illicium stalk + tapered bioluminescent esca lure (no ball on stick!)
+    sb.sweep_tube(bm, ml, [(0.0, cy + 0.18, 0.62), (0.0, cy + 0.36, 0.76), (0.0, cy + 0.33, 0.90)], 0.015, 0.008, MAT_BONE_HORN, steps=7, sides=7)
+    sb.sweep_tube(bm, ml, [(0.0, cy + 0.33, 0.89), (0.0, cy + 0.31, 0.95), (0.0, cy + 0.28, 0.98)], 0.026, 0.004, MAT_GLOW_EYE, steps=5, sides=8)
     _ensure_auto_tags(bm, bl)
 
-    obj, _ = finalize_character(obj, bm, target_tris=2800)
+    obj, _ = finalize_character(obj, bm, target_tris=2900)
     shader = make_character_shader(
-        pri_lo=(0.08, 0.13, 0.12), pri_hi=(0.34, 0.46, 0.40),
-        cloth_lo=(0.12, 0.18, 0.14), cloth_hi=(0.36, 0.48, 0.38),
-        flesh_lo=(0.24, 0.10, 0.10), flesh_hi=(0.52, 0.26, 0.22),
+        pri_lo=(0.07, 0.11, 0.10), pri_hi=(0.28, 0.38, 0.33),
+        cloth_lo=(0.08, 0.12, 0.11), cloth_hi=(0.24, 0.32, 0.28),
+        flesh_lo=(0.12, 0.15, 0.13), flesh_hi=(0.32, 0.38, 0.33),
         glow_col=(0.25, 0.98, 0.78),
+        metallic_pri=False,
     )
     clips = {"attack": (0, 18), "death": (18, 21), "swim": (39, 18), "pain": (57, 9)}
 
@@ -830,6 +894,11 @@ def build_boss(out_dir: pathlib.Path) -> None:
     for s in (-1.0, 1.0):
         sb.add_meta_ellipsoid(mb, (s * 0.95, 5.0, 0.65), (1.05, 0.82, 0.85), rot_euler=(0.0, 0.0, -s * 0.22), stiffness=2.05)
         sb.add_meta_ellipsoid(mb, (s * 1.25, 4.6, -0.15), (0.85, 1.25, 0.85), stiffness=2.0)
+        # Frowning basalt brow ridge & deeply carved glowing demon eye sockets
+        sb.add_meta_capsule(mb, (s * 0.18, 7.22, 1.38), (s * 0.68, 7.34, 1.18), 0.19, stiffness=2.1)
+        sb.add_meta_ellipsoid(mb, (s * 0.42, 7.00, 1.36), (0.20, 0.15, 0.24), stiffness=2.3, negative=True)
+    # Jagged volcanic sternum fissure carved into chest (replaces the flat yellow chest pancake!)
+    sb.add_meta_ellipsoid(mb, (0.0, 4.85, 1.32), (0.34, 0.72, 0.48), stiffness=2.35, negative=True)
     sb.add_meta_ellipsoid(mb, (0.0, 6.8, 0.55), (1.02, 1.12, 1.10), stiffness=2.0)
     sb.add_meta_ellipsoid(mb, (0.0, 6.45, 1.36), (0.58, 0.48, 0.52), stiffness=2.35, negative=True)
 
@@ -839,26 +908,37 @@ def build_boss(out_dir: pathlib.Path) -> None:
         wr = (s * 2.75, 4.4, 2.2)
         sb.add_meta_ellipsoid(mb, sh, (0.85, 0.85, 0.80), stiffness=2.05)
         sb.add_meta_capsule(mb, sh, el, 0.72, stiffness=2.0)
-        sb.add_meta_capsule(mb, el, wr, 0.64, stiffness=2.0)
-        sb.add_meta_ellipsoid(mb, wr, (0.52, 0.48, 0.56), stiffness=2.1)
+        sb.add_meta_capsule(mb, el, wr, 0.62, stiffness=2.0)
+        sb.add_meta_ellipsoid(mb, wr, (0.52, 0.48, 0.54), stiffness=2.1)
+        for sp_x in (-0.34, 0.0, 0.34):
+            sb.add_meta_capsule(mb, (wr[0] + sp_x * 0.7, wr[1] - 0.05, wr[2] + 0.20), (wr[0] + sp_x, wr[1] - 0.22, wr[2] + 0.62), 0.18, stiffness=2.1)
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.068, target_faces=2800,
+        mb, mb_obj, voxel_size=0.068, target_faces=2900,
         sculpt_fn=lambda c, _n: (0.055 * (sb.ridged3_np(c[:, 0] * 1.9, c[:, 1] * 1.9, c[:, 2] * 1.9) - 0.35)).astype(np.float32),
     )
     bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
     for f in bm.faces:
         cent = f.calc_center_median()
-        if cent.y < 0.85 or (6.05 < cent.y < 6.95 and cent.z > 0.95):
+        in_maw = 6.05 < cent.y < 6.82 and cent.z > 0.98 and abs(cent.x) < 0.56
+        in_eyes = 6.84 < cent.y < 7.16 and cent.z > 1.15 and 0.18 < abs(cent.x) < 0.64
+        in_fissure = 4.15 < cent.y < 5.55 and cent.z > 0.92 and abs(cent.x) < 0.34
+        if cent.y < 0.85 or in_maw or in_eyes or in_fissure:
             f[ml] = MAT_GLOW_EYE
 
-    add_ellipsoid(bm, ml, (0.0, 4.9, 1.48), (0.48, 0.64, 0.22), MAT_GLOW_EYE, segments=14, rings=10)
+    # Basalt rib-bridges spanning across the glowing chest magma fissure + jagged fangs & horns
+    for k in range(4):
+        fy = 4.35 + k * 0.34
+        for s in (-1.0, 1.0):
+            sb.sweep_tube(bm, ml, [(s * 0.42, fy, 1.32), (s * 0.12, fy - 0.04, 1.38)], 0.09, 0.03, MAT_ARMOR_PRI, steps=4, sides=6)
+    for k in range(6):
+        fx = -0.42 + k * 0.168
+        sb.sweep_tube(bm, ml, [(fx, 6.75, 1.36), (fx * 0.9, 6.48, 1.38)], 0.065, 0.012, MAT_BONE_HORN, steps=4, sides=6)
     for s in (-1.0, 1.0):
         sb.sweep_tube(bm, ml, [(s * 0.68, 7.25, 0.42), (s * 1.48, 7.85, -0.05), (s * 1.68, 8.38, 0.25)], 0.32, 0.04, MAT_BONE_HORN, steps=10, sides=9)
         sb.sweep_tube(bm, ml, [(s * 2.2, 5.85, 0.1), (s * 2.85, 6.7, -0.15), (s * 2.95, 7.15, -0.35)], 0.34, 0.04, MAT_ARMOR_SEC, steps=8, sides=8)
-        add_ellipsoid(bm, ml, (s * 0.44, 7.05, 1.38), (0.14, 0.10, 0.14), MAT_GLOW_EYE, segments=10, rings=8)
-        for sp_x in (-0.32, 0.0, 0.32):
-            sb.sweep_tube(bm, ml, [(s * 2.75 + sp_x, 4.35, 2.45), (s * 2.55 + sp_x * 0.8, 3.82, 3.38)], 0.16, 0.02, MAT_BONE_HORN, steps=6, sides=7)
+        for sp_x in (-0.34, 0.0, 0.34):
+            sb.sweep_tube(bm, ml, [(s * 2.75 + sp_x, 4.18, 2.75), (s * 2.55 + sp_x * 0.8, 3.68, 3.48)], 0.15, 0.02, MAT_BONE_HORN, steps=6, sides=7)
     _ensure_auto_tags(bm, bl)
 
     obj, vtags = finalize_character(obj, bm, target_tris=3700)
@@ -956,28 +1036,39 @@ def build_oldone(out_dir: pathlib.Path) -> None:
         tent_bones.append((f"tent_{k}", r0, r2, ang))
 
     obj = sb.remesh_metaball(
-        mb, mb_obj, voxel_size=0.068, target_faces=2800,
-        sculpt_fn=lambda c, _n: (0.048 * (sb.ridged3_np(c[:, 0] * 2.1, c[:, 1] * 2.3, c[:, 2] * 2.1) - 0.34)).astype(np.float32),
+        mb, mb_obj, voxel_size=0.066, target_faces=2900,
+        sculpt_fn=lambda c, _n: (0.052 * (sb.ridged3_np(c[:, 0] * 2.1, c[:, 1] * 2.3, c[:, 2] * 2.1) - 0.34)).astype(np.float32),
     )
-    bm, ml, bl = _init_bm_from_obj(obj, MAT_FLESH)
-    add_ellipsoid(bm, ml, (0.0, 3.6, 0.95), (0.38, 0.78, 0.26), MAT_GLOW_EYE, segments=14, rings=10)
+    bm, ml, bl = _init_bm_from_obj(obj, MAT_ARMOR_PRI)
+    for f in bm.faces:
+        cent = f.calc_center_median()
+        if abs(cent.x) < 0.46 and 2.68 < cent.y < 4.52 and cent.z > 0.72:
+            f[ml] = MAT_GLOW_EYE if (abs(cent.x) < 0.22 and 3.05 < cent.y < 4.15 and cent.z < 1.05) else MAT_FLESH
+    # Curved interlocking rib-teeth framing the abyssal maw & curved chitinous spurs (NO pink ball stickers!)
     for k in range(8):
         fy = 2.78 + k * 0.23
         for s in (-1.0, 1.0):
-            sb.sweep_tube(bm, ml, [(s * 0.54, fy, 1.24), (s * 0.14, fy, 1.40)], 0.088, 0.014, MAT_BONE_HORN, steps=5, sides=7)
-    for k in range(12):
-        ang = (k / 12.0) * math.tau
-        ey = 4.5 + 0.55 * math.sin(k * 2.1)
-        add_ellipsoid(bm, ml, (math.cos(ang) * 1.28, ey, math.sin(ang) * 1.28), (0.15, 0.15, 0.15), MAT_GLOW_EYE, segments=10, rings=8)
-        sb.sweep_tube(bm, ml, [(math.cos(ang) * 1.15, 2.3, math.sin(ang) * 1.15), (math.cos(ang) * 1.88, 2.95, math.sin(ang) * 1.88)], 0.16, 0.02, MAT_BONE_HORN, steps=6, sides=7)
+            sb.sweep_tube(
+                bm, ml,
+                [(s * 0.56, fy, 1.22), (s * 0.34, fy + 0.03 * (1 if k % 2 else -1), 1.38), (s * 0.12, fy - 0.02, 1.36)],
+                0.088, 0.012, MAT_BONE_HORN, steps=6, sides=7,
+            )
+    for k in range(10):
+        ang = (k / 10.0) * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        sb.sweep_tube(
+            bm, ml,
+            [(ca * 1.15, 2.25, sa * 1.15), (ca * 1.65, 2.62, sa * 1.65), (ca * 1.92, 3.12, sa * 1.92)],
+            0.16, 0.018, MAT_BONE_HORN, steps=7, sides=7,
+        )
     _ensure_auto_tags(bm, bl)
 
     obj, vtags = finalize_character(obj, bm, target_tris=3800)
     shader = make_character_shader(
-        pri_lo=(0.12, 0.04, 0.08), pri_hi=(0.38, 0.16, 0.26),
-        cloth_lo=(0.08, 0.03, 0.06), cloth_hi=(0.24, 0.10, 0.18),
-        flesh_lo=(0.16, 0.03, 0.06), flesh_hi=(0.48, 0.15, 0.20),
-        glow_col=(0.96, 0.18, 0.52),
+        pri_lo=(0.045, 0.032, 0.028), pri_hi=(0.22, 0.15, 0.12),
+        cloth_lo=(0.06, 0.035, 0.03), cloth_hi=(0.20, 0.12, 0.10),
+        flesh_lo=(0.18, 0.028, 0.028), flesh_hi=(0.48, 0.11, 0.095),
+        glow_col=(0.98, 0.26, 0.08),
         metallic_pri=False,
     )
 

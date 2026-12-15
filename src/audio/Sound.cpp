@@ -204,7 +204,8 @@ std::optional<std::vector<float>> readWave(const std::filesystem::path &file, fl
 void SceneryAudio::load(const std::filesystem::path &directory) {
     constexpr std::array names{"incubator-a", "incubator-b", "monitor", "observer", "foundry", "scales", "ice",
                                "orbit", "heart", "chains", "reservoir", "archive", "crown"};
-    static_assert(names.size() == kSceneLoops);
+    static_assert(names.size() == static_cast<unsigned>(SceneLoop::FirstPortal));
+    synthesizePortals();
     for (std::size_t i = 0; i < names.size(); ++i) {
         auto &track = tracks_[i];
         if (auto samples = readWave(directory / (std::string{names[i]} + ".wav"), track.rate))

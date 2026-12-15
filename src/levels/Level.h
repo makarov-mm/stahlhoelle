@@ -41,6 +41,9 @@ struct RoomJoin {
     }
 };
 
+inline constexpr float floorY = 1.2f;
+inline constexpr float storeyPitch = 10.4f;
+
 // A logical room occupies its main hall and, optionally, a bay sharing an open edge.
 struct Sector {
     std::string_view name;
@@ -52,6 +55,9 @@ struct Sector {
     int plots = 1; // Number of complete building plots united behind this room's perimeter.
     RoomRect mainSection{}; // Explicit bounds for halls assembled from variable runs of plots.
     std::array<RoomRect, 5> hallPlots{}; // Footprints for staging patrols and furniture.
+    float base = floorY; // walkable floor of this sector
+    int storey = 0; // building floor layer (-1, 0, 1, 2)
+    bool stairwell = false; // vertical stairwell core connecting storey and storey + 1
     [[nodiscard]] constexpr bool compound() const { return bay.x1 > bay.x0; }
     [[nodiscard]] constexpr RoomRect hall() const {
         if (mainSection.x0 < mainSection.x1)
@@ -248,25 +254,32 @@ enum : int {
     authoredCount,
     previousCount = authoredCount * 2,
     extraPerLevel = 8,
-    count = previousCount + kLevels * extraPerLevel
+    groundCount = previousCount + kLevels * extraPerLevel,
+    stairsPerLevel = 3,
+    count = groundCount + kLevels * stairsPerLevel
 };
 }
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
+inline constexpr float doorHeight = 3.5f, doorHalfWidth = 1.9f, doorTravel = 3.82f; // metres
+
 struct Door {
     int a, b;
     float x, z;
     bool alongX; // the panel spans X in a wall of constant Z; otherwise it spans Z
 
+    float base = floorY;
     // Horizontal distance from `p` to the opening.
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
 inline constexpr std::size_t authoredDoorCount = 119;
 inline constexpr std::size_t previousDoorCount = authoredDoorCount + sector::authoredCount;
-inline constexpr std::size_t shapedDoorCount = previousDoorCount + sector::count - sector::previousCount;
+inline constexpr std::size_t shapedDoorCount = previousDoorCount + sector::groundCount - sector::previousCount;
 inline constexpr int extraLoopsPerLevel = 5;
-inline constexpr std::size_t doorCapacity = shapedDoorCount + kLevels * extraLoopsPerLevel;
+inline constexpr std::size_t groundDoorCount = shapedDoorCount + kLevels * extraLoopsPerLevel;
+inline constexpr std::size_t doorsPerStairwell = 1;
+inline constexpr std::size_t doorCapacity = groundDoorCount + kLevels * sector::stairsPerLevel * doorsPerStairwell;
 inline std::vector<Sector> sectors(sector::previousCount);
 inline std::vector<Door> doors(previousDoorCount);
 inline unsigned campaignSeed = 1;
@@ -274,7 +287,8 @@ enum class Difficulty : unsigned { Easy, Normal, Hard, Hell };
 inline Difficulty difficulty = Difficulty::Normal;
 inline std::array<int, kLevels> shellBox{};
 inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
-void setDifficulty(Difficulty skill);
+struct Scene;
+void setDifficulty(Difficulty skill, const Scene *scene = nullptr);
 inline std::vector<unsigned> campaignRolls;
 enum class StepSurface { Air, Concrete, Metal, Water };
 
@@ -290,14 +304,16 @@ enum class LayoutVersion : unsigned {
     HallInteriors = 17,
     Strongholds = 18,
     Pumpworks = 19,
-    CastHouse = 20
+    CastHouse = 20,
+    Storeys = 21
 };
 constexpr auto layoutDoorCount(LayoutVersion v) {
-    return v >= LayoutVersion::Branched   ? doorCapacity
+    return v >= LayoutVersion::Storeys  ? doorCapacity
+           : v >= LayoutVersion::Branched ? groundDoorCount
            : v >= LayoutVersion::Compound ? shapedDoorCount
                                           : previousDoorCount;
 }
-inline constexpr LayoutVersion kLatestLayout = LayoutVersion::CastHouse;
+inline constexpr LayoutVersion kLatestLayout = LayoutVersion::Storeys;
 inline LayoutVersion currentLayout = kLatestLayout;
 void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
                       LayoutVersion version = kLatestLayout);
@@ -307,8 +323,6 @@ inline std::array<SectorSet, sector::count> neighbours{};
 inline std::array<std::vector<std::size_t>, sector::count> roomDoors{};
 using DoorSet = std::bitset<doorCapacity>;
 
-inline constexpr float floorY = 1.2f;                                               // deck level of every sector
-inline constexpr float doorHeight = 3.5f, doorHalfWidth = 1.9f, doorTravel = 3.82f; // metres
 
 // The sector that contains `p`, or the nearest one.
 [[nodiscard]] int sectorAt(Vec3 p);

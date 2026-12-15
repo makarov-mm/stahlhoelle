@@ -165,9 +165,9 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     if(m==kLava){
         // Molten rock: a dark crust that drifts and cracks over the glow beneath.
         float t=frame.effects.x;
-        vec2 q=p.xz*.55+vec2(t*.03,-t*.02);
+        vec2 q=(abs(h.normal.y)>.65?p.xz:vec2(p.x+p.z,p.y))*.55+vec2(t*.03,-t*.02);
         float crust=noise3(vec3(q,t*.05))*.55+noise3(vec3(q*2.6,t*.08+3.))*.3+noise3(vec3(q*7.,5.))*.15;
-        float glow=smoothstep(.56,.34,crust);
+        float glow=1.-smoothstep(.34,.56,crust);
         return vec3(9.,1.9,.22)*glow*glow*(.8+.2*sin(t*1.7+q.x*3.))+vec3(.5,.06,.01)*(1.-glow);
     }
     if(m==kSky){
@@ -194,13 +194,35 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
         return mix(sky,vec3(.30,.27,.30),smoothstep(.45,.8,cloud)*.8)*1.5;
     }
     if(m==kPortal){
-        // The rift: arms of light that wind into a bright middle.
-        vec2 q=p.xy-vec2(hud.portal.x,kPortalY);
-        if(hud.portal.w<.5)return vec3(.08,.017,.012)*(1.+.4*cos(length(q)*8.));
-        float r=length(q),a=atan(q.y,q.x),t=frame.effects.x,turn=a+r*1.5-t*.8;
-        float arms=noise3(vec3(cos(turn)*1.6,sin(turn)*1.6,r*1.7-t*.6))+.5*noise3(vec3(q*2.7,t*.45));
-        vec3 c=mix(vec3(.30,.04,1.1),vec3(.08,.85,1.2),clamp(arms*.62,0.,1.))*(.35+1.5*arms*arms);
-        return (c+vec3(3.2,2.4,4.)*exp(-r*r*1.1))*(1.1+.25*sin(t*2.6+r*4.));
+        // A dormant rift has a dark, receding core. The powered one draws
+        // filaments inwards and reveals a bright opening beyond the throat.
+        const vec3 spectrum[9]=vec3[](vec3(.06,.91,.94),vec3(1.,.22,.025),vec3(1.,.65,.14),
+            vec3(.24,.62,1.),vec3(.22,.31,1.),vec3(1.,.085,.024),vec3(.045,.83,.5),
+            vec3(.96,.54,.23),vec3(.56,.12,1.));
+        int stage=clamp(int(hud.portal.y),0,8);
+        vec3 hue=spectrum[stage];
+        float t=frame.effects.x, power=hud.portal.w;
+        vec2 q=(p.xy-vec2(hud.portal.x,hud.portal.z))/2.3;
+        float r=length(q);
+        q+=d.xy*.13*(1.-smoothstep(.0,.97,r));
+        float angle=atan(q.y,q.x+.00001);
+        float throat=max(.025,length(q));
+        float flow=t*(.22+.92*power);
+        float spiral=angle-2.2*log(throat)+flow;
+        vec2 spin=vec2(cos(spiral),sin(spiral));
+        float clouds=noise3(vec3(spin*2.7,q.x+throat*3.+flow));
+        float billow=noise3(vec3(q*6.7+clouds,flow*.62));
+        float strands=noise3(vec3(spin*7.7+billow,throat*18.+flow*2.));
+        float edge=1.-smoothstep(.0,.15,abs(r-.95+.04*(clouds-.5)));
+        float dust=smoothstep(.57,.84,strands)*smoothstep(.32,.68,billow);
+        float curl=.5+.5*cos((3.+float(stage%4))*spiral+clouds*7.);
+        float density=(clouds*.51+billow*.32+strands*.17)*(.56+.44*curl);
+        float veil=pow(density,3.)*(.54+3.1*power)+dust*(.86+power);
+        vec3 plasma=mix(hue,vec3(1.),.38*density*density);
+        vec3 rim=hue*edge*edge*(.23+clouds*.62+1.4*power);
+        vec3 heart=mix(hue,vec3(1.),.78)*exp(-throat*throat*14.)*power*3.4;
+        float seal=exp(-abs(r-.72)*115.)*step(.23,fract(angle*1.91))*(1.-power);
+        return vec3(.005,.007,.012)+rim+plasma*veil+heart+seal*vec3(.82,.19,.04);
     }
     if(m==kInterlock){
         uint door=uint(h.albedo.x+.5),bit=1u<<(door&31u); // red: locked, green: open, amber: shut
@@ -561,7 +583,22 @@ vec3 finish(HitPayload h,vec3 p) {
     float grain=finishGrain(uv,footprint,h.material);
     vec3 base=h.albedo;
     if(h.material==kPanel){
-        vec2 p=uv/vec2(2.4,1.45);base=mix(vec3(.73,.80,.79),vec3(.25,.32,.33),.49*max(seam(p.x,.003),seam(p.y,.003)));
+        // Painted steel cassettes with a recessed lip, fasteners, runoff and chipped primer.
+        vec2 size=vec2(2.4,1.45),panel=uv/size;
+        vec2 edge=(.5-abs(fract(panel)-.5))*size;
+        float lip=min(edge.x,edge.y);
+        float tone=cellHash(panel,71);
+        float runoff=noise3(vec3(uv*vec2(6.7,.34),31.));
+        float soot=(1.-smoothstep(1.2,2.4,p.y))*(.33+.36*runoff);
+        float wear=smoothstep(.76,1.14,stains+.34*runoff-.6*grain);
+        float band=1.-smoothstep(.006,.018,abs(lip-.075));
+        float bolt=1.-smoothstep(.012,.026,length(edge-.119));
+        base=mix(vec3(.32,.385,.418),vec3(.61,.625,.58),tone*.65+.22);
+        base*=.69+.17*grain+.21*stains+.11*runoff;
+        base*=1.-.41*wear-soot*.57;
+        base*=.42+.58*smoothstep(.008,.025,lip);
+        base*=1.-.36*band-.72*bolt;
+        base+=vec3(.09,.08,.063)*(1.-smoothstep(.002,.011,abs(lip-.089)));
     }else if(h.material==kConcrete) {
         vec2 panel=(uv+vec2(floor(uv.y/1.7)*1.43,0))/vec2(3.66,1.7);
         float joint=max(seam(panel.x,.003),seam(panel.y,.005));

@@ -26,7 +26,7 @@ void buildTemple(Builder &);  // the nine sectors of the third level
 void buildGlacier(Builder &); // the fourth level, a polar outpost
 void buildOrbital(Builder &); // the fifth, a station in orbit
 void buildInferno(Builder &); // the sixth level
-// The ring of iron blocks around a rift whose middle is `hub`; it stands across Z.
+// The level-specific gate surrounds the rift in the XY plane.
 void riftGate(Builder &, Vec3 hub);
 
 void buildBaseWing(Builder &);

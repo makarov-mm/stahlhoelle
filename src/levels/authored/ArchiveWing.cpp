@@ -6,7 +6,7 @@ void dressArchiveRoom(Builder &b, int room) {
 
     const Vec3 c = sectors[room].centre() + Vec3{
         .x = 0, 
-        .y = floorY, 
+        .y = sectors[room].base, 
         .z = 0
     };
 

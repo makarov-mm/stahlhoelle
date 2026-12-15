@@ -238,18 +238,6 @@ class Cast {
     unsigned characterSubdiv_, detailSubdiv_;
 };
 
-// A box of ammunition with a band of `band` and `count` rounds of `round` standing on it.
-Cast::Parts ammunition(Cast &cast, Finish body, Finish band, Finish round, int count, float radius) {
-    return cast.make([=](Builder &b) {
-        b.box(body, {0, .13f, 0}, {.42f, .26f, .3f});
-        b.box(band, {0, .13f, 0}, {.43f, .06f, .31f});
-        for (int i = 0; i < count; ++i) {
-            const float x = (float(i) - float(count - 1) * .5f) * .34f / float(count);
-            b.tube(round, {x, .26f, 0}, {x, .36f, 0}, radius, 14);
-        }
-    });
-}
-
 } // namespace
 
 void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters, AssetCache &cache,
@@ -259,14 +247,45 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     constexpr float animated = float(breeds.size() + guns.size());
     float loaded = 0;
 
+    const auto exhibitModel = [](Exhibit kind) -> const char * {
+        switch (kind) {
+        case Exhibit::Shop:
+            return "exhibit_shop.mdl";
+        case Exhibit::Generator:
+            return "exhibit_generator.mdl";
+        case Exhibit::Container:
+            return "exhibit_container.mdl";
+        case Exhibit::Column:
+            return "exhibit_column.mdl";
+        default:
+            return nullptr;
+        }
+    };
     for (unsigned frame = 0; frame < unsigned(Exhibit::Count); ++frame) {
-        auto parts = cast.make([&](Builder &b) { buildExhibit(b, Exhibit(frame)); });
-        for (unsigned slot = 0; slot < Scene::exhibitCount; ++slot) {
-            for (auto part : parts.instances) {
-                part.motion = Motion::Mission;
-                part.motionIndex = slot;
-                part.frame = frame;
-                scene.instances.push_back(part);
+        if (const char *file = exhibitModel(Exhibit(frame))) {
+            const Cast::Loaded model = cast.load(file);
+            for (unsigned slot = 0; slot < Scene::exhibitCount; ++slot)
+                for (unsigned picture = 0; picture < model.pictures.size(); ++picture)
+                    scene.instances.push_back({.mesh = model.pictures[picture],
+                                               .albedo = {model.gain, model.gain, model.gain},
+                                               .reflectivity = model.reflectivity,
+                                               .material = gpu::kPaint,
+                                               .mask = 1,
+                                               .motion = Motion::Mission,
+                                               .firstRoom = 0,
+                                               .lastRoom = 0,
+                                               .motionIndex = slot,
+                                               .frame = frame,
+                                               .skin = model.skin});
+        } else {
+            auto parts = cast.make([&](Builder &b) { buildExhibit(b, Exhibit(frame)); });
+            for (unsigned slot = 0; slot < Scene::exhibitCount; ++slot) {
+                for (auto part : parts.instances) {
+                    part.motion = Motion::Mission;
+                    part.motionIndex = slot;
+                    part.frame = frame;
+                    scene.instances.push_back(part);
+                }
             }
         }
     }
@@ -332,10 +351,12 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             }
             scene.fishFrames.push_back(b);
         }
-        const Cast::Loaded specimenA07 =
-            cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips, static_cast<std::size_t>(Act::Run) + 1);
-        const Cast::Loaded specimenA08 =
-            cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips, static_cast<std::size_t>(Act::Run) + 1);
+        const Cast::Loaded specimenA07 = cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips,
+                                                   static_cast<std::size_t>(Act::Run) + 1);
+        const Cast::Loaded specimenA08 = cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips,
+                                                   static_cast<std::size_t>(Act::Run) + 1);
+        const Cast::Loaded specimenA09 = cast.load(kSpecimenBreeds[2].model, Stance::Standing, kSpecimenClips,
+                                                   static_cast<std::size_t>(Act::Run) + 1);
         for (std::size_t i = 0; i < spawns.size(); ++i) {
             const auto &spawn = spawns[i];
             const unsigned slot = cast.slot();
@@ -344,6 +365,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
                 if (!spawn.portalGuard && spawn.kind != Kind::Rotfish) {
                     cast.show(specimenA07, slot, specimenPictureBase(spawn.kind, 0));
                     cast.show(specimenA08, slot, specimenPictureBase(spawn.kind, 1));
+                    cast.show(specimenA09, slot, specimenPictureBase(spawn.kind, kCrawler - 1));
                 }
             }
             const int level = sectors[spawnRooms[i]].level;
@@ -355,21 +377,22 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     }
 
     // ---- Items ----
-    const Cast::Parts health = cast.make([](Builder &b) {
-        b.box(Panel, {0, .16f, 0}, {.5f, .32f, .36f});
-        for (const Vec3 size : {Vec3{.3f, .09f, .01f}, Vec3{.09f, .3f, .01f}})
-            for (const float z : {-.185f, .185f})
-                b.box(Crimson, {0, .16f, z}, size);
-        b.box(Crimson, {0, .325f, 0}, {.3f, .01f, .09f});
-        b.box(Crimson, {0, .325f, 0}, {.09f, .01f, .3f});
-    });
-    const Cast::Parts shells = ammunition(cast, Olive, Stripe, Crimson, 4, .035f);
-    const Cast::Parts nails = ammunition(cast, Gunmetal, Jade, Pearl, 5, .012f);
-    const Cast::Parts rockets = ammunition(cast, Olive, Crimson, Silver, 3, .05f);
-    const Cast::Parts cells = ammunition(cast, Gunmetal, Arc, Arc, 2, .06f);
-    const Cast::Parts keycard = cast.make([](Builder &b) {
-        b.box(Jade, {0, .5f, 0}, {.34f, .22f, .02f});
-        b.box(Black, {0, .44f, 0}, {.35f, .04f, .025f});
+    const Cast::Loaded health = cast.load("item_health.mdl"), shells = cast.load("ammo_shells.mdl"),
+                       nails = cast.load("ammo_nails.mdl"), rockets = cast.load("ammo_rockets.mdl"),
+                       cells = cast.load("ammo_cells.mdl"), keycard = cast.load("item_keycard.mdl");
+    const auto locator = cast.make([](Builder &b) {
+        // A broken halo marks the floor even when the revolving key is edge-on.
+        for (int j = 0; j < 32; ++j) {
+            const auto point = [](int i) {
+                const float a = i * tau / 32;
+                return Vec3{.42f * std::cos(a), .02f, .42f * std::sin(a)};
+            };
+            if (j % 8 != 0)
+                b.tube(Amber, point(j), point(j + 1), .014f);
+        }
+        for (const Vec3 axis : {Vec3{1, 0, 0}, Vec3{0, 0, 1}})
+            for (float side : {-1.f, 1.f})
+                b.tube(Amber, {0, 1.01f, 0}, Vec3{0, 1.15f, 0} + axis * (side * .15f), .022f);
     });
     const auto shotgun = cast.load("g_shot1.mdl");
     const auto ward = cast.load("invulner.mdl");
@@ -428,6 +451,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             cast.show(launcher, slot);
             break;
         case Item::Keycard:
+            cast.show(locator, slot);
             // A card where there are machines to read it, a silver key in the foundry, a gold one in the
             // temple and in the inferno.
             if (const int level = sectors[static_cast<std::size_t>(sectorAt(pickup.at))].level;
@@ -461,9 +485,8 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     cast.show(cast.load("player.mdl", Stance::Standing, kBodyClips, kBodyClips.size()), scene.slots.body, 0, 8 | 32);
 
     // ---- Enemy fire: picture 0 is a glowing bolt along +X, picture 1 a grenade ----
-    const Cast::Parts rod = cast.make([](Builder &b) { b.tube(Amber, {-.35f, 0, 0}, {.35f, 0, 0}, .035f, 14); });
-    const Cast::Loaded grenade = cast.load("grenade.mdl"), pod = cast.load("v_spike.mdl"),
-                       gib = cast.load("zom_gib.mdl");
+    const Cast::Loaded rod = cast.load("bolt_plasma.mdl"), grenade = cast.load("grenade.mdl"),
+                       pod = cast.load("v_spike.mdl"), gib = cast.load("zom_gib.mdl");
     scene.slots.bolts = static_cast<unsigned>(scene.placements.size());
     for (unsigned i = 0; i < kBolts; ++i) {
         const unsigned slot = cast.slot();
@@ -480,19 +503,28 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     }),
                                    kMarks);
 
-    // Three small lobes share one mesh, so each decal costs a single instance.
-    scene.slots.stains = cast.slots(cast.make([](Builder &b) {
+    // Both fluids share the same meshes and placement pool. Only the active frame is drawn.
+    const auto fluidSlots = [&](Cast::Parts parts, unsigned count) {
+        const unsigned first = cast.slots(parts, count);
+        for (auto &part : parts.instances) {
+            part.albedo = {.18f, .92f, .012f};
+            part.reflectivity = .13f;
+        }
+        for (unsigned i = 0; i < count; ++i)
+            cast.show(parts, first + i, static_cast<unsigned>(WoundFluid::Acid));
+        return first;
+    };
+    scene.slots.stains = fluidSlots(cast.make([](Builder &b) {
         b.tube(Blood, {-.002f, 0, 0}, {0, 0, 0}, .12f, 9);
         b.tube(Blood, {-.002f, .105f, .04f}, {0, .105f, .04f}, .065f, 7);
         b.tube(Blood, {-.002f, -.11f, -.095f}, {0, -.11f, -.095f}, .028f, 6);
     }),
                                     kStains);
-    scene.slots.drops = cast.slots(cast.make([](Builder &b) { ball(b, Blood, {}, .035f); }), kDrops);
+    scene.slots.drops = fluidSlots(cast.make([](Builder &b) { ball(b, Blood, {}, .035f); }), kDrops);
 
     // ---- Loose props: a crate is a cube of one metre that its placement stretches to size ----
-    const Cast::Parts fuel = cast.make([](Builder &b) { barrelParts(b, {}, Crimson); }),
-                      drum = cast.make([](Builder &b) { barrelParts(b, {}, Olive); }),
-                      box = cast.make([](Builder &b) { crate(b, {}, {1, 1, 1}, Olive); });
+    const Cast::Loaded fuel = cast.load("prop_fuel.mdl"), drum = cast.load("prop_drum.mdl"),
+                       box = cast.load("prop_crate.mdl");
     scene.slots.props = static_cast<unsigned>(scene.placements.size());
     for (const Prop &prop : scene.props) {
         const auto slot = cast.slot();

@@ -6,7 +6,7 @@ void buildPumpHall(Builder &b, int room, bool arena) {
     auto &hall = b.scene.pump;
     hall.room = room;
     const auto &s = sectors[room];
-    const Vec3 c = s.centre() + Vec3{0, floorY, 0};
+    const Vec3 c = s.centre() + Vec3{0, s.base, 0};
     hall.centre = c;
     const float hand = campaignSeed & 1u ? 1.f : -1.f;
     const float bridgeX = hand * 1.8f;
@@ -72,7 +72,7 @@ void Scene::setPumpDepth(float depth) {
         return;
     ++revision;
     pump.depth = depth;
-    pools[pump.pool].center.y = floorY - .35f - depth;
+    pools[pump.pool].center.y = sectors[pump.room].base - .35f - depth;
     auto &gate = collision[pump.gate];
     gate = pump.closed;
     gate.lo.y -= depth * 3.3f;
@@ -82,7 +82,7 @@ void Scene::setPumpDepth(float depth) {
 void dressReservoirRoom(Builder &b, int room) {
     // Valve manifolds flank the service aisle. The return pipes stay above the door heads.
     b.group(room);
-    const auto c = sectors[room].centre() + Vec3{0, floorY, 0};
+    const auto c = sectors[room].centre() + Vec3{0, sectors[room].base, 0};
     for (float side : {-1.f, 1.f}) {
         const Vec3 foot = c + Vec3{9.f * side, 0, 5};
         if (!fitsChamberFeature(room, foot, 1.6f, 1.6f))

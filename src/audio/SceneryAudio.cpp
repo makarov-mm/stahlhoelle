@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 float SceneEmitter::attenuation(float distance) const {
     const float d = distance / halfDistance;
@@ -16,6 +17,28 @@ void SceneryMix::add(SceneLoop loop, float gain, float pan) {
     auto &g = gains[static_cast<std::size_t>(loop)];
     g.left += trim * gain * std::sqrt(1 - side);
     g.right += trim * gain * std::sqrt(1 + side);
+}
+
+// Generate short seamless loops at load time. All partials and modulation rates
+// complete an integer number of cycles over the four-second buffer.
+void SceneryAudio::synthesizePortals() {
+    struct Voice { int bass, partial, pulse; };
+    constexpr std::array<Voice, kLevels> voices{{
+        {55, 222, 3}, {48, 143, 7}, {73, 438, 2}, {82, 659, 5}, {62, 371, 1},
+        {37, 112, 6}, {51, 203, 4}, {65, 329, 2}, {43, 258, 3}}};
+    constexpr unsigned rate = 8000, duration = 4;
+    for (int i = 0; i < kLevels; ++i) {
+        auto &track = tracks_[static_cast<unsigned>(portalLoop(i))];
+        track.rate = rate;
+        track.samples.resize(rate * duration);
+        const auto [bass, partial, pulse] = voices[i];
+        for (unsigned j = 0; j < track.samples.size(); ++j) {
+            const double t = 2 * std::numbers::pi * j / rate;
+            const double swell = .7 + .3 * std::cos(t * pulse / duration);
+            track.samples[j] = float(.066 * std::sin(t * bass) + swell * (.042 * std::sin((bass * 2 + .5) * t) +
+                                      .014 * std::sin(t * partial + 1.7 * std::sin(t * pulse))));
+        }
+    }
 }
 
 float SceneryAudio::Track::sample(double seconds) const {

@@ -23,6 +23,32 @@ float displayLuma(vec3 c) {
     return sqrt(l/(1.+l));
 }
 
+// World-space contact shading from the primary hit buffer. Ignore translucent
+// surfaces, view models, distant disocclusions and samples behind the tangent plane.
+vec3 primaryPoint(ivec2 pixel,ivec2 extent,float t) {
+    vec2 ndc=(vec2(pixel)+.5)*2./vec2(extent)-1.;
+    return t*normalize(frame.forward.xyz+ndc.x*frame.right.xyz-ndc.y*frame.up.xyz);
+}
+float contactShade(ivec2 pixel,ivec2 extent) {
+    vec4 hit=imageLoad(guide,pixel);
+    if(hit.w<.55 || hit.w>36. || dot(hit.xyz,hit.xyz)<.55)return 1.;
+    vec3 n=normalize(hit.xyz),p=primaryPoint(pixel,extent,hit.w);
+    float radius=clamp(.24*float(extent.y)/(length(frame.up.xyz)*hit.w),2.,52.);
+    float blocked=0.;
+    const vec2 taps[8]=vec2[](vec2(.32,0),vec2(0,.32),vec2(-.32,0),vec2(0,-.32),
+                              vec2(.62,.62),vec2(-.62,.62),vec2(-.62,-.62),vec2(.62,-.62));
+    for(int i=0;i<8;i++){
+        ivec2 q=clamp(pixel+ivec2(round(taps[i]*radius)),ivec2(0),extent-1);
+        float depth=imageLoad(guide,q).w;
+        if(depth<.55 || abs(depth-hit.w)>.84)continue;
+        vec3 delta=primaryPoint(q,extent,depth)-p;
+        float reach=length(delta);
+        float horizon=max(0.,(dot(n,delta)-.012)/max(.02,reach)-.085);
+        blocked+=horizon*(1.-smoothstep(.15,.84,reach));
+    }
+    return max(.54,1.-.18*blocked);
+}
+
 // Edge-directed AA for fixed pixel-centre rays (FXAA mode).
 vec3 antialias(vec2 lowPos,ivec2 traceSize) {
     vec2 base=lowPos-.5;
@@ -262,6 +288,8 @@ void main(){
     }
     imageStore(historyOut,p,vec4(historyWrite,1.));
 
+    // Apply after temporal filtering so off-screen occluders do not trail into history.
+    if(!pt && hud.cameraFx.z<=0.)hdrPixel*=contactShade(lowPixel,traceSize);
     vec2 centered=uv-.5;
     float vignette=1.-.32*dot(centered,centered);
     float exposure=.81*(frame.state.y>0u?float(frame.state.y)*.01:1.);

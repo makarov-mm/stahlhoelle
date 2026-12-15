@@ -25,7 +25,7 @@ class Navigation {
   private:
     static constexpr float kCell = .4f;   // metres
     static constexpr float kStep = .45f;  // height that can be climbed from one cell to the next
-    static constexpr int kLayers = 3;     // floors above one another in one cell
+    static constexpr int kLayers = 10;    // floors above one another in one cell
     static constexpr float kNone = -1e9f; // no floor in this layer
 
     using Node = std::int32_t; // cell * kLayers + layer, or negative for none

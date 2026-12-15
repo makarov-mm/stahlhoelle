@@ -93,7 +93,7 @@ class Builder {
                                    {std::max(p.x, q.x), std::max(p.y, q.y), std::max(p.z, q.z)}});
     }
     // Closed cylinder between two end points with smooth radial wall normals; also used for truss members.
-    // Fewer than 10 `sides` are raised to 10.
+    // The minimum segment count increases with the radius of horizontal pipes.
     void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 16);
     // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
     void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0});

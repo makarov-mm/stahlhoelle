@@ -25,7 +25,7 @@ constexpr float kFadeTime = 1.8f;                                   // seconds f
 constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f;         // of the body that pushes props aside
 constexpr float kGrenadeBounce = .45f, kGravity = 9.8f;
 constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{110, 52, 14}, kExhaust{7, 3, .8f},
-    kArcFlash{6, 12, 26}, kWoundFlash{16, 2.2f, 1.4f};
+    kArcFlash{6, 12, 26}, kWoundFlash{16, 2.2f, 1.4f}, kAcidFlash{4.f, 16.f, .65f};
 constexpr Vec3 kChest{0, .9f, 0};
 
 // The rounds in the backpack of each kind of enemy, by Ammo; a dog carries nothing.
@@ -117,10 +117,11 @@ void Station::collect(Scene &scene, Vec3 feet) {
         notify(supply.name);
         return true;
     };
-    const auto arm = [&](Weapon weapon) {
+    const auto arm = [&](Weapon weapon, int boxes = 1) {
         if (loadout.owned[static_cast<std::size_t>(weapon)])
             return false;
-        stock(gunOf(weapon).ammo);
+        for (int b = 0; b < boxes; ++b)
+            stock(gunOf(weapon).ammo);
         loadout.owned[static_cast<std::size_t>(weapon)] = true;
         if (loadout.weapon != weapon) {
             previousWeapon_ = loadout.weapon;
@@ -134,7 +135,8 @@ void Station::collect(Scene &scene, Vec3 feet) {
         const Pickup &pickup = pickups[i];
         if (sectors[pickupRooms[i]].level != stage)
             continue;
-        if (pickupRooms[i] == scene.pump.room && pickup.at.y < floorY - 1.f && scene.pump.depth < .8f) {
+        if (pickupRooms[i] == scene.pump.room && pickup.at.y < sectors[scene.pump.room].base - 1.f &&
+            scene.pump.depth < .8f) {
             scene.place(scene.slots.items + static_cast<unsigned>(i), {});
             continue;
         }
@@ -176,7 +178,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
                 }
                 break;
             case Item::Shotgun:
-                take = arm(Weapon::Shotgun);
+                take = arm(Weapon::Shotgun, pickupRooms[i] == sector::intake ? 2 : 1);
                 break;
             case Item::SuperShotgun:
                 take = arm(Weapon::SuperShotgun);
@@ -216,8 +218,12 @@ void Station::collect(Scene &scene, Vec3 feet) {
         }
         // What is left turns slowly and bobs above the floor.
         Placement placement{.shown = !taken_[i], .room = pickupRooms[i]};
-        if (placement.shown)
-            placement.stand(pickup.at + Vec3{0, .12f + .06f * std::sin(spin_ * 1.7f + float(i)), 0}, spin_ + float(i));
+        if (placement.shown) {
+            const bool key = pickup.item == Item::Keycard;
+            const float bob =
+                key ? .23f + .13f * std::sin(spin_ * 3.f) : .12f + .06f * std::sin(spin_ * 1.7f + float(i));
+            placement.stand(pickup.at + Vec3{0, bob, 0}, spin_ + float(i));
+        }
         scene.place(scene.slots.items + static_cast<unsigned>(i), placement);
     }
     // A backpack is taken if any of its rounds can still be carried.
@@ -253,8 +259,8 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
         }
     } else
         garrison_.blast(centre, radius, damage, combat);
-    for (const auto wound : combat.blastWounds)
-        effects_.bleed(wound, normalize(wound - centre));
+    for (const auto &[at, fluid] : combat.blastWounds)
+        effects_.bleed(at, normalize(at - centre), fluid);
     combat.blastWounds.clear();
     drop(combat.falls);
     props_.blast(centre, radius, damage);
@@ -606,7 +612,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         if (sectors[doors[i].a].level != doorLevel && !opening_[i] && phase_[i] == 0)
             continue;
         const float within = opening_[i] ? kStayOpenWithin : kOpenWithin;
-        const bool player = std::abs(feet.y - floorY) < kStorey && doors[i].distance(feet) < within;
+        const bool player = std::abs(feet.y - doors[i].base) < kStorey && doors[i].distance(feet) < within;
         const bool locked = locks.test(i);
         if (player && locked && !opening_[i] && messageLife_ <= 0) {
             notify(kLocks[static_cast<std::size_t>(level())].missing);
@@ -618,7 +624,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         const float t = phase_[i] = std::clamp(phase_[i] + (opening_[i] ? kOpenRate : -kCloseRate) * dt, 0.f, 1.f);
         lift[i] = doorTravel * t * t * (3.f - 2.f * t);
         Box &panel = scene.collision[scene.doorColliders[i]];
-        panel.lo.y = floorY + lift[i];
+        panel.lo.y = doors[i].base + lift[i];
         panel.hi.y = panel.lo.y + doorHeight;
     }
 }
@@ -821,11 +827,17 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     if (!match && reach > 2.f)
         garrison_.reactToShot(scene, eye, direction, enemy);
     if (enemy < limit) {
-        if (match) match->damage(*this, victim, shooter, damage);
-        else garrison_.shoot(scene, eye, direction, limit, damage, combat);
-        effects_.bleed(eye + direction * enemy, direction);
+        WoundFluid fluid = WoundFluid::Blood;
+        if (match)
+            match->damage(*this, victim, shooter, damage);
+        else if (const auto hit = garrison_.shoot(scene, eye, direction, limit, damage, combat))
+            fluid = *hit;
+        else
+            return limit;
+        effects_.bleed(eye + direction * enemy, direction, fluid);
         drop(combat.falls);
-        flash(eye + direction * (enemy - .2f), kWoundFlash, kFlashLife * 2); // the wound shows red for a moment
+        const Vec3 tint = fluid == WoundFluid::Acid ? kAcidFlash : kWoundFlash;
+        flash(eye + direction * (enemy - .2f), tint, kFlashLife * 2);
         return enemy;
     }
     if (limit >= reach)

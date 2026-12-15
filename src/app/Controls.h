@@ -19,7 +19,7 @@ class Controls {
     bool save(const std::filesystem::path &) const;
     std::vector<std::string> lines() const;
     std::array<std::string, 8> manual() const;
-    void useHint(std::string &text) const;
+    std::string useKey() const;
     bool listening{};
     float strafe{}, advance{};
 

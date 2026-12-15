@@ -92,7 +92,8 @@ void Challenge::catchUp(Station &s, double skipped) {
 }
 
 void Challenge::update(Station &s, float dt) {
-    if (!active() || arena() || finished || between)
+    // Survival stays live until the player reaches the kiosk. A late hit can still end the run.
+    if (!active() || arena() || finished || (between && !s.dead))
         return;
     const unsigned delta = s.kills - previousKills_;
     previousKills_ = s.kills;
