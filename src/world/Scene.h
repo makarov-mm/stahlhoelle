@@ -184,6 +184,12 @@ struct Scene {
     void setPour(float amount);
     void setPumpDepth(float depth);
     std::vector<std::size_t> metalDecks;
+    std::vector<std::size_t> walls; // collision indices in build order, excluding doors and furnishings
+    struct Hearth {
+        int room;
+        Vec3 origin;
+    };
+    std::vector<Hearth> hearths;
     [[nodiscard]] StepSurface footSurface(Vec3 feet) const;
     unsigned revision{};            // counts the changes to `placements`
     std::vector<gpu::Lamp> flashes; // short-lived lights: muzzle flashes, bolts, impacts

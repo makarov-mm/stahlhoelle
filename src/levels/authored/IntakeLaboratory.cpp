@@ -243,6 +243,7 @@ void observer(const Bay &bay) {
 void buildIntakeLaboratory(Builder &b) {
     // Keep the original continuous wall collider. The observation bays sit behind it,
     // outside the navigable floor, without adding any actors or changing the patrol graph.
+    b.scene.walls.push_back(b.scene.collision.size());
     b.block({-11.475f, -1.5f, -18.7f}, {kWallFace, 12.5f, 18.7f});
     const auto wallPanel = [&](float bottom, float top, float from, float to) {
         b.box(Wall, {-11.15f, (bottom + top) / 2, (from + to) / 2}, {.65f, top - bottom, to - from});

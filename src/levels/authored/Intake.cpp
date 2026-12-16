@@ -52,8 +52,10 @@ void turbine(Builder &b) {
 }
 void galleries(Builder &b) {
     b.box(Tile, {0, -1.22f, 0}, {23, .5f, 38}, true);
-    b.box(Wall, {0, 5.5f, 18.65f}, {22.4f, 14, .65f}, true);
-    b.box(Wall, {0, 5.5f, -18.65f}, {22.4f, 14, .65f}, true);
+    for (float z : {18.65f, -18.65f}) {
+        b.scene.walls.push_back(b.scene.collision.size());
+        b.box(Wall, {0, 5.5f, z}, {22.4f, 14, .65f}, true);
+    }
     buildIntakeLaboratory(b);
     b.box(Gunmetal, {0, 11.75f, 0}, {22.5f, .45f, 38});
     for (float side : {-1.f, 1.f}) {

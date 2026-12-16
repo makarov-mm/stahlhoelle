@@ -19,6 +19,8 @@ public:
     void smoke(Vec3 at, float size);
     // A few sparks off a surface with normal `normal`.
     void sparks(Vec3 at, Vec3 normal, unsigned count);
+    void ricochet(Vec3 at, Vec3 direction);
+    void ember(Vec3 at);
     void tick(Scene &scene, float dt);
     void bleed(Vec3 wound, Vec3 direction, WoundFluid fluid = WoundFluid::Blood);
     void track(Scene &, Vec3 feet, Vec3 velocity, float dt);

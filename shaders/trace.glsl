@@ -30,6 +30,9 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y
 #endif
+Lamp lampAt(int i,int end);
+float luminance(vec3 c);
+bool seesLamp(vec3 origin,vec3 delta);
 #include "surfaces.glsl"
 HitPayload traceSurface(vec3 o,vec3 d,uint mask);
 bool visible(vec3 o,vec3 d,float distance);
@@ -156,11 +159,13 @@ vec3 extinction(vec3 tint,float distance) {return exp(-(vec3(.035)+(1.-tint)*.92
 float fresnelGlass(vec3 d,vec3 n){return .043+.957*pow(1.-clamp(dot(-d,n),0.,1.),5.);}
 vec3 waterGlint(vec3 p,vec3 reflected) {
     vec3 glint=vec3(0);
-    for(uint i=uint(frame.effects.y);i<frame.counters.w;i++) {
-        vec3 delta=lamps[i].position.xyz-p;
+    int end=int(frame.counters.w);
+    for(int i=int(frame.effects.y);i<end+int(hud.counts.z);i++) {
+        Lamp light=lampAt(i,end);
+        vec3 delta=light.position.xyz-p;
         float d2=max(dot(delta,delta),.01);
         float lobe=pow(max(0.,dot(delta*inversesqrt(d2),reflected)),135.);
-        glint+=lampEnergy(lamps[i])*lobe/(1.+d2)*1.8;
+        glint+=lampEnergy(light)*lobe/(1.+d2)*1.8;
     }
     return glint;
 }
@@ -177,7 +182,7 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             h=traceSurface(o,d,15u);
         }
         for(int depth=0;depth<12;depth++) {
-            if((branch!=0 || depth!=0) && hud.puffCount>0u) {
+            if((branch!=0 || depth!=0) && hud.cloudCount>0u) {
                 vec4 gas=fireVolume(o,d,h.t);
                 sum+=weight*gas.rgb;
                 weight*=1.-gas.a;
@@ -242,7 +247,7 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
     vec3 sum=vec3(0),weight=vec3(1); bool submerged=false;
     int diffuseHits=0;
     for(int bounce=0;bounce<9;bounce++) {
-        if(bounce!=0 && hud.puffCount>0u) {
+        if(bounce!=0 && hud.cloudCount>0u) {
             vec4 gas=fireVolume(o,d,h.t);
             sum+=weight*gas.rgb;
             weight*=1.-gas.a;
@@ -291,27 +296,35 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
 }
 // Approximate single scattering around the practicals; clip the integral at the first surface.
 // Integrate a finite column only where the camera ray crosses the local bounding sphere.
-float columnDensity(vec3 o,vec3 d,float farT,vec3 origin,bool steam){
-    vec3 axis=steam?vec3(.86,-.41,.2):vec3(.10,-1.,.04);
-    float h=steam?1.85:3.85;
-    vec3 delta=origin+axis*(h*.5)-o;
-    float mid=dot(delta,d),radius=h*.66;
-    float disc=radius*radius-dot(delta,delta)+mid*mid;
+// Trace the pendant through dusty air. A blocker between the light and the centre of
+// the sampled column interrupts the shaft even when it is outside the camera ray.
+float shaftDensity(vec3 o,vec3 d,float farT) {
+    vec3 source=hud.shaft.xyz-vec3(0,.21,0);
+    vec3 rel=source-o;
+    vec3 mid=rel-vec3(0,1.9,0);
+    float along=dot(mid,d);
+    float disc=5.76-dot(mid,mid)+along*along;
     if(disc<=0.)return 0.;
-    float begin=max(0.,mid-sqrt(disc)),end=min(farT,mid+sqrt(disc));
+    float begin=max(0.,along-sqrt(disc)),end=min(farT,along+sqrt(disc));
     if(end<=begin)return 0.;
-    float stepT=(end-begin)/10.,sum=0.;
-    for(int i=0;i<10;++i){
-        vec3 p=o+d*(begin+(float(i)+.5)*stepT)-origin;
-        float z=dot(p,axis);
-        if(z<=0.||z>h)continue;
-        vec3 offset=p-axis*z;
-        if(steam)offset.y+=.12*sin(7.*z-hud.vent.w*5.)-.19*z*z;
-        float width=steam?.065+.17*z:.32+.24*z;
-        float u=max(0.,1.-dot(offset,offset)/(width*width));
-        sum+=u*u*(1.-z/h)*(steam?.7+.3*sin(13.*z-8.*hud.vent.w):1.);
+    float stepT=(end-begin)/10.,sum=0.,moment=0.;
+    for(int i=0;i<10;++i) {
+        float t=begin+(float(i)+.5)*stepT;
+        vec3 v=d*t-rel;
+        float z=-v.y;
+        if(z<=0.||z>3.85)continue;
+        vec2 off=v.xz-vec2(.10,.04)*z;
+        float width=.34+.24*z;
+        float u=max(0.,1.-dot(off,off)/(width*width));
+        float dust=u*u*(1.-z/3.85);
+        sum+=dust;
+        moment+=t*dust;
     }
-    return sum*stepT;
+    if(sum<=.001)return 0.;
+    vec3 p=o+d*(moment/sum);
+    if(!seesLamp(p,source-p))return 0.;
+    float swirl=noise3((p-source)*vec3(4.,2.,4.)+frame.effects.x*vec3(.18,-.21,.09));
+    return sum*stepT*(.45+1.2*swirl);
 }
 vec3 scattering(vec3 o,vec3 d,float farT) {
     vec3 sum=vec3(0);
@@ -388,11 +401,7 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     if(pt && first.t>0.)color=fog(color,first.t);
     color+=scattering(o,d,first.t<0.?120.:first.t);
     float visibleT=first.t<0.?120.:first.t;
-    if(hud.shaft.w>0.)color+=vec3(.07,.105,.14)*hud.shaft.w*columnDensity(o,d,visibleT,hud.shaft.xyz,false);
-    if(hud.vent.w>0.){
-        float vapor=columnDensity(o,d,visibleT,hud.vent.xyz,true);
-        color=mix(color,vec3(.46,.51,.54),1.-exp(-vapor*2.4));
-    }
+    if(hud.shaft.w>0.)color+=vec3(.09,.145,.20)*hud.shaft.w*shaftDensity(o,d,visibleT);
     color=gas.rgb+(1.-gas.a)*color;
     uint history=pt?min(frame.counters.x,8191u):(dof?min(frame.counters.x,63u):(taa?0u:min(frame.counters.x,4u)));
     if(history>0u) color=mix(imageLoad(accumulation,pixel).rgb,color,1./float(history+1u));

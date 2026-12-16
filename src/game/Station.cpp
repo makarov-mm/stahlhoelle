@@ -722,7 +722,7 @@ float Station::nearestFighter(const Scene &scene, Vec3 eye, Vec3 direction, floa
     return match ? match->trace(eye, direction, reach, shooter, victim) : garrison_.nearest(scene, eye, direction, reach);
 }
 
-float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter) {
+float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter, bool canBounce) {
     // Follow the apparent sight line through the air/water boundary, just as the camera ray does.
     if (direction.y < -.01f) {
         const auto crosses = [&](const PoolSurface &water) {
@@ -845,8 +845,6 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     const Vec3 at = eye + direction * limit + normal * .012f;
     flash(at + normal * .1f, kImpactFlash, kFlashLife);
     effects_.sparks(at, normal, 3);
-    if (marks_ % 3 == 0) // not every round sings as it glances off
-        combat.heard.push_back({Noise::Ricochet, at});
     if (prop != Props::kNone) {
         props_.hit(prop, eye + direction * limit, direction, damage);
         return limit;
@@ -856,6 +854,17 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     mark.room = sectorAt(at);
     mark.aim(at, wall.normal);
     scene.place(scene.slots.marks + scene.decalSlot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
+    const float incidence = -dot(direction, normal);
+    const float remaining = reach - limit;
+    if (canBounce && normal.y == 0 && incidence > 0 && incidence < .5f && limit > .02f && remaining > .05f &&
+        std::ranges::binary_search(scene.walls, wall.box)) {
+        const Vec3 reflected = direction + normal * (2 * incidence);
+        effects_.ricochet(at, reflected);
+        combat.heard.push_back({Noise::Ricochet, at});
+        // Only one rebound. Reuse normal hit handling and keep the original shooter and range budget.
+        shot(scene, at, reflected, damage * .5f, remaining, shooter);
+    }
+    effects_.smoke(at + normal * .08f, .18f);
     return limit;
 }
 
@@ -889,11 +898,11 @@ void Station::discharge(Scene &scene, const CameraView &view, Weapon weapon, int
         shot(scene, view.eye, direction, gun.damage, 1.8f, shooter);
         break;
     case Fire::Ray:
-        shot(scene, view.eye, direction, gun.damage, kReach, shooter);
+        shot(scene, view.eye, direction, gun.damage, kReach, shooter, true);
         break;
     case Fire::TwinRay:
         for (const float side : {-.5f, .5f})
-            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach, shooter);
+            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach, shooter, true);
         break;
     case Fire::Beam: {
         const auto end = view.eye + direction * shot(scene, view.eye, direction, gun.damage, kBeamReach, shooter);

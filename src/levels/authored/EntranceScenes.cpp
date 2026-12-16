@@ -36,6 +36,7 @@ void foundry(const DetailFrame &f) {
         f.bend(i % 2 ? Amber : Ember, {-.75f, 2.73f, z}, {.38f, 2.11f, z}, {.52f, .63f, z}, .17f, .073f);
     }
     constexpr Vec3 impact{.52f, .69f, 0};
+    f.b.scene.hearths.push_back({f.b.room, f.point(impact)});
     for (int i = 0; i < scenery::sparkCount; ++i) {
         f.animate(scenery::spark, impact, float(i) / scenery::sparkCount);
         f.rod(i % 3 ? Amber : Ivory, impact, impact + Vec3{0, .081f, 0}, .011f);

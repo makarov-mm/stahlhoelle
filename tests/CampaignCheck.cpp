@@ -554,6 +554,38 @@ void checkNearMiss(Scene &scene) {
     throw std::runtime_error("No grunt evaded a near miss in the generated campaign");
 }
 
+void checkRicochet() {
+    // Two parallel walls leave space for several rebounds if the one-bounce budget is lost.
+    const auto test = [](Vec3 direction, Weapon weapon, bool wall, bool expectBounce) {
+        Scene corridor;
+        corridor.collision = {{{1, 1, -18}, {1.2f, 4, 18}}, {{-1.2f, 1, -18}, {-1, 4, 18}}};
+        corridor.firstMovingBox = 2;
+        corridor.solids[sector::intake] = {0, 1};
+        if (wall)
+            corridor.walls = {0, 1};
+        corridor.placements.resize(kMarks);
+        Station station;
+        station.loadout.weapon = weapon;
+        station.loadout.ammo.fill(10);
+        CameraView view = Player{}.view(1);
+        view.eye = {0, 2, 0};
+        view.forward = normalize(direction);
+        require(station.fire(corridor, view), "Test shot failed");
+        require(station.score.shots == 1 && station.loadout.ammunition() == 10 - gunOf(weapon).perShot,
+                "Rebound counted as another shot");
+        const auto count = std::ranges::count_if(corridor.placements, &Placement::shown);
+        const auto sounds = std::ranges::count(station.combat.heard, Noise::Ricochet, &Combat::Heard::noise);
+        require(count == (expectBounce ? 2 : 1) && sounds == int(expectBounce), "Unexpected rebound count");
+        if (expectBounce)
+            require(corridor.placements[1].origin.x < -.95f && corridor.placements[1].origin.z < -7.f,
+                    "Reflected ray missed the opposite wall");
+    };
+    test({.4f, 0, -1}, Weapon::Shotgun, true, true);
+    test({1, 0, 0}, Weapon::Shotgun, true, false);
+    test({.4f, 0, -1}, Weapon::Nailgun, false, false);
+    test({.4f, 0, -1}, Weapon::Thunderbolt, true, false);
+}
+
 void checkPhysicsAndEffects(Scene &scene) {
     constexpr float step = kPhysicsStep;
     const auto &platform = *std::ranges::find_if(scene.lifts, [](const auto &l) { return l.slide == 0; });
@@ -1419,6 +1451,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     checkNearMiss(scene);
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
+    checkRicochet();
     checkPhysicsAndEffects(scene);
     {
         TestSlot slot;
@@ -1991,7 +2024,16 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         CameraView view = Player{}.view(1.f);
         view.eye = lamp - Vec3{0, 1.1f, 1.1f};
         view.forward = normalize(lamp - view.eye);
+        FrameState rigState{};
+        rigState.room = sector::intake;
+        const auto intact = hudPacket(view, rigState, scene);
+        require(intact.shaft.w > 0 && intact.cloudCount && intact.clouds[intact.cloudCount - 1].particles.z == gpu::kSteamCloud,
+                "Lamp or steam missing at intake");
         require(station.fire(scene, view) && (scene.brokenLights & 1u), "Suspended light cannot break");
+        const auto broken = hudPacket(view, rigState, scene);
+        require(broken.shaft.w == 0 && broken.cloudCount == intact.cloudCount + 1 &&
+                    broken.clouds[broken.cloudCount - 1].particles.z == gpu::kFireCloud,
+                "Broken pendant did not switch from light shaft to fire");
         station.protection = 30;
         const auto guards = station.guardsLeft();
         for (int i = 0; i < 11 * kPhysicsHz && !scene.openPods; ++i)

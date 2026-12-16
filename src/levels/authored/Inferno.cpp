@@ -27,6 +27,7 @@ void firePot(Builder &b, Vec3 base) {
     b.tube(Soot, base + Vec3{0, 1.1f, 0}, base + Vec3{0, 1.4f, 0}, .45f, 8);
     b.tube(Ember, base + Vec3{0, 1.4f, 0}, base + Vec3{0, 1.43f, 0}, .38f, 8);
     b.block(base - Vec3{.3f, 0, .3f}, base + Vec3{.3f, 1.4f, .3f});
+    b.scene.hearths.push_back({b.room, base + Vec3{0, 1.43f, 0}});
     b.light(base + Vec3{0, 1.9f, 0}, kFlame, .3f, true);
 }
 

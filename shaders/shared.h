@@ -60,6 +60,12 @@ CONSTANT uint kHealthRow=12u, kArmourRow=13u, kAmmoRow=14u, kHealthLabel=15u, kA
               kMenuRows=25u, kRoundsRow=48u, kKeyRow=56u; // of each weapon: its rounds, and its key
 CONSTANT uint kWeapons=8u;
 CONSTANT uint kFlashes=8u, kPuffs=40u;
+CONSTANT uint kPlumes=6u, kPlumeSize=12u, kGasParticles=kPuffs+kPlumes*kPlumeSize;
+CONSTANT uint kBurstCloud=0u, kFireCloud=1u, kSteamCloud=2u;
+struct Cloud {
+    vec4 bounds; // bounding sphere for skipping the whole emitter on a miss
+    uvec4 particles; // first particle, count, kind, reserved
+};
 struct Lamp { vec4 position; vec4 energy; uvec4 gate; }; // centre/radius, linear RGB intensity and a flicker seed (0: steady)
 CONSTANT uint kDoorWords = 15u;
 struct HudPacket {              // map, ripples and HUD text; rewritten every frame
@@ -80,19 +86,20 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     vec4 portal; // x: world X, y: level index, z: world Y centre, w: active
     vec4 prevEye, prevForward, prevRight, prevUp; // camera of the previous frame for temporal reprojection
     vec4 temporal; // xy: subpixel ray jitter (-0.5..0.5); z: 0 off / 1 fxaa / 2 taa; w: 1 if history is valid
-    vec4 shaft, vent; // xyz origin, w intensity or animation clock
+    vec4 shaft; // xyz lamp origin, w intensity
     vec4 cameraFx; // xy: screen-space incoming hit direction; z: thin-lens aperture radius (m); w: focus distance (m)
     uvec4 arsenal[2];           // each weapon: 0 not owned / 1 out of rounds / 2 ready / 3 in hand
     Lamp flashes[kFlashes];     // short-lived lights
     uvec4 lengths[kTextRows/4u]; // characters in each text row
     uvec4 text[kTextRows*kTextRowWords];
-    vec4 puffSphere[kPuffs];    // xyz centre, w radius in metres
+    Cloud clouds[1u+kPlumes]; // transient effects plus looping scenery
+    vec4 puffSphere[kGasParticles];    // xyz centre, w radius in metres
     // Keep scalar arrays after all vectors. Odd door word counts would otherwise
     // require extra std430 padding before the next vec4 on the GPU.
     uint openDoors[kDoorWords], lockedDoors[kDoorWords];
     float transmission[kDoorWords*32u]; // light admitted through each doorway
-    float puffStage[kPuffs];   // white heat (0) to dissipated smoke (1)
-    uint puffCount;
+    float puffStage[kGasParticles];   // white heat (0) to dissipated smoke (1)
+    uint puffCount, cloudCount;
     uint preview[3600];
     uint showPreview;
     float uiScale;

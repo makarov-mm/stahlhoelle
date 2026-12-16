@@ -49,9 +49,11 @@ void wallSpan(Builder &b, int room, const Frame &f, bool alongX, float half, flo
             openings.push_back({dot(delta, f.u), d.base, d.base + doorHeight});
     }
     const auto slab = [&](float from, float to, float y0, float y1) {
-        if (to - from > .001f && y1 - y0 > .001f)
+        if (to - from > .001f && y1 - y0 > .001f) {
+            b.scene.walls.push_back(b.scene.collision.size());
             b.box(finish, f.at((from + to) * .5f, (y0 + y1) * .5f, -wallThickness * .5f),
                   f.size(to - from, y1 - y0, wallThickness), true);
+        }
     };
     if (currentLayout < LayoutVersion::Storeys) {
         std::ranges::sort(openings, {}, &Opening::u);
@@ -131,6 +133,7 @@ void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
         // Retain the single original collider and its index for navigation and saved games.
         const Frame f = wallFrame(room, side);
         const float span = side == Side::zLo || side == Side::zHi ? w : d;
+        b.scene.walls.push_back(b.scene.collision.size());
         b.block(f.at(-span / 2, base, -wallThickness), f.at(span / 2, s.roof, 0));
         const auto panel = [&](float x, float width, float bottom, float top) {
             b.box(trim.wall, f.at(x, (bottom + top) / 2, -wallThickness / 2), f.size(width, top - bottom, wallThickness));

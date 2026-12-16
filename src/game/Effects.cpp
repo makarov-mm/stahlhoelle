@@ -52,6 +52,20 @@ void Effects::sparks(Vec3 at, Vec3 normal, unsigned count) {
         };
 }
 
+void Effects::ember(Vec3 at) {
+    sparks_[sparkHead_++ % sparks_.size()] = {
+        .at = at + Vec3{0, .17f, 0} + scatter(0) * .14f,
+        .velocity = Vec3{0, 4.f + 1.4f * random(), 0} + scatter(0) * .82f,
+        .life = .32f + .24f * random()
+    };
+}
+
+void Effects::ricochet(Vec3 at, Vec3 direction) {
+    // The bright streak follows the outgoing game ray. Shorter fragments fan out behind it.
+    sparks(at, direction, 5);
+    sparks_[sparkHead_++ % sparks_.size()] = {at, direction * 24.f, .14f};
+}
+
 void Effects::burst(Vec3 centre, float radius) {
     // The core reaches the damage boundary, then dissipates into the longer-lived plumes.
     puff({
@@ -234,7 +248,10 @@ void Effects::tick(Scene &scene, float dt) {
             fly(s.at, s.velocity, .5f);
             // A streak as long as the way of a fortieth of a second.
             placement.aim(s.at, s.velocity);
-            placement.x = placement.x * std::max(.05f, length(s.velocity) * .025f);
+            const float heat = std::clamp(s.life * 10.f, .15f, 1.f);
+            placement.x = placement.x * (heat * std::max(.05f, length(s.velocity) * .025f));
+            placement.y = placement.y * heat;
+            placement.z = placement.z * heat;
         }
         scene.place(scene.slots.sparks + static_cast<unsigned>(i), placement);
     }

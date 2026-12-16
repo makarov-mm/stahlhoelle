@@ -245,43 +245,79 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     return h.albedo;
 }
 bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
-// Integrate only the part of each gas cloud between the ray origin and the next surface.
-// A chord can start inside the cloud. No triangle hits, shadow offsets or extra bounces.
+// Integrate only the part of each particle between this ray origin and its next surface.
+// Bounds reject entire plumes before touching their particles, also on reflected and refracted paths.
 vec4 fireVolume(vec3 o,vec3 d,float surfaceT) {
-    float limit=surfaceT<0.?1e6:surfaceT;
-    float opticalDepth=0.;
-    vec3 radiance=vec3(0);
-    for(uint i=0u;i<hud.puffCount;i++) {
-        vec4 sphere=hud.puffSphere[i];
-        vec3 delta=sphere.xyz-o;
-        float r=sphere.w,along=dot(delta,d);
-        if(along+r<=0. || along-r>=limit)continue;
-        vec3 offset=delta-d*along;
-        float chord2=r*r-dot(offset,offset);
-        if(chord2<=0.)continue;
-        float chord=sqrt(chord2);
-        float start=max(0.,along-chord),end=min(limit,along+chord);
-        if(start>=end)continue;
-
-        // Sample the near half of the chord. Roll the noise upwards with the plume.
-        float age=hud.puffStage[i];
-        vec3 local=(d*mix(start,end,.32)-delta)/r;
-        vec3 q=local*(1.55+.48*r)+vec3(0.,-frame.effects.x*1.6,0.)+sphere.xyz*.43;
-        float turbulence=noise3(q)*.57+noise3(q*2.35+7.1)*.29+noise3(q*5.2+3.3)*.14;
-        float thickness=(end-start)/r;
-        float density=smoothstep(.04,.69,chord/r+(turbulence-.56)*1.95);
-        float depth=thickness*density*(.28+1.25*turbulence)*(1.-smoothstep(.48,1.,age));
-        float hot=clamp(1.13-1.68*age+(turbulence-.5)*1.26-.36*dot(local,local),0.,1.);
-        float glow=hot*hot;
-        vec3 flame=glow*vec3(4.6,.47,.026)+glow*glow*glow*vec3(10.,4.7,1.08);
-        vec3 smoke=vec3(.044,.04,.038)*(.36+1.3*turbulence+.33*local.y);
-
-        // Weight overlapping plumes by optical depth, independent of their ring-buffer order.
-        radiance+=depth*(flame+smoke);
-        opticalDepth+=depth;
+    float limit=surfaceT<0.?140.:surfaceT;
+    float opticalDepth=0.,moment=0.;
+    vec3 radiance=vec3(0),scatter=vec3(0);
+    for(uint group=0u;group<hud.cloudCount;group++) {
+        Cloud cloud=hud.clouds[group];
+        vec3 rel=cloud.bounds.xyz-o;
+        vec3 miss=rel-d*clamp(dot(rel,d),0.,limit);
+        if(dot(miss,miss)>cloud.bounds.w*cloud.bounds.w)continue;
+        uint kind=cloud.particles.z;
+        uint stop=cloud.particles.x+cloud.particles.y;
+        for(uint i=cloud.particles.x;i<stop;i++) {
+            vec4 sphere=hud.puffSphere[i];
+            vec3 delta=sphere.xyz-o;
+            float r=sphere.w,along=dot(delta,d);
+            vec3 offset=delta-d*along;
+            float chord2=r*r-dot(offset,offset);
+            if(chord2<=0.)continue;
+            float chord=sqrt(chord2);
+            float start=max(0.,along-chord),end=min(limit,along+chord);
+            if(start>=end)continue;
+            float age=hud.puffStage[i],t=mix(start,end,.32);
+            vec3 local=(d*t-delta)/r;
+            vec3 q=local*(1.55+.48*r)+vec3(0.,-frame.effects.x*1.6,0.)+sphere.xyz*.43;
+            // Advect the same stretched noise through successive particles for continuous tongues of flame.
+            if(kind==kFireCloud)q=(o+d*t)*vec3(6.5,2.1,6.5)-vec3(0.,frame.effects.x*3.2,0.);
+            float turbulence=noise3(q)*.57+noise3(q*2.35+7.1)*.29+noise3(q*5.2+3.3)*.14;
+            float density=smoothstep(.04,.69,chord/r+(turbulence-.56)*1.95);
+            float depth=(end-start)/r*density*(.28+1.25*turbulence)*(1.-smoothstep(.48,1.,age));
+            if(kind!=kBurstCloud)depth*=smoothstep(0.,.09,age);
+            vec3 albedo;
+            if(kind==kSteamCloud) {
+                depth*=.42;
+                albedo=vec3(.55,.65,.74);
+            } else {
+                float hot=clamp(1.13-1.68*age+(turbulence-.5)*1.26-.36*dot(local,local),0.,1.);
+                if(kind==kFireCloud) {
+                    depth*=mix(.18,.84,smoothstep(.22,.62,turbulence))*(1.-.55*age);
+                    hot=clamp(1.02-1.45*age+(turbulence-.5)*2.1-.18*dot(local,local),0.,1.);
+                }
+                float glow=hot*hot;
+                radiance+=depth*glow*(vec3(4.6,.47,.026)+glow*glow*vec3(10.,4.7,1.08));
+                albedo=vec3(.105,.099,.094)*(.36+1.3*turbulence+.33*local.y);
+                if(kind==kFireCloud)albedo*=.32;
+            }
+            scatter+=depth*albedo;
+            moment+=depth*t;
+            opticalDepth+=depth;
+        }
+    }
+    if(opticalDepth<.0001)return vec4(0);
+    // One shadow ray per occupied segment, not one per particle. A bright moving flash can
+    // take over from a fixture as the dominant source of light scattered towards the eye.
+    vec3 p=o+d*(moment/opticalDepth);
+    vec3 best=vec3(0),toLight=vec3(0);
+    float score=0.;
+    int endLamp=int(frame.counters.w);
+    for(int i=int(frame.effects.y);i<endLamp+int(hud.counts.z);i++) {
+        Lamp light=lampAt(i,endLamp);
+        vec3 delta=light.position.xyz-p;
+        vec3 energy=lampEnergy(light)/(1.5+dot(delta,delta));
+        float strength=luminance(energy);
+        if(strength>score){best=energy;score=strength;toLight=delta;}
+    }
+    vec3 incident=vec3(.21,.23,.26);
+    if(score>.01 && seesLamp(p,toLight)) {
+        float forward=max(0.,dot(d,toLight)*inversesqrt(max(.001,dot(toLight,toLight))));
+        incident+=best*(.28+.58*forward*forward*forward*forward);
     }
     float opacity=1.-exp(-opticalDepth);
-    return vec4(radiance*(opacity/max(opticalDepth,1e-5)),opacity);
+    return vec4((radiance+scatter*incident)*(opacity/opticalDepth),opacity);
 }
 // ---- Brick, wood, rusty plate, cobbles and plaster ----
 // These are worked out from the position alone, as a height above the face and a colour; the height gives

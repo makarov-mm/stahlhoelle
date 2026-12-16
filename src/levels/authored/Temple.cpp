@@ -32,6 +32,7 @@ void brazier(Builder &b, Vec3 base) {
     b.tube(Gold, base + Vec3{0, 1.05f, 0}, base + Vec3{0, 1.3f, 0}, .42f, 14);
     b.tube(Ember, base + Vec3{0, 1.3f, 0}, base + Vec3{0, 1.33f, 0}, .36f, 14);
     b.block(base - Vec3{.3f, 0, .3f}, base + Vec3{.3f, 1.3f, .3f});
+    b.scene.hearths.push_back({b.room, base + Vec3{0, 1.33f, 0}});
     b.light(base + Vec3{0, 1.75f, 0}, kFlame, .3f, true);
 }
 

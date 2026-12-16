@@ -34,6 +34,21 @@ void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     swingRate_ += (impulse * 2.f - 14.f * swing_ - 1.65f * swingRate_) * step;
     swing_ = std::clamp(swing_ + swingRate_ * step, -.72f, .72f);
     scene.cableAngle = swing_;
+    const auto &rig = scene.rigs[level()];
+    if (!scene.freezeFx && dt > 0 && !complete && !dead) {
+        const auto due = [&](float rate, float phase = 0.f) {
+            return std::floor(elapsed * rate + phase) != std::floor((elapsed + dt) * rate + phase);
+        };
+        const int room = sectorAt(feet);
+        if ((brokenLights_ & (1u << level())) && rig.room == room && due(1.7f)) {
+            const Vec3 socket = rig.lamp + Vec3{-.67f, -.06f, 0};
+            effects_.sparks(socket, {0, -1, 0}, 4);
+            flash(socket, {3.8f, 5.2f, 9.f}, .085f);
+        }
+        for (const auto &fire : scene.hearths)
+            if (fire.room == room && due(3.5f, fire.origin.x * .31f + fire.origin.z * .57f))
+                effects_.ember(fire.origin);
+    }
     if (match || waves || fieldMission || dead || complete || dt <= 0)
         return;
     const int playerRoom = sectorAt(feet);

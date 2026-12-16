@@ -10,6 +10,80 @@
 #include <format>
 #include <string_view>
 
+namespace {
+// The simulation owns transient effects. Steady plumes use the same GPU particle data, sampled
+// directly from the animation clock so still captures and restored games need no emitter history.
+void cloud(gpu::HudPacket &packet, unsigned first, unsigned count, unsigned kind) {
+    Vec3 centre{};
+    for (unsigned i = first; i < first + count; ++i) {
+        const auto p = packet.puffSphere[i];
+        centre = centre + Vec3{p.x, p.y, p.z};
+    }
+    centre = centre * (1.f / count);
+    float radius = 0;
+    for (unsigned i = first; i < first + count; ++i) {
+        const auto p = packet.puffSphere[i];
+        radius = std::max(radius, length(Vec3{p.x, p.y, p.z} - centre) + p.w);
+    }
+    packet.clouds[packet.cloudCount++] = {{centre.x, centre.y, centre.z, radius}, {first, count, kind, 0}};
+}
+
+void particles(gpu::HudPacket &packet, const FrameState &state, const Scene &scene, Vec3 eye) {
+    for (unsigned i = 0; i < kPuffs; ++i) {
+        const auto &puff = scene.placements[scene.slots.puffs + i];
+        if (!puff.shown)
+            continue;
+        const auto index = packet.puffCount++;
+        packet.puffSphere[index] = {puff.origin.x, puff.origin.y, puff.origin.z, .5f * length(puff.x)};
+        packet.puffStage[index] = float(std::min(puff.frame, kPuffAges - 1)) / float(kPuffAges - 1);
+    }
+    if (packet.puffCount)
+        cloud(packet, 0, packet.puffCount, gpu::kBurstCloud);
+
+    unsigned next = kPuffs;
+    const auto plume = [&](Vec3 at, unsigned kind, float scale) {
+        if (next + gpu::kPlumeSize > gpu::kGasParticles)
+            return;
+        const bool steam = kind == gpu::kSteamCloud;
+        const float seed = at.x * .73f + at.z * .43f;
+        const float clock = state.time * (steam ? 1.15f : .76f) + std::abs(seed);
+        for (unsigned i = 0; i < gpu::kPlumeSize; ++i) {
+            const float age = std::fmod(clock + float(i) / gpu::kPlumeSize, 1.f);
+            const float angle = seed + float(i) * 2.4f + age * 4.f;
+            const float wobble = std::sin(angle);
+            Vec3 offset;
+            float radius;
+            if (steam) {
+                // A fast jet loses momentum, billows and rises.
+                offset = {age * (2.9f - 1.35f * age), age * (1.85f * age - 1.38f + .12f * wobble),
+                          age * (.19f + .18f * std::cos(angle))};
+                radius = .14f + age * .43f;
+            } else {
+                const float spread = .14f + .08f * age;
+                offset = {spread * wobble + .16f * age * age, age * (1.77f + .14f * wobble),
+                          spread * std::cos(angle)};
+                radius = .257f + .035f * wobble + .16f * age * age;
+            }
+            const Vec3 point = at + offset * scale;
+            packet.puffSphere[next + i] = {point.x, point.y, point.z, radius * scale};
+            packet.puffStage[next + i] = age;
+        }
+        cloud(packet, next, gpu::kPlumeSize, kind);
+        next += gpu::kPlumeSize;
+    };
+    const int level = sectors[state.room].level;
+    const auto &rig = scene.rigs[level];
+    if (rig.room == state.room) {
+        plume(rig.lamp + Vec3{1.15f, .39f, 0}, gpu::kSteamCloud, 1.f);
+        if (scene.brokenLights & (1u << level))
+            plume(rig.lamp + Vec3{-.67f, .22f, 0}, gpu::kFireCloud, .62f);
+    }
+    for (const auto &fire : scene.hearths)
+        if (adjoining(state.room, fire.room) && length(fire.origin - eye) < 32.f)
+            plume(fire.origin, gpu::kFireCloud, 1.f);
+}
+} // namespace
+
 gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const Scene &scene) {
     gpu::HudPacket packet{};
     packet.uiScale = state.uiScale;
@@ -92,7 +166,11 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     const auto &rig = scene.rigs[level];
     if (rig.room == state.room) {
         const auto at = rig.lamp;
-        packet.vent = {at.x + 1.13f, at.y + .39f, at.z, state.time + 1};
+        if ((scene.brokenLights & (1u << level)) && flashes < gpu::kFlashes) {
+            const float burn = 1.f + .20f * std::sin(17 * state.time) + .13f * std::sin(29 * state.time);
+            packet.flashes[flashes++] = {{at.x - .67f, at.y + .45f, at.z + .31f, .15f},
+                                         {5.f * burn, 1.4f * burn, .19f * burn, 0}, {}};
+        }
         if (!(scene.brokenLights & (1u << level)) && !(state.flags & kBlackout)) {
             const float glow = std::sin(state.time * 2.4f) > .88f && std::cos(state.time * 41) < 0 ? .13f : 1.f;
             packet.shaft = {at.x, at.y, at.z, glow};
@@ -101,14 +179,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         }
     }
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
-    for (unsigned i = 0; i < kPuffs; ++i) {
-        const auto &puff = scene.placements[scene.slots.puffs + i];
-        if (!puff.shown)
-            continue;
-        const auto index = packet.puffCount++;
-        packet.puffSphere[index] = {puff.origin.x, puff.origin.y, puff.origin.z, .5f * length(puff.x)};
-        packet.puffStage[index] = float(std::min(puff.frame, kPuffAges - 1)) / float(kPuffAges - 1);
-    }
+    particles(packet, state, scene, view.eye);
     static_assert(doorCapacity <= gpu::kDoorWords * 32);
     for (std::size_t i = 0; i < doors.size(); ++i) {
         packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);

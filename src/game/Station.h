@@ -117,7 +117,7 @@ class Station {
     void hurt(float damage, std::optional<Vec3> from = {});
     // One shot along `direction` as far as `reach`: it wounds an enemy, knocks a prop or leaves a mark.
     // Returns how far it went.
-    float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter = 0);
+    float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter, bool canBounce = false);
     float nearestFighter(const Scene &, Vec3 eye, Vec3 direction, float reach, int shooter) const;
     void discharge(Scene &, const CameraView &, Weapon weapon, int shooter);
     // `share` is the part of the damage that reaches the player.
