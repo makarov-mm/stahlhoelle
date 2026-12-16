@@ -55,9 +55,9 @@ void Benchmark::report() const {
     if (frames_.size() < 2)
         return;
 
-    std::vector<double> times(frames_.begin() + 1, frames_.end());
+    std::vector times(frames_.begin() + 1, frames_.end());
     std::ranges::sort(times);
-    const double mean = std::accumulate(times.begin(), times.end(), 0.) / double(times.size());
-    const auto p95 = std::size_t(std::ceil(.95 * double(times.size()))) - 1;
+    const double mean = std::accumulate(times.begin(), times.end(), 0.) / static_cast<double>(times.size());
+    const auto p95 = static_cast<std::size_t>(std::ceil(.95 * static_cast<double>(times.size()))) - 1;
     std::println("Frames: {} | mean {:.2f} ms | p95 {:.2f} ms | {:.1f} FPS", times.size(), mean, times[p95], mean > 0 ? 1000. / mean : 0.);
 }

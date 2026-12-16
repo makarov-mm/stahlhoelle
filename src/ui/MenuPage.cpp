@@ -38,10 +38,10 @@ void MenuPage::present(FrameState &state, const MainMenu &menu, const GameSessio
     } else if (mode == Mode::Menu) {
         lines = menu.labels();
         if (begun && !run.active())
-            lines[menu.rowOf(MenuAction::Load)] = "SAVE / LOAD";
+            lines[menu.row_of(MenuAction::Load)] = "SAVE / LOAD";
         state.menuHeading = begun ? "PAUSED" : "MAIN MENU";
         if (run.active() && !station.match)
-            lines[menu.rowOf(MenuAction::EndMatch)] = "END RUN";
+            lines[menu.row_of(MenuAction::EndMatch)] = "END RUN";
     } else if (mode == Mode::Records) {
         lines = chosen ? records.statistics() : records.lines();
         state.menuHeading = chosen ? "STATISTICS" : "RECORDS";
@@ -73,7 +73,7 @@ void MenuPage::present(FrameState &state, const MainMenu &menu, const GameSessio
                                                                      : Screen::Game;
     if (mode == Mode::Results) {
         lines = station.match->results();
-        lines.push_back(resultButtons(chosen));
+        lines.push_back(result_buttons(chosen));
     }
     if (mode == Mode::Slots || mode == Mode::Controls)
         state.screen = Screen::Menu;

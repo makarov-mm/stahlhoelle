@@ -85,6 +85,8 @@ Each room has up to two placed pickups, including at most one medkit. Shell boxe
 
 For reproducible UI captures, add `--language CODE` (`en`, `ru`, `de`, `fr`, `it`, `es`, `uk` or `pl`) and repeat `--menu main`, `--menu modes`, `--menu settings`, `--menu controls`, `--menu calendar` or `--menu records` with `--capture`.
 
+Use `--ui-scale 105` to capture the interface at 105% without changing your saved preferences. The capture accepts 75–150 and highlights the UI Scale row on the settings page. Long menus scroll with the selection.
+
 ## Game modes
 
 **New Campaign** starts the nine-level story. **Game Modes** opens the following eight choices. Use Up and Down to move, Enter to confirm and Escape to go back. Runs have a single life outside the two bot modes. Starting a challenge from a paused campaign requests a campaign save first. Use **Load Game** to return to the campaign after a run. Challenge progress lasts for the session.

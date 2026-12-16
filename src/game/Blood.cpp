@@ -19,7 +19,7 @@ void Effects::bleed(Vec3 wound, Vec3 direction, WoundFluid fluid) {
 
 unsigned Effects::mark(Scene &scene, Vec3 at, Vec3 normal, float size, bool print, int prop, std::size_t collider,
                        WoundFluid fluid) {
-    const unsigned i = scene.decalSlot(scene.slots.stains, kStains, stainHead_, at);
+    const unsigned i = scene.decal_slot(scene.slots.stains, kStains, stainHead_, at);
     Stain &s = stains_[i];
 
     s = {

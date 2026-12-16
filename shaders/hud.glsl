@@ -358,12 +358,11 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
     // ---- The menu, settings and the page about the game, over the darkened base ----
     if(mode>.5) {
         c=mix(c*(mode>3.5?.34:.42),vec3(.05,.012,.008),mode>3.5?.54:.42)*(1.-.9*dot(centre,centre));
-        // Fit the whole page, including selection markers and the footer, in the viewport.
+        // Keep the header and footer fixed while long lists follow the selection.
         int rows=int(hud.screen.w),chosen=int(hud.screen.z);
         bool settings=mode>3.5,selectable=mode<1.5||settings;
         float unit=min(1.,min(res.y/540.,res.x/760.));
-        float titleScale=min(settings?5.:8.,floor(8.*unit));
-        titleScale=max(min(1.,8.*unit),titleScale);
+        float titleScale=min(settings?5.:8.,8.*unit);
         float top=floor(res.y*(settings?.045:.075));
         c=centred(c,p,middle,top,int(kTitleRow),titleScale,1);
         float heading=top+8.*titleScale+7.*unit;
@@ -384,20 +383,35 @@ vec3 overlay(vec3 c,vec2 pixel,vec2 size) {
             first+=box.y+10.*unit;
         }
         float space=footer-first-10.*unit;
-        float stepY=min((mode<1.5?45.:settings?23.:28.)*unit,space/max(float(rows),1.));
         float longest=1.;
         for(int i=0;i<rows;i++)longest=max(longest,float(rowLength(int(kMenuRow)+i)));
-        float font=min(mode<1.5?4.:2.,min(stepY/10.,(res.x-64.*unit)/(8.*longest)));
-        if(font>=1.)font=floor(font);
-        first+=max(0.,space-stepY*float(rows))*.32+(stepY-7.*font)*.5;
-        for(int i=0;i<rows;i++) {
-            float y=floor(first+stepY*float(i));
+        // A glyph is seven dots high with a one-dot outline on either side.
+        // Keep fractional dot sizes: rounding 1.99 down to 1 halves the text.
+        float font=min(mode<1.5?4.:2.,(res.x-32.)/(8.*longest+18.));
+        float fit=space/max(float(rows),1.);
+        if(!selectable)font=min(font,fit/10.);
+        else if(!settings)font=min(font,max(2.,fit/10.));
+        int visible=selectable?min(rows,max(1,int(floor(space/(9.5*font))))):rows;
+        int start=clamp(chosen-visible/2,0,rows-visible);
+        float stepY=min(max((mode<1.5?45.:settings?23.:28.)*unit,9.5*font),space/max(float(visible),1.));
+        float halfWidth=min(middle-14.,max(284.*unit,(4.*longest+9.)*font));
+        first+=max(0.,space-stepY*float(visible))*.32;
+        if(visible<rows) {
+            float track=stepY*float(visible);
+            vec2 bar=vec2(middle+halfWidth+5.,first);
+            if(rect(p,bar,vec2(2.,track)))c=vec3(.25,.12,.06);
+            if(rect(p,bar+vec2(0.,track*float(start)/float(rows)),vec2(2.,track*float(visible)/float(rows))))
+                c=vec3(.94,.58,.24);
+        }
+        first+=(stepY-7.*font)*.5;
+        for(int i=start;i<start+visible;i++) {
+            float y=first+stepY*float(i-start);
             bool highlighted=selectable&&i==chosen;
             if(highlighted) {
                 float reach=float(rowLength(int(kMenuRow)+i))*4.*font+6.*font;
                 vec2 d=abs(vec2(abs(p.x-middle)-reach,p.y-y-3.5*font));
                 if(d.x+d.y<2.1*font)c=d.x+d.y<1.45*font?vec3(1.,.40,.22):vec3(.016,.012,.01);
-                if(settings&&rect(p,vec2(middle-284.*unit,y-font),vec2(568.*unit,9.*font)))
+                if(settings&&rect(p,vec2(middle-halfWidth,y-font),vec2(2.*halfWidth,9.*font)))
                     c=mix(c,vec3(.24,.09,.04),.52);
             }
             int style=highlighted?0:mode<1.5?4:(!selectable&&i==0)||(settings&&i>=rows-2)?1:2;

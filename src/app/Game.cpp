@@ -84,12 +84,14 @@ void run(const Options &opt) {
         settings.load(saveDir);
     if (opt.language)
         settings.language = *opt.language;
+    if (opt.captureUiScale)
+        settings.uiScale = *opt.captureUiScale;
     if (capture && opt.pt)
         settings.pathTraced = true;
     Window window{L"Stahlhölle", opt.width, opt.height, capture, settings.fullscreen};
     // Remembers per GPU and driver whether hardware ray tracing worked; a crash in a previous launch shows up here.
     GpuHealth health(saveDir);
-    const bool crashedLastTime = health.recoverFromCrash();
+    const bool crashedLastTime = health.recover_from_crash();
     std::string notice; // what the menu has to say, for a few seconds
     float noticeLife = 0;
     const auto announce = [&](std::string text) {
@@ -139,14 +141,14 @@ void run(const Options &opt) {
 #endif
         // An unverified hardware path is probed: if the game dies before it is confirmed, the next launch knows.
         if (context->hasHardwareRayTracing() && health.verdict(context->deviceKey()) != GpuHealth::Verdict::Good)
-            health.beginProbe(context->deviceKey());
+            health.begin_probe(context->deviceKey());
     };
     unsigned probeFrames = 0;
     // Drops hardware ray tracing for good on this driver and reopens the GPU with the compute tracer.
     const auto switchToCompute = [&](std::string_view why) {
         std::println(stderr, "Hardware ray tracing failed ({}); switching to the compute BVH tracer.", why);
         if (context)
-            health.markFailed(context->deviceKey());
+            health.mark_failed(context->deviceKey());
         openContext(false);
         probeFrames = 0;
         announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
@@ -162,7 +164,7 @@ void run(const Options &opt) {
         render->setVsync(settings.vsync);
         // The device opened with ray tracing, but its pipeline or structures could not be built.
         if (render->consumeFallbackNotice()) {
-            health.markFailed(context->deviceKey());
+            health.mark_failed(context->deviceKey());
             announce("HARDWARE RT UNAVAILABLE - COMPUTE TRACER ACTIVE");
         }
     };
@@ -295,7 +297,7 @@ void run(const Options &opt) {
                : page == Options::MenuPage::Controls ? Mode::Controls
                : page == Options::MenuPage::Records  ? Mode::Records
                                                      : Mode::Menu;
-        chosen = 0;
+        chosen = mode == Mode::Settings && opt.captureUiScale ? int(Settings::UiScale) : 0;
     };
     if (!opt.menus.empty())
         showCaptureMenu(opt.menus.front());
@@ -456,7 +458,7 @@ void run(const Options &opt) {
         const auto selectMenuItem = [&](MenuAction action) {
             const auto menu = mainMenu();
             lines = menu.labels();
-            chosen = menu.rowOf(action);
+            chosen = menu.row_of(action);
         };
         const auto enterPhotoMode = [&] {
             const CameraView cur = player.view(aspect, loop.interpolation(), settings.tanHalfVerticalFov());
@@ -578,7 +580,7 @@ void run(const Options &opt) {
             } else if (input.back || (input.accept && chosen == Controls::back)) {
                 mode = Mode::Settings;
                 chosen = Settings::Bindings;
-                lines = settings.menuLines(chosen, renderCaps());
+                lines = settings.menu_lines(chosen, renderCaps());
             } else if (input.step)
                 chosen = (chosen + input.step + Controls::back + 1) % (Controls::back + 1);
             else if (input.accept) {
@@ -747,7 +749,7 @@ void run(const Options &opt) {
                 }
             }
             if (mode == Mode::Settings)
-                lines = settings.menuLines(chosen, renderCaps());
+                lines = settings.menu_lines(chosen, renderCaps());
         } else if (mode == Mode::ArenaLevel) {
             chosen = (chosen + input.step + kLevels) % kLevels;
             if (input.step)
@@ -1066,7 +1068,7 @@ void run(const Options &opt) {
             session.countKills();
         const bool enteringResults = previousMode != mode && (mode == Mode::Results || mode == Mode::RunResults);
         if (enteringResults && !capture) {
-            session.recordResult();
+            session.record_result();
             saveRecords();
         }
         if (mode == Mode::Reward && previousMode != Mode::Reward && !capture) {
@@ -1132,7 +1134,7 @@ void run(const Options &opt) {
         const bool footstep = pace > 1.45f;
         if (footstep) {
             pace = 0;
-            const auto surface = scene.footSurface(p);
+            const auto surface = scene.foot_surface(p);
             if (surface != StepSurface::Air)
                 sound.play(GameFeedback::stepCue(surface), 0, move.walk ? .24f : 1.f);
         }
@@ -1264,5 +1266,5 @@ void run(const Options &opt) {
     saveRecords();
     if (checkpoint)
         reportSave(checkpoint->finishSaves());
-    health.endSession();
+    health.end_session();
 }

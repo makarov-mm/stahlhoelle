@@ -108,7 +108,7 @@ struct Settings {
     bool change(int row, int delta, bool toggle = false, const RenderCaps &caps = {});
 
     // Formatted menu rows for the HUD shader, with `< VALUE >` framing on the active row when it can change.
-    [[nodiscard]] std::vector<std::string> menuLines(int chosen, const RenderCaps &caps = {}) const;
+    [[nodiscard]] std::vector<std::string> menu_lines(int chosen, const RenderCaps &caps = {}) const;
 
     [[nodiscard]] static std::filesystem::path filePath(const std::filesystem::path &directory);
     bool load(const std::filesystem::path &directory);

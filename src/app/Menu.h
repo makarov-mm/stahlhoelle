@@ -11,7 +11,7 @@ class MainMenu {
   public:
     MainMenu(bool inMatch, bool begun, bool canPhoto);
     [[nodiscard]] MenuAction action(int row) const { return actions_[row]; }
-    [[nodiscard]] int rowOf(MenuAction action) const;
+    [[nodiscard]] int row_of(MenuAction action) const;
     [[nodiscard]] std::vector<std::string> labels() const;
 
   private:
@@ -21,4 +21,4 @@ class MainMenu {
 
 enum class ResultAction { Rematch, NewLayout, MainMenu };
 inline constexpr std::array kResultLabels{"REMATCH", "NEW LAYOUT", "MAIN MENU"};
-[[nodiscard]] std::string resultButtons(int selected);
+[[nodiscard]] std::string result_buttons(int selected);

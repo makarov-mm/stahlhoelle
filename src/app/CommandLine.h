@@ -19,6 +19,7 @@ struct Options {
     std::vector<CaptureCamera> cameras;
     bool benchmark{}, checkCampaign{}, checkDeathmatch{};
     std::optional<Language> language;
+    std::optional<int> captureUiScale;
     enum class MenuPage { Main, Pause, Modes, Records, Settings, Calendar, Controls };
     std::vector<MenuPage> menus;
     int width = 1920, height = 1080;

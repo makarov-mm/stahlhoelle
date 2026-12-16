@@ -13,7 +13,7 @@ struct GameSession {
     void reset(Scene &);
     void start(Scene &, Modifier);
     void countKills();
-    void recordResult();
+    void record_result();
     void restored() { countedKills = station.kills; }
 
   private:

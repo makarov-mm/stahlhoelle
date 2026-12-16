@@ -42,7 +42,7 @@ unsigned Garrison::wave(Scene &scene, Vec3 player, int level, unsigned number, b
     const int room = sectorAt(player);
     std::vector<Vec3> used;
 
-    for (unsigned long i : slots) {
+    for (const std::size_t i : slots) {
         const auto &breed = breedOf(spawns[i].kind);
         if (!boss && number < 3 && breed.health > 160)
             continue;

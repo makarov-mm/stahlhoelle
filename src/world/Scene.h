@@ -153,7 +153,7 @@ struct Scene {
     unsigned brokenLights{};
     std::uint64_t openPods{};
     float cableAngle{};
-    unsigned decalSlot(unsigned base, unsigned capacity, unsigned &cursor, Vec3 at) const;
+    unsigned decal_slot(unsigned base, unsigned capacity, unsigned &cursor, Vec3 at) const;
 
     static constexpr unsigned exhibitCount = 16;
     std::array<Placement, exhibitCount> exhibits{};
@@ -190,7 +190,7 @@ struct Scene {
         Vec3 origin;
     };
     std::vector<Hearth> hearths;
-    [[nodiscard]] StepSurface footSurface(Vec3 feet) const;
+    [[nodiscard]] StepSurface foot_surface(Vec3 feet) const;
     unsigned revision{};            // counts the changes to `placements`
     std::vector<gpu::Lamp> flashes; // short-lived lights: muzzle flashes, bolts, impacts
 
@@ -210,6 +210,7 @@ struct Scene {
 
     // ---- Effects ----
     std::array<gpu::vec4, 8> ripples{}; // ring buffer of x, z, start time, strength
+    gpu::vec4 activeTerminal{};
     unsigned rippleHead{};
     float rippleClock{}; // stands still while a path-traced image converges
     bool freezeFx{};     // hold the simulation for a still capture
@@ -253,7 +254,6 @@ struct Scene {
     std::vector<SceneEmitter> emitters;
     float machineTime{}; // station elapsed time, shared by geometry, contact and light
     std::vector<Vec3> terminals;
-    gpu::vec4 activeTerminal{};
     std::vector<Prop> props;
     std::vector<Box> lava; // whoever stands in one of these burns
     std::vector<SharedMesh> meshes;

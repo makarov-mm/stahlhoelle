@@ -54,7 +54,7 @@ void SceneryAudio::synthesizePortals() {
 float SceneryAudio::Track::sample(double seconds) const {
     const double position = seconds * rate;
     const auto index = static_cast<std::size_t>(position);
-    const unsigned long i = index % samples.size();
+    const std::size_t i = index % samples.size();
     return std::lerp(samples[i], samples[i + 1 == samples.size() ? 0 : i + 1], static_cast<float>(position - static_cast<double>(index)));
 }
 

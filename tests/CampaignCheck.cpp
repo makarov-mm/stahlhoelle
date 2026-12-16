@@ -1502,12 +1502,12 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         const MainMenu pauseMenu{false, true, true};
         const MainMenu matchMenu{true, true, false};
         require(startMenu.action(0) == MenuAction::NewGame && pauseMenu.action(0) == MenuAction::Resume &&
-                    pauseMenu.action(1) == MenuAction::Photo && pauseMenu.rowOf(MenuAction::Settings) == 5 &&
+                    pauseMenu.action(1) == MenuAction::Photo && pauseMenu.row_of(MenuAction::Settings) == 5 &&
                     matchMenu.action(2) == MenuAction::EndMatch && matchMenu.labels().back() == "QUIT",
                 "Main menu actions lost their rows");
         require(startMenu.labels().size() == 7 && pauseMenu.labels().size() == 9 &&
-                    startMenu.action(startMenu.rowOf(MenuAction::Modes)) == MenuAction::Modes &&
-                    startMenu.action(startMenu.rowOf(MenuAction::Records)) == MenuAction::Records,
+                    startMenu.action(startMenu.row_of(MenuAction::Modes)) == MenuAction::Modes &&
+                    startMenu.action(startMenu.row_of(MenuAction::Records)) == MenuAction::Records,
                 "Main menu no longer groups challenges");
         const std::array shot{L"game", L"--capture", L"menu.bmp", L"--menu", L"pause", L"--size", L"800", L"600"};
         const auto menuCapture = parseOptions(shot);
@@ -1580,7 +1580,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(Settings{}.usesSmoothCharacters({}) && !Settings{}.usesSmoothCharacters(smallGpu),
                 "Character detail default ignores video memory");
         require(cfg.change(Settings::CharacterDetail, 1, false, smallGpu) && cfg.smoothCharacters == true &&
-                    cfg.menuLines(0, smallGpu)[Settings::CharacterDetail].find("HIGH (RESTART)") != std::string::npos,
+                    cfg.menu_lines(0, smallGpu)[Settings::CharacterDetail].find("HIGH (RESTART)") != std::string::npos,
                 "Character detail toggle failed");
         require(cfg.change(Settings::InterfaceLanguage, 1) && cfg.language == Language::Russian &&
                     cfg.change(Settings::UiScale, 1) && cfg.uiScale == 105,
@@ -1602,7 +1602,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 }
                 require(length <= 4 * gpu::kTextRowWords, "Localized row exceeds the HUD width");
             };
-            for (const auto &row : preferences.menuLines(Settings::InterfaceLanguage))
+            for (const auto &row : preferences.menu_lines(Settings::InterfaceLanguage))
                 checkRow(translate(row, language));
             for (auto hint : kModeHints)
                 checkRow(translateHint(hint, language, "SHIFT"));
@@ -1656,7 +1656,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(restored.usesComputeBvh(noHwRt) && !restored.change(Settings::RayTracer, 1, true, noHwRt) &&
                     !restored.change(Settings::RayTracer, -1, false, noHwRt),
                 "Broken hardware RT remained selectable");
-        const auto lockedRows = restored.menuLines(Settings::RayTracer, noHwRt);
+        const auto lockedRows = restored.menu_lines(Settings::RayTracer, noHwRt);
         require(lockedRows[Settings::RayTracer].find("COMPUTE") != std::string::npos &&
                     lockedRows[Settings::RayTracer].find('<') == std::string::npos,
                 "Locked ray tracer row still showed adjustment arrows");
@@ -1664,27 +1664,27 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         // Crash-probe and runtime fault persistence per GPU/driver key.
         {
             GpuHealth probeRun(slot.dir);
-            require(!probeRun.recoverFromCrash(), "Unexpected crash recovery on clean slot");
-            probeRun.beginProbe("10de:2684:0001");
+            require(!probeRun.recover_from_crash(), "Unexpected crash recovery on clean slot");
+            probeRun.begin_probe("10de:2684:0001");
         }
         {
             GpuHealth afterCrash(slot.dir);
-            require(afterCrash.recoverFromCrash() && afterCrash.hardwareBlocked("10de:2684:0001") &&
+            require(afterCrash.recover_from_crash() && afterCrash.hardwareBlocked("10de:2684:0001") &&
                         !afterCrash.hardwareBlocked("10de:2684:0002"),
                     "Crash probe did not block the failing driver");
-            afterCrash.beginProbe("10de:2684:0002");
+            afterCrash.begin_probe("10de:2684:0002");
             afterCrash.confirm();
         }
         {
             GpuHealth verified(slot.dir);
-            require(!verified.recoverFromCrash() && verified.verdict("10de:2684:0002") == GpuHealth::Verdict::Good &&
+            require(!verified.recover_from_crash() && verified.verdict("10de:2684:0002") == GpuHealth::Verdict::Good &&
                         verified.hardwareBlocked("10de:2684:0001"),
                     "Confirmed GPU driver state was not persisted");
         }
 
         FrameState hudState{};
         hudState.screen = Screen::Settings;
-        hudState.lines = cfg.menuLines(0);
+        hudState.lines = cfg.menu_lines(0);
         hudState.chosen = 0;
         require(hudState.lines.size() == Settings::kRowCount && hudState.lines.size() <= gpu::kMenuRows,
                 "Settings row count exceeds HUD packet");
@@ -2372,9 +2372,9 @@ struct DeathmatchCheck {
 
     static void bridgePursuit(Scene &scene, unsigned seed) {
         const auto &hall = scene.pump;
-        require(scene.footSurface(hall.overlook) == StepSurface::Metal &&
-                    scene.footSurface(hall.lowerCache) == StepSurface::Water &&
-                    scene.footSurface(hall.firstLanding) == StepSurface::Concrete,
+        require(scene.foot_surface(hall.overlook) == StepSurface::Metal &&
+                    scene.foot_surface(hall.lowerCache) == StepSurface::Water &&
+                    scene.foot_surface(hall.firstLanding) == StepSurface::Concrete,
                 "Reservoir surface mismatch");
         const auto link = roomDoors[hall.room].front();
         const auto &door = doors[link];

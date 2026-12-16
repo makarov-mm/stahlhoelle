@@ -291,7 +291,7 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
         mark.aim(centre + Vec3{0, .012f - floor.distance, 0}, floor.normal);
         mark.y = mark.y * (radius * 5);
         mark.z = mark.z * (radius * 5);
-        scene.place(scene.slots.marks + scene.decalSlot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
+        scene.place(scene.slots.marks + scene.decal_slot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
     }
 }
 
@@ -855,7 +855,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
     Placement mark{.shown = true};
     mark.room = sectorAt(at);
     mark.aim(at, wall.normal);
-    scene.place(scene.slots.marks + scene.decalSlot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
+    scene.place(scene.slots.marks + scene.decal_slot(scene.slots.marks, kMarks, marks_, mark.origin), mark);
     const float incidence = -dot(direction, normal);
     const float remaining = reach - limit;
     if (canBounce && normal.y == 0 && incidence > 0 && incidence < .5f && limit > .02f && remaining > .05f &&

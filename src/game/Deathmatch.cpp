@@ -320,7 +320,7 @@ void Deathmatch::footsteps(Station &s, const Scene &scene, int id, float travell
     if (f.stride < 1.45f)
         return;
     f.stride = std::fmod(f.stride, 1.45f);
-    const auto surface = scene.footSurface(f.feet);
+    const auto surface = scene.foot_surface(f.feet);
     if (surface == StepSurface::Air)
         return;
     if (id)
