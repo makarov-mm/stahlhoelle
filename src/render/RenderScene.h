@@ -25,7 +25,18 @@ struct InstancePose {
 };
 
 struct RenderScene {
+    struct PoseInputs {
+        unsigned revision, brokenLights;
+        std::uint64_t openPods;
+        int room;
+        float time, rotorAngle, machineTime, cableAngle;
+        Vec3 playerEye;
+        std::array<float, doorCapacity> doors;
+        bool operator==(const PoseInputs &) const = default;
+    };
+
     explicit RenderScene(const Scene &scene);
+    [[nodiscard]] PoseInputs poseInputs(const FrameState &state) const;
     std::vector<InstancePose> visibleInstances(const FrameState &state) const;
     // An engaged (possibly empty) span replaces the compute tracer's resident TLAS.
     std::optional<std::span<const InstancePose>> changedSoftwarePoses(const FrameState &);
@@ -36,14 +47,6 @@ struct RenderScene {
 
   private:
     const Scene &level_;
-    struct PoseInputs {
-        unsigned revision;
-        int room;
-        float time, rotorAngle, machineTime;
-        Vec3 playerEye;
-        std::array<float, doorCapacity> doors;
-        bool operator==(const PoseInputs &) const = default;
-    };
     std::optional<PoseInputs> softwareInputs_;
     std::vector<InstancePose> softwarePoses_;
     std::array<unsigned, sector::count + 1> lampOffsets_{};

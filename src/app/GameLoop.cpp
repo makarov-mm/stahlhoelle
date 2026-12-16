@@ -7,6 +7,9 @@
 float GameLoop::interpolation() const { return stepClock / kPhysicsStep; }
 
 StepResult GameLoop::advance(GameSession &session, Scene &scene, Movement move, bool jump, float dt, double skipped) {
+    // Keep both the player and the interpolated camera at the captured instant.
+    if (scene.freezeFx)
+        return StepResult::Playing;
     auto &station = session.station;
     auto &run = session.run;
     auto &player = session.player;

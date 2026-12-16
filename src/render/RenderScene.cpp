@@ -221,10 +221,15 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
     return visible;
 }
 
+RenderScene::PoseInputs RenderScene::poseInputs(const FrameState &state) const {
+    return {state.revision, level_.brokenLights, level_.openPods,   state.room,
+            state.time,     state.rotorAngle,    level_.machineTime, level_.cableAngle,
+            state.playerEye, state.lift};
+}
+
 std::optional<std::span<const InstancePose>> RenderScene::changedSoftwarePoses(const FrameState &state) {
-    // Scene revision covers placements, the pump and the pour. Machines and platforms follow simulation time.
-    const PoseInputs inputs{state.revision, state.room, state.time, state.rotorAngle, level_.machineTime,
-                            state.playerEye, state.lift};
+    // Scene revision covers placements, the pump and the pour. Machines, cables and platforms follow simulation time.
+    const PoseInputs inputs = poseInputs(state);
     if (softwareInputs_ == inputs)
         return {};
     auto poses = visibleInstances(state);

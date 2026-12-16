@@ -401,6 +401,8 @@ bool Station::usePump(const Scene &scene, const CameraView &view) {
 }
 
 void Station::tick(Scene &scene, Vec3 feet, float dt) {
+    if (scene.freezeFx)
+        return;
     if (pourProgress > 0 && pourProgress < 1) {
         pourProgress = std::min(1.f, pourProgress + dt * .65f);
         scene.setPour(pourProgress);
@@ -425,7 +427,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     if (messageLife_ <= 0 && !complete && !dead)
         message.clear();
     sinceShot_ += dt;
-    if (dead && !match && !scene.freezeFx)
+    if (dead && !match)
         effects_.tick(scene, dt);
     if (complete || dead)
         fade = std::min(1.f, fade + dt / kFadeTime);
@@ -447,8 +449,8 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         equip_ = 1.f;
     }
 
-    // Ripples, enemies and items hold still while a path-traced image converges, and after the mission.
-    if (!scene.freezeFx && !complete && (!dead || match)) {
+    // Ripples, enemies and items hold still after the mission.
+    if (!complete && (!dead || match)) {
         elapsed += dt;
         for (auto &platform : scene.lifts) {
             const float cycle = std::fmod(elapsed, 12.f);

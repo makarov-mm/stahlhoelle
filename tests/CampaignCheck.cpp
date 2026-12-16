@@ -1,6 +1,8 @@
 #include "tests/CampaignCheck.h"
 #include "app/CommandLine.h"
 #include "app/Controls.h"
+#include "app/GameLoop.h"
+#include "app/GameSession.h"
 #include "app/GpuHealth.h"
 #include "app/Menu.h"
 #include "app/PhotoMode.h"
@@ -20,6 +22,7 @@
 #include "render/Bvh.h"
 #include "render/Hud.h"
 #ifdef __APPLE__
+#include "platform/macos/Window.h"
 #include "render/metal/TraceScale.h"
 #endif
 #include "storage/Checkpoint.h"
@@ -584,6 +587,45 @@ void checkRicochet() {
     test({1, 0, 0}, Weapon::Shotgun, true, false);
     test({.4f, 0, -1}, Weapon::Nailgun, false, false);
     test({.4f, 0, -1}, Weapon::Thunderbolt, true, false);
+}
+
+void checkFreezeAndReset(Scene &scene) {
+    GameSession session;
+    session.reset(scene);
+    auto &station = session.station;
+    const auto feet = kArrivals[0].feet;
+    session.player.arrive(feet, kArrivals[0].yaw);
+    station.pumpSeconds = 2.f;
+    station.pourProgress = .3f;
+    station.tick(scene, feet, 0);
+    const auto actors = std::span{scene.collision}.subspan(scene.firstMovingBox);
+    const auto active = [](const Box &box) { return box.hi.y > box.lo.y; };
+    require(std::ranges::any_of(actors, active), "No active actors before reset");
+
+    GameLoop loop;
+    const auto revision = scene.revision;
+    const float pump = scene.pump.depth, pour = scene.casting.depth;
+    scene.freezeFx = true;
+    station.tick(scene, feet, kPhysicsStep);
+    require(loop.advance(session, scene, {.advance = 1}, false, 1.5f * kPhysicsStep, 0) == StepResult::Playing &&
+                loop.interpolation() == 0 && session.player.position() == feet,
+            "Frozen capture advanced the player or the physics clock");
+    require(station.pumpSeconds == 2.f && station.pourProgress == .3f && scene.revision == revision &&
+                scene.pump.depth == pump && scene.casting.depth == pour,
+            "Frozen capture advanced the pump or the casting floor");
+    scene.freezeFx = false;
+    require(loop.advance(session, scene, {}, false, kPhysicsStep, 0) == StepResult::Playing &&
+                station.pumpSeconds < 2.f && station.pourProgress > .3f && scene.pump.depth < pump &&
+                scene.casting.depth > pour,
+            "Simulation did not resume after capture");
+
+    scene.freezeFx = true;
+    session.reset(scene);
+    require(!scene.freezeFx && scene.pump.depth == 0 && scene.casting.depth == 0 &&
+                std::ranges::all_of(actors, [](const Box &box) { return box.lo == box.hi && box.hi.y < 0; }),
+            "Reset left frozen simulation, machinery or actor collisions behind");
+    session.station.tick(scene, feet, 0);
+    require(std::ranges::any_of(actors, active), "Reset prevented actors from spawning");
 }
 
 void checkPhysicsAndEffects(Scene &scene) {
@@ -1452,6 +1494,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkRicochet();
+    checkFreezeAndReset(scene);
     checkPhysicsAndEffects(scene);
     {
         TestSlot slot;
@@ -1473,6 +1516,10 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Menu capture resolution ignored");
         Settings cfg;
 #ifdef __APPLE__
+        require(widen("X\xe2Z") == L"X\ufffdZ" && widen("Y\xf0" "AB") == L"Y\ufffdAB" &&
+                    widen("\xe2\x82") == L"\ufffd" && widen("\xf0\x9f\x92\xa1") == L"\U0001f4a1" &&
+                    widen("\xe2\x82\xd0\x96") == L"\ufffd\u0416",
+                "UTF-8 recovery lost a character or mishandled a truncated sequence");
         require(cfg.renderScale == 0 && !cfg.canAdjustAA() && cfg.effectiveAa() == AntiAliasing::Taa &&
                     cfg.change(Settings::Upscaling, 1) && cfg.renderScale == 100 && cfg.canAdjustAA(),
                 "Metal Auto or native selection failed");

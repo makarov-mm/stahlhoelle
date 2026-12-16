@@ -240,7 +240,10 @@ void run(const Options &opt) {
         player.arrive(start.feet, start.yaw);
     }
     GameFeedback feedback;
-    Vec3 lastEye{};
+    Vec3 lastEye{}, lastForward{}, lastUp{};
+    float lastTime = -1.f, lastRotorAngle = -1.f, lastMachineTime = -1.f, lastCableAngle = 0.f;
+    unsigned lastBrokenLights = 0;
+    std::uint64_t lastOpenPods = 0;
     FrameState state{};
     state.flags = (settings.pathTraced ? kPathTraced : 0u) | (opt.clean ? kHudHidden : 0u);
     state.brightness = static_cast<std::uint32_t>(settings.brightness);
@@ -978,7 +981,7 @@ void run(const Options &opt) {
             }
         }
         // ---- Combat ---------------------------------------------------------------
-        if (playing) {
+        if (playing && !scene.freezeFx) {
             if (input.weapon && station.select(static_cast<Weapon>(input.weapon - 1)))
                 sound.play(Cue::MenuMove);
             if (input.wheel != 0 && station.cycleWeapon(input.wheel))
@@ -998,6 +1001,30 @@ void run(const Options &opt) {
         const int room = sectorAt(v.eye);
         feedback.update(sound, station, scene, v, dt, fired, playing, beforePump, beforeLifts);
 
+        // ---- Clocks ----------------------------------------------------------------
+        // Everything animated advances in 60 Hz steps and stands still in Photo Mode or while a still capture converges.
+        // The wave simulation of the intake channel only runs where the channel can be seen.
+        state.waveSteps = 0;
+        if (!scene.freezeFx && playing) {
+            state.playerEye = playerView.eye;
+            waveClock += dt;
+            const unsigned steps = std::min(kMaxAnimationSteps, static_cast<unsigned>(waveClock * kAnimationHz));
+            waveClock -= float(steps) / kAnimationHz;
+            state.time = std::fmod(state.time + float(steps) / kAnimationHz, kAnimationPeriod);
+            state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / kAnimationHz, tau);
+            if (adjoining(room, sector::intake)) {
+                state.waveSteps = steps;
+                stepSplash = std::max(0.f, stepSplash - dt);
+                if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
+                    pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
+                    stepSplash = .31f;
+                }
+                if (fired)
+                    if (const auto target = aimAtPool(scene, v))
+                        pendingSplash = {target->x, target->z, .13f, 0};
+            }
+        }
+
         // ---- Frame state ---------------------------------------------------------
         std::uint32_t photoMask = 0;
         if (photoMode) {
@@ -1009,12 +1036,23 @@ void run(const Options &opt) {
             state.flags &= ~(kPhotoBodyShown | kPhotoHideSelf | kPhotoHud);
         }
         // Anything that changes the picture restarts the path tracer's accumulation.
-        if (length(v.eye - lastEye) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
-            room != state.room || state.revision != scene.revision || (!photoMode && feedback.takingDamage()) ||
-            photoMask != lastPhotoMask)
+        if (length(v.eye - lastEye) > .000001f || length(v.forward - lastForward) > .000001f ||
+            length(v.up - lastUp) > .000001f || input.dx != 0 || input.dy != 0 || state.lift != station.lift ||
+            room != state.room || state.revision != scene.revision || state.time != lastTime ||
+            state.rotorAngle != lastRotorAngle || scene.machineTime != lastMachineTime ||
+            scene.cableAngle != lastCableAngle || scene.brokenLights != lastBrokenLights ||
+            scene.openPods != lastOpenPods || (!photoMode && feedback.takingDamage()) || photoMask != lastPhotoMask)
             render->resetAccumulation();
         lastPhotoMask = photoMask;
         lastEye = v.eye;
+        lastForward = v.forward;
+        lastUp = v.up;
+        lastTime = state.time;
+        lastRotorAngle = state.rotorAngle;
+        lastMachineTime = scene.machineTime;
+        lastCableAngle = scene.cableAngle;
+        lastBrokenLights = scene.brokenLights;
+        lastOpenPods = scene.openPods;
         HudContext{room, playing, photoMode, atPour, atPump, atTerminal}.present(state, session, scene, photo,
                                                                                  noticeLife > 0 ? notice : "");
         state.language = settings.language;
@@ -1067,30 +1105,6 @@ void run(const Options &opt) {
         state.dofFocus = photoMode ? photo.focus : 5.f;
         state.photoSamples = render->samplesPerPixel() + 1u;
         state.photoLens = photoMode ? photo.lensLabel() : "";
-
-        // ---- Clocks ----------------------------------------------------------------
-        // Everything animated advances in 60 Hz steps and stands still while a path-traced image converges.
-        // The wave simulation of the intake channel only runs where the channel can be seen.
-        state.waveSteps = 0;
-        if (!scene.freezeFx && playing) {
-            state.playerEye = playerView.eye;
-            waveClock += dt;
-            const unsigned steps = std::min(kMaxAnimationSteps, static_cast<unsigned>(waveClock * kAnimationHz));
-            waveClock -= float(steps) / kAnimationHz;
-            state.time = std::fmod(state.time + float(steps) / kAnimationHz, kAnimationPeriod);
-            state.rotorAngle = std::fmod(state.rotorAngle + kTurbineSpeed * float(steps) / kAnimationHz, tau);
-            if (adjoining(room, sector::intake)) {
-                state.waveSteps = steps;
-                stepSplash = std::max(0.f, stepSplash - dt);
-                if (player.wading() && (!previouslyWet || (moved > .0001f && stepSplash == 0))) {
-                    pendingSplash = {p.x, p.z, previouslyWet ? .061f : .12f, 0};
-                    stepSplash = .31f;
-                }
-                if (fired)
-                    if (const auto target = aimAtPool(scene, v))
-                        pendingSplash = {target->x, target->z, .13f, 0};
-            }
-        }
 
         // ---- Sound --------------------------------------------------------------------
         SceneryMix sceneryMix{state.time};
@@ -1203,6 +1217,8 @@ void run(const Options &opt) {
                     enterLevel(level);
                     const auto &arrival = kArrivals[level];
                     player.arrive(arrival.feet, arrival.yaw);
+                    // Populate the new level even if the previous capture was frozen.
+                    scene.freezeFx = false;
                     station.tick(scene, player.position(), 0);
                     resetFrameState();
                 } else if (shot >= std::max(opt.cameras.size(), opt.menus.size())) {

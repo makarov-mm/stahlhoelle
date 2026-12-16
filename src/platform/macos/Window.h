@@ -53,4 +53,5 @@ class Window {
     std::wstring loadingText_;
 };
 std::wstring widen(std::string_view text);
+void showError(std::string_view message);
 std::filesystem::path resourceDirectory();

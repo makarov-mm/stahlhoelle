@@ -35,7 +35,7 @@ void Station::updateRig(Scene &scene, Vec3 feet, Vec3 velocity, float dt) {
     swing_ = std::clamp(swing_ + swingRate_ * step, -.72f, .72f);
     scene.cableAngle = swing_;
     const auto &rig = scene.rigs[level()];
-    if (!scene.freezeFx && dt > 0 && !complete && !dead) {
+    if (dt > 0 && !complete && !dead) {
         const auto due = [&](float rate, float phase = 0.f) {
             return std::floor(elapsed * rate + phase) != std::floor((elapsed + dt) * rate + phase);
         };

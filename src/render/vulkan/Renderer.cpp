@@ -1081,11 +1081,15 @@ void Renderer::record(const Frame &frame, std::uint32_t imageIndex, const Camera
             softwareTlasRoot_ = updateSoftwareTlas(commandBuffer, frame, *poses);
         tlasRoot = softwareTlasRoot_;
     } else {
-        const bool relisted = !rtTlasValid_ || state.revision != previous_.revision ||
+        const auto inputs = renderScene_.poseInputs(state);
+        const bool relisted = !rtTlasValid_ || !rtInputs_ || inputs.revision != rtInputs_->revision ||
+                              inputs.brokenLights != rtInputs_->brokenLights ||
+                              inputs.openPods != rtInputs_->openPods ||
                               RenderScene::sectorsInView(state) != RenderScene::sectorsInView(previous_);
-        if (relisted || state.time != previous_.time || state.rotorAngle != previous_.rotorAngle ||
-            state.playerEye != previous_.playerEye || state.lift != previous_.lift)
+        if (relisted || rtInputs_ != inputs) {
             updateScene(commandBuffer, state, relisted);
+            rtInputs_ = inputs;
+        }
         rtTlasValid_ = true;
     }
 

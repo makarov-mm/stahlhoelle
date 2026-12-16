@@ -763,6 +763,7 @@ bool Checkpoint::restore(const fs::path &file, Player &player, Station &station,
         scene.machineTime = s.elapsed;
         scene.setPumpDepth(s.pumpDepth());
         scene.setPour(s.pourProgress);
+        ++scene.revision;
         station = std::move(s);
         player = p;
         return true;

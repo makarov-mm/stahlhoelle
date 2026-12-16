@@ -7,6 +7,8 @@
 #include "platform/macos/Window.h"
 #endif
 #include <algorithm>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <format>
 #include <fstream>
@@ -135,10 +137,34 @@ void Controls::load(const std::filesystem::path &dir) {
     keys_ = keys;
 }
 bool Controls::save(const std::filesystem::path &dir) const {
-    std::ofstream out(dir / "controls.cfg");
+    if (dir.empty())
+        return false;
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec)
+        return false;
+    const auto path = dir / "controls.cfg";
+    static std::atomic_uint64_t serial{};
+    std::filesystem::path tmp;
+    std::ofstream out;
+    do {
+        tmp = path;
+        tmp += std::format(".{}.tmp", serial.fetch_add(1, std::memory_order_relaxed));
+        errno = 0;
+        out.open(tmp, std::ios::binary | std::ios::noreplace);
+    } while (!out && errno == EEXIST);
+    if (!out)
+        return false;
     for (int k : keys_)
         out << k << ' ';
-    return bool(out.flush());
+    out.close();
+    if (out) {
+        std::filesystem::rename(tmp, path, ec);
+        if (!ec)
+            return true;
+    }
+    std::filesystem::remove(tmp, ec);
+    return false;
 }
 std::vector<std::string> Controls::lines() const {
     constexpr std::array labels{"FORWARD", "BACKWARD", "LEFT",       "RIGHT", "MAP",    "WALK",

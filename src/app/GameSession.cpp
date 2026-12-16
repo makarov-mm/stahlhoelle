@@ -6,6 +6,27 @@ void GameSession::reset(Scene &scene) {
     player = Player{};
     station = Station{};
     countedKills = 0;
+    scene.freezeFx = false;
+    scene.brokenLights = 0;
+    scene.openPods = 0;
+    scene.cableAngle = 0;
+    scene.machineTime = 0;
+    scene.rippleClock = 0;
+    scene.setPumpDepth(0);
+    scene.setPour(0);
+    for (auto &platform : scene.lifts) {
+        auto &box = scene.collision[platform.collider];
+        box.lo.x -= platform.shift;
+        box.hi.x -= platform.shift;
+        box.lo.y -= platform.offset;
+        box.hi.y -= platform.offset;
+        platform.offset = platform.delta = platform.shift = platform.stepX = 0;
+    }
+    for (std::size_t i = 0; i < doors.size(); ++i) {
+        Box &panel = scene.collision[scene.doorColliders[i]];
+        panel.lo.y = doors[i].base;
+        panel.hi.y = panel.lo.y + doorHeight;
+    }
     scene.exhibits = {};
     scene.ripples = {};
     scene.rippleHead = 0;
@@ -13,6 +34,9 @@ void GameSession::reset(Scene &scene) {
     scene.activeTerminal = {};
     for (unsigned slot = 0; slot < scene.placements.size(); slot++)
         scene.place(slot, {});
+    // The entire actor roster is hidden, including enemies outside the next tick's level.
+    std::fill(scene.collision.begin() + scene.firstMovingBox, scene.collision.end(), Box{{0, -100, 0}, {0, -100, 0}});
+    ++scene.revision;
 }
 
 void GameSession::start(Scene &scene, Modifier modifier) {

@@ -5,8 +5,8 @@
 #include <cstdint>
 namespace gpu {
 using uint = std::uint32_t;
-struct vec4 { float x,y,z,w; };
-struct uvec4 { uint x,y,z,w; };
+struct alignas(16) vec4 { float x,y,z,w; };
+struct alignas(16) uvec4 { uint x,y,z,w; };
 #define CONSTANT inline constexpr
 #else
 #define CONSTANT const
@@ -103,6 +103,7 @@ struct HudPacket {              // map, ripples and HUD text; rewritten every fr
     uint preview[3600];
     uint showPreview;
     float uiScale;
+    uint hudPad0, hudPad1;
 };
 struct InstanceData {
     vec4 albedo;
@@ -127,8 +128,9 @@ struct BvhInstance {
 static_assert(offsetof(HudPacket, guards) % 16 == 0 &&
               offsetof(HudPacket, lengths) % 16 == 0 &&
               offsetof(HudPacket, text) % 16 == 0 &&
-              offsetof(HudPacket, puffSphere) % 16 == 0,
-              "HUD vectors must start on std430 boundaries");
+              offsetof(HudPacket, puffSphere) % 16 == 0 &&
+              sizeof(HudPacket) % 16 == 0,
+              "HUD vectors and packet size must match std430/MSL 16-byte alignment");
 }
 #endif
 #undef CONSTANT

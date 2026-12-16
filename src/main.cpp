@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
     } catch (const std::exception &error) {
         std::println(stderr, "{}", error.what());
         if (argc == 1)
-            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Stahlhölle", error.what(), nullptr);
+            showError(error.what());
         return 1;
     }
 }

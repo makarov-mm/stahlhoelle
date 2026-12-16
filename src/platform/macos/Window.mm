@@ -21,6 +21,56 @@ NSString *toNSString(std::wstring_view text) {
                                            encoding:NSUTF32LittleEndianStringEncoding];
     return str ?: @"";
 }
+
+// Decodes UTF-8 into Unicode scalar values, replacing malformed byte sequences with U+FFFD.
+std::wstring decodeUtf8(std::string_view text) {
+    std::wstring out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        const auto b0 = static_cast<unsigned char>(text[i]);
+        if (b0 < 0x80u) {
+            out.push_back(static_cast<wchar_t>(b0));
+            ++i;
+            continue;
+        }
+        std::uint32_t cp = 0;
+        std::size_t extra = 0;
+        std::uint32_t minCp = 0;
+        if ((b0 & 0xE0u) == 0xC0u) {
+            cp = b0 & 0x1Fu;
+            extra = 1;
+            minCp = 0x80u;
+        } else if ((b0 & 0xF0u) == 0xE0u) {
+            cp = b0 & 0x0Fu;
+            extra = 2;
+            minCp = 0x800u;
+        } else if ((b0 & 0xF8u) == 0xF0u) {
+            cp = b0 & 0x07u;
+            extra = 3;
+            minCp = 0x10000u;
+        } else {
+            out.push_back(L'\uFFFD');
+            ++i;
+            continue;
+        }
+        // Consume only the prefix. A non-continuation byte starts the next character.
+        ++i;
+        while (extra && i < text.size()) {
+            const auto bk = static_cast<unsigned char>(text[i]);
+            if ((bk & 0xC0u) != 0x80u)
+                break;
+            cp = (cp << 6u) | (bk & 0x3Fu);
+            ++i;
+            --extra;
+        }
+        if (extra || cp < minCp || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) {
+            out.push_back(L'\uFFFD');
+            continue;
+        }
+        out.push_back(static_cast<wchar_t>(cp));
+    }
+    return out;
+}
 } // namespace
 
 struct Window::ProgressSurface {
@@ -38,7 +88,7 @@ std::filesystem::path resourceDirectory() {
         throw std::runtime_error("Cannot locate executable");
     return std::filesystem::canonical(path.c_str()).parent_path().parent_path() / "Resources";
 }
-std::wstring widen(std::string_view text) { return std::filesystem::path(text).wstring(); }
+std::wstring widen(std::string_view text) { return decodeUtf8(text); }
 
 Window::Window(std::wstring_view title, int width, int height, bool hidden, bool startFullscreen)
     : width_(static_cast<unsigned>(width)), height_(static_cast<unsigned>(height)) {
@@ -449,7 +499,17 @@ void Window::endProgress() {
 }
 
 void Window::warnSave(const char *message) const {
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Stahlhölle", message, window_);
+    @autoreleasepool {
+        NSString *safe = toNSString(decodeUtf8(message ? message : ""));
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Stahlhölle", safe.UTF8String, window_);
+    }
+}
+
+void showError(std::string_view message) {
+    @autoreleasepool {
+        NSString *safe = toNSString(decodeUtf8(message));
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Stahlhölle", safe.UTF8String, nullptr);
+    }
 }
 bool Window::confirmRestart(Language language) {
     const auto question = translate("RESTART AND OVERWRITE SAVED PROGRESS?", language);

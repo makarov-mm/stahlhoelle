@@ -98,6 +98,7 @@ class Renderer {
     Buffer tlasInstances_, refitScratch_;
     std::vector<VkAccelerationStructureInstanceKHR> templates_; // one per scene instance, at rest
     FrameState previous_{};                                     // state of the last frame presented
+    std::optional<RenderScene::PoseInputs> rtInputs_;
     CameraView previousView_{};
     bool hasPreviousView_ = false;
     bool rtTlasValid_ = false;

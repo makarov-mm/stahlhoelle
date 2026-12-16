@@ -156,6 +156,7 @@ struct MetalRenderer::Impl {
     NSArray<id<MTLAccelerationStructure>> *visibleMeshes;
     id<MTLTexture> output, accumulation, guide, history[2];
     FrameState previous{};
+    std::optional<RenderScene::PoseInputs> rtInputs;
     CameraView previousView{};
     bool hasPreviousView = false;
     bool rtWorldValid = false;
@@ -359,10 +360,11 @@ bool MetalRenderer::render(const CameraView &view, PixelSize size, FrameState &s
                 r.softwareTlasRoot = r.updateSoftwareTlas(cmd, frame, *poses);
             tlasRoot = r.softwareTlasRoot;
         } else {
-            if (!r.rtWorldValid || !r.world || state.revision != r.previous.revision || state.room != r.previous.room ||
-                state.time != r.previous.time || state.rotorAngle != r.previous.rotorAngle ||
-                state.playerEye != r.previous.playerEye || state.lift != r.previous.lift)
+            const auto inputs = r.renderScene.poseInputs(state);
+            if (!r.rtWorldValid || !r.world || r.rtInputs != inputs) {
                 r.updateWorld(cmd, state);
+                r.rtInputs = inputs;
+            }
             r.rtWorldValid = true;
         }
 
