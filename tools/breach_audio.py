@@ -1,4 +1,4 @@
-"""Synthesize containment-pod glass shatter / fluid gush audio and biomechanical specimen A-07 / A-08 voices."""
+"""Synthesize containment-pod glass shatter / fluid gush audio and bio-engineered mutant A-07 / A-08 voices."""
 
 from __future__ import annotations
 
@@ -140,7 +140,7 @@ def synth_pod_breach(rng: np.random.Generator) -> np.ndarray:
     return y
 
 
-def synth_xenomorph_voice(
+def synth_mutant_voice(
     rng: np.random.Generator,
     *,
     dur: float,
@@ -150,56 +150,55 @@ def synth_xenomorph_voice(
     fm_ratio: float,
     fm_index: float,
     rasp_hz: float,
-    hiss_gain: float,
-    clicks: int = 0,
+    breath_gain: float,
+    snarls: int = 0,
     bite_snap: bool = False,
 ) -> np.ndarray:
     n = int(dur * RATE)
     t = np.arange(n, dtype=np.float64) / RATE
     u = t / max(dur, 1e-4)
 
-    # Pitch contour: sharp predatory rise to peak at u=0.22, then menacing downward shriek
-    rise = np.clip(u / 0.22, 0.0, 1.0)
-    fall = np.clip((u - 0.22) / 0.78, 0.0, 1.0)
-    f0 = np.where(u < 0.22, f_start + (f_peak - f_start) * (rise ** 0.7), f_peak + (f_end - f_peak) * (fall ** 1.15))
-    # Biomechanical vocal vibrato & pharyngeal flutter
-    f0 *= 1.0 + 0.045 * np.sin(math.tau * rasp_hz * t) + 0.022 * np.sin(math.tau * (rasp_hz * 2.37) * t)
+    # Pitch contour: guttural mutant surge to peak, then heavy growling fall
+    rise = np.clip(u / 0.24, 0.0, 1.0)
+    fall = np.clip((u - 0.24) / 0.76, 0.0, 1.0)
+    f0 = np.where(u < 0.24, f_start + (f_peak - f_start) * (rise ** 0.75), f_peak + (f_end - f_peak) * (fall ** 1.10))
+    # Coarse vocal-cord rumble & wet throat rattle
+    f0 *= 1.0 + 0.055 * np.sin(math.tau * rasp_hz * t) + 0.028 * np.sin(math.tau * (rasp_hz * 2.13) * t)
 
     phase0 = np.cumsum(math.tau * f0 / RATE)
     phase_mod = np.cumsum(math.tau * (f0 * fm_ratio) / RATE)
-    env = (1.0 - np.exp(-t * 85.0)) * ((1.0 - u) ** 0.75) * np.exp(-u * 1.35)
+    env = (1.0 - np.exp(-t * 75.0)) * ((1.0 - u) ** 0.70) * np.exp(-u * 1.15)
 
-    # Dual-formant FM metallic alien shriek + sub-harmonic growl
-    carrier1 = np.sin(phase0 + fm_index * env * np.sin(phase_mod))
-    carrier2 = 0.62 * np.sin(phase0 * 2.14 + (fm_index * 0.8) * np.sin(phase_mod * 1.41))
-    sub_growl = 0.42 * np.sin(phase0 * 0.5 + 0.8 * np.sin(math.tau * rasp_hz * 0.5 * t))
+    # Guttural chest roar + distorted throat formant + heavy sub-octave beast growl
+    carrier1 = np.tanh(1.5 * np.sin(phase0 + fm_index * env * np.sin(phase_mod)))
+    carrier2 = 0.55 * np.sin(phase0 * 1.85 + (fm_index * 0.7) * np.sin(phase_mod * 1.25))
+    sub_growl = 0.78 * np.sin(phase0 * 0.5 + 0.9 * np.sin(math.tau * rasp_hz * 0.5 * t))
 
-    # Resonant aspirate hiss modulated by pharyngeal flutter
-    flutter = 0.6 + 0.4 * np.sin(math.tau * rasp_hz * t)
-    hiss = hiss_gain * flutter * bandpass_noise(rng, n, f_end * 1.4, min(11000.0, f_peak * 4.5))
-    wet_throat = 0.30 * bandpass_noise(rng, n, 280.0, 1400.0) * (0.5 + 0.5 * np.sin(math.tau * (rasp_hz * 1.3) * t))
+    flutter = 0.55 + 0.45 * np.sin(math.tau * rasp_hz * t)
+    breath = breath_gain * flutter * bandpass_noise(rng, n, max(160.0, f_end * 0.9), min(6800.0, f_peak * 3.8))
+    wet_throat = 0.46 * bandpass_noise(rng, n, 150.0, 1150.0) * (0.5 + 0.5 * np.sin(math.tau * (rasp_hz * 1.22) * t))
 
-    y = env * (carrier1 + carrier2 + sub_growl + hiss + wet_throat)
+    y = env * (carrier1 + carrier2 + sub_growl + breath + wet_throat)
 
-    # Chitin mandible clicks
-    for k in range(clicks):
-        ct = float(rng.uniform(0.03, dur * 0.78))
-        cn = int(0.022 * RATE)
+    # Wet guttural snarl bursts
+    for _ in range(snarls):
+        ct = float(rng.uniform(0.04, dur * 0.76))
+        cn = int(0.032 * RATE)
         i0 = int(ct * RATE)
         if i0 + cn < n:
             xt = np.arange(cn) / RATE
-            cf = float(rng.uniform(1400.0, 3400.0))
-            y[i0 : i0 + cn] += 0.34 * np.exp(-xt * 190.0) * np.sin(math.tau * cf * xt)
+            cf = float(rng.uniform(320.0, 1150.0))
+            y[i0 : i0 + cn] += 0.30 * np.exp(-xt * 115.0) * np.sin(math.tau * cf * xt)
 
-    # Inner pharyngeal jaw pneumatic snap & flesh slash on attack
+    # Heavy bone-fang jaw crunch & claw slash on attack
     if bite_snap:
-        sn = int(0.09 * RATE)
+        sn = int(0.10 * RATE)
         i0 = min(n - sn - 1, int(0.035 * RATE))
         if i0 >= 0 and sn > 0:
             xt = np.arange(sn) / RATE
-            snap = 0.95 * (1.0 - np.exp(-xt * 2000.0)) * np.exp(-xt * 48.0) * (
-                0.65 * bandpass_noise(rng, sn, 900.0, 7500.0)
-                + 0.55 * np.sin(math.tau * (420.0 * xt - 1400.0 * xt * xt))
+            snap = 0.95 * (1.0 - np.exp(-xt * 1800.0)) * np.exp(-xt * 42.0) * (
+                0.60 * bandpass_noise(rng, sn, 450.0, 5200.0)
+                + 0.65 * np.sin(math.tau * (310.0 * xt - 980.0 * xt * xt))
             )
             y[i0 : i0 + sn] += snap
 
@@ -210,67 +209,67 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=pathlib.Path)
     out_dir = parser.parse_args().output
-    rng = np.random.default_rng(20260708)
+    rng = np.random.default_rng(20261217)
 
     save_wav(out_dir / "pod_breach.wav", synth_pod_breach(rng), peak=0.95)
 
-    # Mature Biomechanical Xenomorph A-07 (deep, terrifying Giger metallic dual-chord shriek)
+    # Mature Brute Mutant A-07 (deep guttural chest roar & wet mutant growl)
     save_wav(
         out_dir / "a07_sight.wav",
-        synth_xenomorph_voice(
-            rng, dur=1.05, f_start=420.0, f_peak=1180.0, f_end=340.0,
-            fm_ratio=1.414, fm_index=3.1, rasp_hz=31.0, hiss_gain=0.65, clicks=5,
+        synth_mutant_voice(
+            rng, dur=1.08, f_start=135.0, f_peak=340.0, f_end=110.0,
+            fm_ratio=1.32, fm_index=2.4, rasp_hz=24.0, breath_gain=0.52, snarls=4,
         ),
     )
     save_wav(
         out_dir / "a07_attack.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.58, f_start=520.0, f_peak=1360.0, f_end=290.0,
-            fm_ratio=1.53, fm_index=3.4, rasp_hz=38.0, hiss_gain=0.72, clicks=3, bite_snap=True,
+        synth_mutant_voice(
+            rng, dur=0.60, f_start=165.0, f_peak=410.0, f_end=120.0,
+            fm_ratio=1.40, fm_index=2.7, rasp_hz=29.0, breath_gain=0.58, snarls=3, bite_snap=True,
         ),
     )
     save_wav(
         out_dir / "a07_pain.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.52, f_start=780.0, f_peak=1480.0, f_end=460.0,
-            fm_ratio=1.62, fm_index=3.6, rasp_hz=44.0, hiss_gain=0.80, clicks=2,
+        synth_mutant_voice(
+            rng, dur=0.54, f_start=230.0, f_peak=490.0, f_end=165.0,
+            fm_ratio=1.48, fm_index=2.9, rasp_hz=34.0, breath_gain=0.62, snarls=2,
         ),
     )
     save_wav(
         out_dir / "a07_death.wav",
-        synth_xenomorph_voice(
-            rng, dur=1.22, f_start=920.0, f_peak=1260.0, f_end=155.0,
-            fm_ratio=1.37, fm_index=3.8, rasp_hz=26.0, hiss_gain=0.78, clicks=6,
+        synth_mutant_voice(
+            rng, dur=1.24, f_start=260.0, f_peak=380.0, f_end=78.0,
+            fm_ratio=1.28, fm_index=3.0, rasp_hz=19.0, breath_gain=0.64, snarls=5,
         ),
     )
 
-    # Juvenile / Larval Chestburster Xenomorph A-08 (higher, vicious razor-sharp shriek & chitter)
+    # Juvenile Feral Ghoul Mutant A-08 (raspy higher feral snarl & screech)
     save_wav(
         out_dir / "a08_sight.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.88, f_start=740.0, f_peak=1960.0, f_end=640.0,
-            fm_ratio=1.47, fm_index=2.8, rasp_hz=48.0, hiss_gain=0.58, clicks=7,
+        synth_mutant_voice(
+            rng, dur=0.90, f_start=290.0, f_peak=760.0, f_end=240.0,
+            fm_ratio=1.38, fm_index=2.3, rasp_hz=38.0, breath_gain=0.50, snarls=5,
         ),
     )
     save_wav(
         out_dir / "a08_attack.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.48, f_start=880.0, f_peak=2150.0, f_end=580.0,
-            fm_ratio=1.58, fm_index=3.0, rasp_hz=54.0, hiss_gain=0.62, clicks=4, bite_snap=True,
+        synth_mutant_voice(
+            rng, dur=0.50, f_start=340.0, f_peak=860.0, f_end=220.0,
+            fm_ratio=1.46, fm_index=2.5, rasp_hz=44.0, breath_gain=0.55, snarls=3, bite_snap=True,
         ),
     )
     save_wav(
         out_dir / "a08_pain.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.44, f_start=1120.0, f_peak=2350.0, f_end=780.0,
-            fm_ratio=1.66, fm_index=3.2, rasp_hz=58.0, hiss_gain=0.68, clicks=3,
+        synth_mutant_voice(
+            rng, dur=0.46, f_start=440.0, f_peak=980.0, f_end=310.0,
+            fm_ratio=1.52, fm_index=2.7, rasp_hz=48.0, breath_gain=0.60, snarls=2,
         ),
     )
     save_wav(
         out_dir / "a08_death.wav",
-        synth_xenomorph_voice(
-            rng, dur=0.98, f_start=1450.0, f_peak=1980.0, f_end=260.0,
-            fm_ratio=1.43, fm_index=3.4, rasp_hz=35.0, hiss_gain=0.70, clicks=5,
+        synth_mutant_voice(
+            rng, dur=1.00, f_start=520.0, f_peak=780.0, f_end=135.0,
+            fm_ratio=1.34, fm_index=2.8, rasp_hz=28.0, breath_gain=0.62, snarls=4,
         ),
     )
 

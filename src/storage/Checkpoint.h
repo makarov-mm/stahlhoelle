@@ -38,9 +38,13 @@ public:
     std::optional<bool> pollSave();
     [[nodiscard]] bool finishSaves();
     [[nodiscard]] bool writable() const;
+    // True for the one live instance that may write to the profile, even while a damaged save is being preserved.
+    [[nodiscard]] bool owned() const;
 
     // Allows a damaged save to be overwritten.
     void confirmNewGame() { preserveDamaged_ = false; }
+    // Renames a damaged save and its backup, so that another game can use the slot without destroying them.
+    bool setAsideDamaged();
 
 private:
     struct Snapshot;

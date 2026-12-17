@@ -66,7 +66,7 @@ void buildLaboratory(Builder &b) {
     shell(b, id, Tile, false);
     const Frame south = wallFrame(id, Side::zHi), west = wallFrame(id, Side::xLo), east = wallFrame(id, Side::xHi);
 
-    // Specimen tanks along the far wall — full interactive Xenomorph bio-containment capsules!
+    // Mutant incubator tanks along the far wall — full interactive bio-containment capsules!
     constexpr std::array kLabCodes{"B-01", "B-02", "B-03", "B-04", "B-05", "B-06"};
     for (int i = 0; i < 6; ++i) {
         const float x = (i < 3 ? 48.f : 64.3f) + static_cast<float>(i % 3) * 5;

@@ -1,6 +1,6 @@
 """Sculpt, rig, UV-bake, and export the 8 beasts, flyers, swimmers, and colossal bosses (`.mdl` `SMD2`) in Blender 5.3+.
 
-Uses Xenomorph-grade anatomical curve/muscle sculpting + Catmull-Clark `SUBSURF` polygonal fins/wings/carapaces
+Uses high-detail anatomical curve/muscle sculpting + Catmull-Clark `SUBSURF` polygonal fins/wings/carapaces
 (zero box/sphere primitives) and full collapsed floor death animations.
 """
 
@@ -232,7 +232,7 @@ def build_fiend(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
     mb, mb_obj = sb.new_metaball("FiendMeta", resolution=0.015)
 
-    # Xenomorph-inspired predatory demon: fused exoskeletal ribcage, negative flank hollows, digitigrade hindlegs, raptorial scythe arms
+    # Hunched mutated predatory demon: fused exoskeletal ribcage, negative flank hollows, digitigrade hindlegs, raptorial scythe arms
     sb.add_meta_ellipsoid(mb, (0.0, 0.72, -0.14), (0.185, 0.145, 0.175), stiffness=2.0)
     sb.add_meta_ellipsoid(mb, (0.0, 1.05, 0.14), (0.275, 0.235, 0.235), rot_euler=(0.46, 0.0, 0.0), stiffness=2.0)
     for k in range(6):
@@ -574,7 +574,7 @@ def build_wizard(out_dir: pathlib.Path) -> None:
     sb.reset_scene()
     mb, mb_obj = sb.new_metaball("WizardMeta", resolution=0.014)
 
-    # Giger airborne manta-wyvern body + ribbed thorax + elongated fanged skull + serpentine stinger tail
+    # Mutated airborne manta-wyvern body + ribbed thorax + fanged beast skull + serpentine stinger tail
     sb.add_meta_ellipsoid(mb, (0.0, 1.15, 0.18), (0.155, 0.155, 0.27), stiffness=2.0)
     for k in range(5):
         rz = 0.30 - k * 0.07

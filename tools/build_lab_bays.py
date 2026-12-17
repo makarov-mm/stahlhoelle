@@ -660,7 +660,7 @@ def build_observer_housing() -> bpy.types.Object:
             0.115, 0.042, OM_SPHINCTER, steps=14, sides=9, corrugation_amp=0.09, corrugation_freq=7.0,
         )
 
-        # 8 heavy hydraulic pistons & curved Giger bone-chitin retaining talons around the eye
+        # 8 heavy hydraulic pistons & curved calcified bone retaining talons around the eye
         if i % 4 == 2:
             add_lathe(
                 bm, mat_layer, (1.46 * ca, 1.46 * sa, -0.45), (0.0, 0.0, 1.0),

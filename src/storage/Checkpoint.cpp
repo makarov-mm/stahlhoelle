@@ -111,12 +111,37 @@ fs::path Checkpoint::userDirectory() {
 #endif
 }
 
-bool Checkpoint::writable() const {
+bool Checkpoint::owned() const {
 #ifdef _WIN32
-    return lock_ && !preserveDamaged_;
+    return lock_ != nullptr;
 #else
-    return lockFd_ >= 0 && !preserveDamaged_;
+    return lockFd_ >= 0;
 #endif
+}
+
+bool Checkpoint::writable() const {
+    return owned() && !preserveDamaged_;
+}
+
+bool Checkpoint::setAsideDamaged() {
+    if (!preserveDamaged_)
+        return true;
+    if (!owned())
+        return false;
+    const auto backup = suffix(file_, L".bak");
+    std::error_code ec;
+    std::wstring ending = L".damaged";
+    for (int n = 2; fs::exists(suffix(file_, ending.c_str()), ec) || fs::exists(suffix(backup, ending.c_str()), ec); ++n)
+        ending = std::format(L".damaged-{}", n);
+    for (const auto &file : {file_, backup}) {
+        if (!fs::exists(file, ec))
+            continue;
+        fs::rename(file, suffix(file, ending.c_str()), ec);
+        if (ec)
+            return false;
+    }
+    preserveDamaged_ = useBackup_ = false;
+    return true;
 }
 
 // Saving and loading walk the same list, so the two cannot drift apart. The level itself is rebuilt on start.

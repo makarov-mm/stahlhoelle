@@ -1638,10 +1638,10 @@ def build_all_humanoids(out_dir: pathlib.Path) -> None:
         ),
     )
 
-    # 8. SHALRATH / VORE MATRIARCH (`shalrath.mdl`, 35 frames) — Giger Biomechanical Arachnid Matriarch!
+    # 8. SHALRATH / VORE MATRIARCH (`shalrath.mdl`, 35 frames) — Mutated Arachnid Matriarch!
     sb.reset_scene()
     mb, mb_obj = sb.new_metaball("ShalrathMeta", resolution=0.015)
-    # Segmented arachnid ovipositor abdomen + ribbed Giger torso + elongated horned alien skull + 4 multi-jointed scythe legs!
+    # Segmented arachnid ovipositor abdomen + ribbed osteoderm torso + horned cranium + 4 multi-jointed scythe legs!
     sb.add_meta_curve(mb, [(0.0, 0.84, -0.04), (0.0, 0.88, -0.26), (0.0, 0.78, -0.54), (0.0, 0.62, -0.72)], 0.22, 0.09, segs=12)
     sb.add_meta_capsule(mb, (0.0, 0.86, 0.0), (0.0, 1.46, 0.08), 0.115, stiffness=2.0)
     sb.add_meta_ellipsoid(mb, (0.0, 1.42, 0.08), (0.185, 0.195, 0.145), stiffness=2.0)
@@ -1649,7 +1649,7 @@ def build_all_humanoids(out_dir: pathlib.Path) -> None:
         ry = 1.48 - k * 0.075
         for s in (-1.0, 1.0):
             sb.add_meta_curve(mb, [(0.0, ry, -0.04), (s * (0.19 - k * 0.012), ry - 0.01, 0.06), (s * 0.03, ry - 0.02, 0.18)], 0.022, 0.015, segs=5)
-    # Elongated Giger skull dome
+    # Swept horned arachnid cranium crest
     sb.add_meta_curve(mb, [(0.0, 1.72, 0.24), (0.0, 1.86, 0.08), (0.0, 1.98, -0.18)], 0.115, 0.055, segs=10)
     sb.add_meta_ellipsoid(mb, (0.0, 1.66, 0.26), (0.075, 0.065, 0.085), stiffness=2.4, negative=True)
 

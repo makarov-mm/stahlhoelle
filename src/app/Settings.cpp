@@ -244,7 +244,11 @@ std::vector<std::string> Settings::menu_lines(int chosen, const RenderCaps &caps
     rows.push_back(entry(MusicVolume, "MUSIC VOLUME", percent(musicVolume)));
     rows.push_back(entry(Fullscreen, "FULL SCREEN", on_off(fullscreen)));
     rows.push_back(entry(Vsync, "VSYNC", on_off(vsync)));
-    rows.push_back(entry(RayTracer, "RAY TRACING", usesComputeBvh(caps) ? "COMPUTE" : "HARDWARE", caps.hardwareRt));
+    rows.push_back(entry(RayTracer, "RAY TRACING",
+                         caps.hardwareRtRetry   ? "HARDWARE (RESTART)"
+                         : usesComputeBvh(caps) ? "COMPUTE"
+                                                : "HARDWARE",
+                         !caps.hardwareRtRetry && (caps.hardwareRt || caps.hardwareRtBlocked)));
     rows.push_back(entry(RenderMode, "RENDER MODE", pathTraced ? "PATH TRACE" : "LIVE RT"));
     rows.push_back(entry(AntiAliasingMode, "ANTI-ALIASING", aaLabel, canAdjustAA()));
     rows.push_back(entry(Upscaling, "UPSCALING", nearest_scale(renderScale)->label));

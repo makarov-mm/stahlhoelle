@@ -9,9 +9,9 @@ The [MIT licence](../LICENSE) covers the project code. Imported works retain the
 | Code | Project MIT notice, including the Promzona contact solver and the shader adaptations named in the notices. |
 | Vorbis decoder | [stb_vorbis.c](../third_party/stb_vorbis.c), distributed under its MIT option. |
 | 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. |
-| 42 SMD2 animated/actor models | Offline Blender generators ([build_weapons_and_items.py](../tools/build_weapons_and_items.py), [build_humanoids.py](../tools/build_humanoids.py), [build_monsters_and_bosses.py](../tools/build_monsters_and_bosses.py), [build_breach_specimens.py](../tools/build_breach_specimens.py)) sculpt, rig and bake all weapons, pickups, enemies, player and capsule breach specimens. |
+| 42 SMD2 animated/actor models | Offline Blender generators ([build_weapons_and_items.py](../tools/build_weapons_and_items.py), [build_humanoids.py](../tools/build_humanoids.py), [build_monsters_and_bosses.py](../tools/build_monsters_and_bosses.py), [build_breach_specimens.py](../tools/build_breach_specimens.py)) sculpt, rig and bake all weapons, pickups, enemies, player and capsule breach mutants. |
 | 111 recorded effects | LibreQuake, BSD 3-Clause. The original metadata identifies at least 24 Freedoom contributions and 5 Blasphemer contributions. Both projects' notices and credits are included. |
-| 9 synthesized breach & specimen effects | [breach_audio.py](../tools/breach_audio.py) synthesizes the containment glass shatter, fluid gush and biomechanical specimen voices offline from oscillators and filtered noise. |
+| 9 synthesized breach & mutant effects | [breach_audio.py](../tools/breach_audio.py) synthesizes the containment glass shatter, fluid gush and lab-grown mutant voices offline from oscillators and filtered noise. |
 | Model palette | [Palette generator](../tools/palette.py) with authored RGB stops. The 256 entries preserve skin indices and the 32 emissive slots. |
 | 10 music tracks | LibreQuake recordings restored from this repository at `4a15c62`. The Ogg tags credit MarkieMusic, Immorpher and Futuretime23 / Ivo Malfa. Verify the terms for each recording before distribution. |
 | 13 scenery loops | The [scenery generator](../tools/scenery.py) synthesizes the loops offline from oscillators and noise. |

@@ -92,6 +92,12 @@ void run(const Options &opt) {
     // Remembers per GPU and driver whether hardware ray tracing worked; a crash in a previous launch shows up here.
     GpuHealth health(saveDir);
     const bool crashedLastTime = health.recover_from_crash();
+    // An error that leaves this function is reported and says nothing about ray tracing. Only a crash keeps the marker.
+    struct ProbeGuard {
+        GpuHealth &health;
+        ~ProbeGuard() { health.end_session(); }
+    } probeGuard{health};
+    bool retryHardwareRt = false; // asked for in the settings; takes effect at the next launch
     std::string notice; // what the menu has to say, for a few seconds
     float noticeLife = 0;
     const auto announce = [&](std::string text) {
@@ -144,14 +150,19 @@ void run(const Options &opt) {
             health.begin_probe(context->deviceKey());
     };
     unsigned probeFrames = 0;
-    // Drops hardware ray tracing for good on this driver and reopens the GPU with the compute tracer.
-    const auto switchToCompute = [&](std::string_view why) {
-        std::println(stderr, "Hardware ray tracing failed ({}); switching to the compute BVH tracer.", why);
-        if (context)
-            health.mark_failed(context->deviceKey());
+    // Reopens the GPU with the compute tracer. A failure of hardware ray tracing is remembered for this driver.
+    const auto switchToCompute = [&](std::string_view why, bool hardwareFailed = true) {
+        if (hardwareFailed) {
+            std::println(stderr, "Hardware ray tracing failed ({}); switching to the compute BVH tracer.", why);
+            if (context)
+                health.mark_failed(context->deviceKey());
+            announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
+        } else {
+            std::println(stderr, "The compute tracer failed ({}); reopening the GPU.", why);
+            health.end_session();
+        }
         openContext(false);
         probeFrames = 0;
-        announce("HARDWARE RT FAILED - COMPUTE TRACER ACTIVE");
     };
     const auto makeRenderer = [&] {
         const auto started = Clock::now();
@@ -163,7 +174,7 @@ void run(const Options &opt) {
         });
         render->setVsync(settings.vsync);
         // The device opened with ray tracing, but its pipeline or structures could not be built.
-        if (render->consumeFallbackNotice()) {
+        if (render->consumeFallbackNotice() && !retryHardwareRt) {
             health.mark_failed(context->deviceKey());
             announce("HARDWARE RT UNAVAILABLE - COMPUTE TRACER ACTIVE");
         }
@@ -180,7 +191,11 @@ void run(const Options &opt) {
     };
     bool smoothCharactersLoaded = true;
     const auto renderCaps = [&] {
-        return RenderCaps{render->hardwareRtAvailable(), ampleVideoMemory(), smoothCharactersLoaded};
+        return RenderCaps{.hardwareRt = render->hardwareRtAvailable(),
+                          .ampleVideoMemory = ampleVideoMemory(),
+                          .smoothCharactersLoaded = smoothCharactersLoaded,
+                          .hardwareRtBlocked = health.hardwareBlocked(context->deviceKey()),
+                          .hardwareRtRetry = retryHardwareRt};
     };
     auto last = Clock::now();
     std::optional<Benchmark> benchmark;
@@ -286,7 +301,7 @@ void run(const Options &opt) {
     GameType pending = GameType::Survival;
     int arenaChoice = 0;
     const auto saveRecords = [&] {
-        if (checkpoint && checkpoint->writable() && !records.save(saveDir))
+        if (checkpoint && checkpoint->owned() && !records.save(saveDir))
             announce("RECORDS COULD NOT BE SAVED");
     };
     const auto showCaptureMenu = [&](Options::MenuPage page) {
@@ -503,6 +518,9 @@ void run(const Options &opt) {
                 other.emplace(slots.folder(slot), rebuild);
             const auto resumed = (other ? *other : *checkpoint).load(player, station, scene);
             if (resumed == Checkpoint::Resume::loaded || resumed == Checkpoint::Resume::backup) {
+                // The resumed game saves itself to the automatic slot: move an unreadable save out of its way.
+                if (!checkpoint->setAsideDamaged())
+                    reportSave(false);
                 resetFrameState();
                 enterLevel(sectors[sectorAt(player.position())].level);
                 session.restored();
@@ -512,6 +530,9 @@ void run(const Options &opt) {
                 begun = true;
                 mode = Mode::Playing;
             } else {
+                // The campaign that is still open needs the automatic slot, too.
+                if (begun && !run.active() && !checkpoint->setAsideDamaged())
+                    reportSave(false);
                 notice =
                     resumed == Checkpoint::Resume::damaged ? "THE SAVED GAME CANNOT BE READ" : "THERE IS NO SAVED GAME";
                 noticeLife = 3;
@@ -532,7 +553,7 @@ void run(const Options &opt) {
             restoreSlot(SaveSlots::quick);
         } else if (canSave && mode == Mode::Playing && input.quickSave) {
             thumbnail();
-            const bool ok = checkpoint->writable() && slots.write(SaveSlots::quick, player, station);
+            const bool ok = checkpoint->owned() && slots.write(SaveSlots::quick, player, station);
             announce(ok ? "QUICK SAVED" : "QUICK SAVE FAILED");
         } else if (mode == Mode::Slots) {
             if (input.back) {
@@ -559,7 +580,7 @@ void run(const Options &opt) {
                 } else if (slots.occupied(chosen) && !slots.confirm)
                     slots.confirm = true;
                 else {
-                    if (canSave && checkpoint->writable() && slots.write(chosen, player, station)) {
+                    if (canSave && checkpoint->owned() && slots.write(chosen, player, station)) {
                         mode = Mode::Menu;
                         selectMenuItem(MenuAction::Load);
                         announce("GAME SAVED");
@@ -741,6 +762,16 @@ void run(const Options &opt) {
             } else if (input.accept && chosen == Settings::kBackRow) {
                 sound.play(Cue::MenuChoose);
                 returnToMenu();
+            } else if ((input.adjust != 0 || input.accept) && chosen == Settings::RayTracer &&
+                       health.hardwareBlocked(context->deviceKey())) {
+                if (health.allow_retry(context->deviceKey())) {
+                    retryHardwareRt = true;
+                    settings.computeBvh = false;
+                    settingsDirty = true;
+                    announce("HARDWARE RT WILL BE TRIED AGAIN AFTER RESTART");
+                } else
+                    announce("COULD NOT SAVE SETTINGS");
+                sound.play(Cue::MenuChoose);
             } else if (input.adjust != 0 || input.accept) {
                 const Settings previous = settings;
                 if (settings.change(chosen, input.adjust, input.accept, renderCaps())) {
@@ -1173,7 +1204,7 @@ void run(const Options &opt) {
             // A lost device or a failing driver on the hardware path: carry on with the compute tracer.
             if (!context->hasHardwareRayTracing())
                 throw;
-            switchToCompute(e.what());
+            switchToCompute(e.what(), !computeTracer);
             makeRenderer();
             window.endProgress();
             resetFrameState();
@@ -1266,5 +1297,4 @@ void run(const Options &opt) {
     saveRecords();
     if (checkpoint)
         reportSave(checkpoint->finishSaves());
-    health.end_session();
 }

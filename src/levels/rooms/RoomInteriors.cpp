@@ -205,7 +205,7 @@ void citadelFixture(Builder &b, const Frame &f, unsigned variant) {
 }
 
 void wallIncubatorBay(Builder &b, const Frame &f, int room, unsigned variant) {
-    // Armoured containment cradle mounted flush against the wall + live Xenomorph incubator pod!
+    // Armoured containment cradle mounted flush against the wall + live mutant incubator pod!
     b.box(Gunmetal, f.at(0, 2.05f, .14f), f.size(2.48f, 4.1f, .24f));
     for (float side : {-1.16f, 1.16f}) {
         b.box(Iron, f.at(side, 2.05f, .34f), f.size(.18f, 4.1f, .44f));

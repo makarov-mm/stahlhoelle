@@ -20,6 +20,8 @@ struct RenderCaps {
     bool hardwareRt = true;
     bool ampleVideoMemory = true;       // room for the subdivided character meshes
     bool smoothCharactersLoaded = true; // what the scene in memory was built with
+    bool hardwareRtBlocked = false;     // hardware RT failed before on this driver; the player may ask for a retry
+    bool hardwareRtRetry = false;       // a retry is due at the next launch
 };
 
 struct Settings {

@@ -1,4 +1,4 @@
-"""Generate the biomechanical incubator specimens (specimen_a07.smdl, specimen_a08.smdl) in Blender 5.3+."""
+"""Generate the bio-engineered incubator mutant models (specimen_a07.smdl, specimen_a08.smdl) in Blender 5.3+."""
 
 from __future__ import annotations
 
@@ -83,14 +83,14 @@ def lz4_compress_block(data: bytes) -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# Material tags used during 3D anatomical / biomechanical texture baking
+# Material tags used during 3D anatomical mutant texture baking
 # ---------------------------------------------------------------------------
-MAT_BODY = 0        # Fused biomechanical Giger body (dome, ribs, muscles, limbs, fingers)
-MAT_EXO_CHITIN = 1  # Sharp dorsal spines, vertebral tail segments & cranial horn-crests
-MAT_CONDUIT = 2     # Corrugated Giger hoses, dorsal chimneys & pharyngeal piston
-MAT_CHROME_TIP = 3  # Metallic-ivory fangs, pharyngeal teeth, talon tips & tail spear-blade
-MAT_UMBILICAL = 4   # Arterial / placental life-support umbilical bio-cable
-MAT_BIO_GLOW = 5    # Embedded bioluminescent neural/sensor nodes (emissive bit 31)
+MAT_BODY = 0        # Mutated hide, hypertrophied musculature, scarred skin & limbs
+MAT_EXO_CHITIN = 1  # Erupted calcified osteoderm plates, spinal thorns & brow horns
+MAT_CONDUIT = 2     # Surgical steel restraint collars, electrode ports & nutrient hoses
+MAT_CHROME_TIP = 3  # Jagged ivory-bone fangs, tusks & curved claw talons
+MAT_UMBILICAL = 4   # Arterial life-support umbilical bio-cable
+MAT_BIO_GLOW = 5    # Bioluminescent mutated eyes & glowing mutagen pustules (emissive bit 31)
 
 
 # ---------------------------------------------------------------------------
@@ -402,7 +402,7 @@ def build_core_mesh_from_metaball(
 
 
 # ---------------------------------------------------------------------------
-# Specimen A-07: Mature Biomechanical Xenomorph Chimera (H.R. Giger / Alien)
+# Specimen A-07: Mature Bio-Engineered Brute Mutant (hunched asymmetric lab mutant)
 # ---------------------------------------------------------------------------
 def build_specimen_a07() -> bpy.types.Object:
     reset_scene()
@@ -412,159 +412,121 @@ def build_specimen_a07() -> bpy.types.Object:
     mb_obj = bpy.data.objects.new("A07MetaObj", mb)
     bpy.context.collection.objects.link(mb_obj)
 
-    # 1. Sleek Continuous Parabolic Xenomorph Dolichocephalic Dome (12 overlapping curve stations = zero bumps!)
-    dome_pts = [
-        (0.0, 0.58, 0.45),
-        (0.0, 0.68, 0.30),
-        (0.0, 0.80, 0.06),
-        (0.0, 0.93, -0.22),
-        (0.0, 1.03, -0.47),
-    ]
-    dome_chain = catmull_rom_chain([Vector(p) for p in dome_pts], 14)
-    for i in range(len(dome_chain) - 1):
-        u = i / (len(dome_chain) - 1)
-        # Sleek torpedo profile: fuller mid-cranium, tapering cleanly to occipital point
-        r = 0.088 + 0.032 * math.sin(u * math.pi * 0.88) - 0.036 * (u ** 2.2)
-        add_meta_capsule(mb, tuple(dome_chain[i]), tuple(dome_chain[i + 1]), r, stiffness=2.0)
-
-    # Snarling maxilla, dropped lower mandible & taut masseter jaw-cables
-    add_meta_capsule(mb, (0.0, 0.56, 0.22), (0.0, 0.55, 0.46), 0.072, stiffness=2.1)
-    add_meta_capsule(mb, (0.0, 0.48, 0.16), (0.0, 0.42, 0.40), 0.056, stiffness=2.1)
+    # 1. Compact Deformed Brachycephalic Mutant Skull (asymmetric swollen cranium, heavy brow, split lower jaw)
+    add_meta_ellipsoid(mb, (0.015, 0.68, 0.14), (0.125, 0.135, 0.145), rot_euler=(0.18, 0.0, -0.08), stiffness=2.0)
+    # Asymmetric swollen right cranial lobe & heavy supraorbital brow ridge
+    add_meta_ellipsoid(mb, (0.055, 0.74, 0.10), (0.092, 0.086, 0.096), stiffness=2.05)
+    add_meta_capsule(mb, (-0.082, 0.69, 0.25), (0.095, 0.70, 0.25), 0.038, stiffness=2.15)
+    # Broad blunt mutant snout / maxilla & split distended lower mandible halves
+    add_meta_capsule(mb, (-0.045, 0.60, 0.20), (0.045, 0.60, 0.29), 0.068, stiffness=2.1)
     for s in (-1.0, 1.0):
-        # Biomechanical cheek tubes & jaw hinge tendons
-        add_meta_capsule(mb, (s * 0.082, 0.60, 0.34), (s * 0.108, 0.72, 0.02), 0.040, stiffness=2.1)
-        add_meta_capsule(mb, (s * 0.076, 0.56, 0.22), (s * 0.064, 0.44, 0.32), 0.033, stiffness=2.2)
-        # Negative carve: lateral Giger cranial flutes & open snarling maw
-        add_meta_ellipsoid(mb, (s * 0.128, 0.76, -0.04), (0.036, 0.038, 0.15), rot_euler=(-0.44, 0.0, 0.0), stiffness=1.9, negative=True)
-    add_meta_ellipsoid(mb, (0.0, 0.49, 0.42), (0.058, 0.046, 0.10), stiffness=2.5, negative=True)
+        # Split cleft lower jaw lobes & heavy masseter jaw muscles
+        add_meta_capsule(mb, (s * 0.068, 0.56, 0.14), (s * 0.046, 0.47, 0.28), 0.045, stiffness=2.1)
+        add_meta_capsule(mb, (s * 0.095, 0.63, 0.15), (s * 0.080, 0.52, 0.22), 0.042, stiffness=2.1)
+        # Deep orbital eye sockets
+        add_meta_ellipsoid(mb, (s * 0.054, 0.665, 0.265), (0.028, 0.024, 0.032), stiffness=2.3, negative=True)
+    # Third asymmetric mutated upper-right ocular pit
+    add_meta_ellipsoid(mb, (0.088, 0.715, 0.235), (0.022, 0.020, 0.026), stiffness=2.3, negative=True)
+    # Gaping oral maw & vertical chin cleft
+    add_meta_ellipsoid(mb, (0.0, 0.535, 0.285), (0.058, 0.046, 0.085), stiffness=2.45, negative=True)
+    add_meta_ellipsoid(mb, (0.0, 0.465, 0.295), (0.018, 0.042, 0.045), stiffness=2.4, negative=True)
 
-    # 2. Biomechanical Neck, Fused Exoskeletal Ribcage, Sternum Keel, Sunken Waist & Pelvis
-    # Fusing the ribs and sternum INTO the Metaball manifold stretches continuous Giger membrane across them!
-    add_meta_capsule(mb, (0.0, 0.34, 0.00), (0.0, 0.60, 0.12), 0.078, stiffness=2.0)
+    # 2. Thick Hunched Trapezius Neck, Asymmetric Hypertrophied Right Shoulder Hump & Muscular Thorax
+    add_meta_capsule(mb, (0.0, 0.36, -0.02), (0.0, 0.60, 0.10), 0.096, stiffness=2.0)
+    # Massive mutagen-swollen dorsal trapezius hump (asymmetric toward +X right bruiser side)
+    add_meta_ellipsoid(mb, (0.065, 0.44, -0.10), (0.185, 0.165, 0.155), rot_euler=(0.25, 0.0, -0.18), stiffness=2.0)
+    add_meta_ellipsoid(mb, (-0.045, 0.39, -0.08), (0.140, 0.135, 0.135), stiffness=2.0)
+
+    # Broad muscular barrel ribcage, pectoral slabs & scarred abdominal core
+    add_meta_ellipsoid(mb, (0.015, 0.22, 0.02), (0.205, 0.215, 0.155), rot_euler=(0.14, 0.0, 0.0), stiffness=2.0)
     for s in (-1.0, 1.0):
-        add_meta_capsule(mb, (s * 0.075, 0.35, 0.06), (s * 0.065, 0.58, 0.16), 0.036, stiffness=2.1)
-        add_meta_capsule(mb, (s * 0.125, 0.34, -0.05), (s * 0.060, 0.64, -0.04), 0.044, stiffness=2.0)
-
-    # Core thorax + central sternum keel + 7 pairs of fused biomechanical ribs
-    add_meta_ellipsoid(mb, (0.0, 0.20, 0.01), (0.165, 0.19, 0.125), rot_euler=(0.14, 0.0, 0.0), stiffness=2.0)
-    add_meta_capsule(mb, (0.0, 0.38, 0.14), (0.0, 0.03, 0.15), 0.028, stiffness=2.2)  # sternum keel
-    for i in range(7):
-        ry = 0.35 - i * 0.050
-        rw = 0.205 - i * 0.012
-        fz = 0.168 - i * 0.008
+        pec_scale = 1.16 if s > 0 else 0.94
+        add_meta_ellipsoid(mb, (s * 0.095, 0.27, 0.11), (0.095 * pec_scale, 0.078 * pec_scale, 0.072), stiffness=2.05)
+    for i in range(5):
+        ry = 0.26 - i * 0.052
+        rw = 0.215 - i * 0.012
         for s in (-1.0, 1.0):
             add_meta_curve(
                 mb,
                 [
-                    (s * 0.03, ry + 0.015, -0.10),
-                    (s * rw, ry - 0.005, 0.01),
-                    (s * (rw * 0.72), ry - 0.025, fz * 0.85),
-                    (s * 0.02, ry - 0.015, fz),
+                    (s * 0.04, ry + 0.01, -0.11),
+                    (s * rw, ry, 0.01),
+                    (s * (rw * 0.72), ry - 0.02, 0.13 - i * 0.006),
                 ],
-                0.021 - i * 0.0008, 0.016, segs=6, stiffness=2.15,
+                0.022, 0.016, segs=5, stiffness=2.1,
             )
 
-    # Gaunt wasp-waist, sunken sub-rib hollow, dorsal spine column & bony iliac pelvis
-    add_meta_capsule(mb, (0.0, 0.42, -0.09), (0.0, -0.34, -0.09), 0.052, stiffness=2.1)  # continuous spine
-    add_meta_capsule(mb, (0.0, 0.08, -0.02), (0.0, -0.28, -0.04), 0.092, stiffness=2.0)
-    add_meta_ellipsoid(mb, (0.0, -0.06, 0.13), (0.092, 0.105, 0.068), stiffness=2.1, negative=True)
-    add_meta_ellipsoid(mb, (0.0, -0.30, -0.05), (0.125, 0.095, 0.102), stiffness=2.0)
+    # Muscular waist, heavy iliac pelvis & short vestigial coccyx (no tail)
+    add_meta_capsule(mb, (0.0, 0.12, -0.01), (0.0, -0.28, -0.03), 0.118, stiffness=2.0)
+    add_meta_ellipsoid(mb, (0.0, -0.05, 0.15), (0.075, 0.095, 0.052), stiffness=2.1, negative=True)
+    add_meta_ellipsoid(mb, (0.0, -0.30, -0.04), (0.155, 0.112, 0.122), stiffness=2.0)
     for s in (-1.0, 1.0):
-        add_meta_capsule(mb, (s * 0.08, -0.24, -0.02), (s * 0.135, -0.31, 0.04), 0.038, stiffness=2.1)  # iliac crests
+        add_meta_capsule(mb, (s * 0.09, -0.24, -0.01), (s * 0.155, -0.32, 0.04), 0.046, stiffness=2.1)
+    # Abdominal surgical nutrient port mound
+    add_meta_capsule(mb, (0.0, -0.04, 0.06), (-0.05, -0.09, 0.16), 0.048, stiffness=2.1)
 
-    # Fused biomechanical umbilical belly-port collar (so the umbilical conduit grows seamlessly from the abdomen!)
-    add_meta_capsule(mb, (0.0, -0.04, 0.05), (-0.06, -0.09, 0.145), 0.046, stiffness=2.1)
-
-    # 3. Seamless Raptorial Arms, Biomechanical Shoulder Ridges & Articulated 4-Fingered Hands
+    # 3. Asymmetric Mutated Bruiser Arms (+X right arm hypertrophied, -X left arm wiry slasher)
     hand_tips: list[tuple[float, Vector, Vector]] = []
     for s in (-1.0, 1.0):
-        ay = 0.05 * s
-        az = -0.03 * s
-        sh = (s * 0.225, 0.31, -0.01)
-        el = (s * 0.42, 0.05 + ay * 0.5, -0.13 + az)
-        wr = (s * 0.33, -0.11 + ay, 0.27 - az)
-        palm = (s * 0.285, -0.165 + ay, 0.335 - az)
+        bulk = 1.22 if s > 0 else 0.96
+        ay = 0.04 * s
+        sh = (s * (0.255 if s > 0 else 0.230), 0.33 + (0.03 if s > 0 else 0.0), -0.02)
+        el = (s * (0.43 if s > 0 else 0.39), 0.05 + ay * 0.5, -0.10)
+        wr = (s * 0.32, -0.13 + ay, 0.26)
+        palm = (s * 0.275, -0.185 + ay, 0.325)
 
-        # Bridge clavicle/scapula -> deltoid pauldron -> upper arm -> forearm -> wrist -> palm (100% connected!)
-        add_meta_capsule(mb, (s * 0.10, 0.33, 0.02), sh, 0.058, stiffness=2.0)
-        add_meta_ellipsoid(mb, sh, (0.082, 0.078, 0.075), stiffness=2.0)
-        # Ridged Giger deltoid crest
-        add_meta_capsule(mb, (s * 0.20, 0.37, 0.01), (s * 0.29, 0.25, -0.03), 0.038, stiffness=2.1)
-        add_meta_capsule(mb, sh, el, 0.056, stiffness=2.0)
-        # Elbow olecranon spur
-        add_meta_capsule(mb, el, (el[0] + s * 0.035, el[1] - 0.02, el[2] - 0.065), 0.026, stiffness=2.1)
-        # Twin-bone biomechanical forearm
-        add_meta_capsule(mb, el, wr, 0.048, stiffness=2.0)
-        add_meta_capsule(mb, (el[0] - s * 0.01, el[1] - 0.028, el[2] - 0.02), (wr[0], wr[1] - 0.022, wr[2] - 0.018), 0.032, stiffness=2.1)
-        add_meta_capsule(mb, wr, palm, 0.042, stiffness=2.0)
-        add_meta_ellipsoid(mb, palm, (0.052, 0.054, 0.036), stiffness=2.1)
+        add_meta_capsule(mb, (s * 0.11, 0.35, 0.01), sh, 0.072 * bulk, stiffness=2.0)
+        add_meta_ellipsoid(mb, sh, (0.098 * bulk, 0.094 * bulk, 0.088 * bulk), stiffness=2.0)
+        add_meta_capsule(mb, sh, el, 0.068 * bulk, stiffness=2.0)
+        add_meta_capsule(mb, el, wr, 0.058 * bulk, stiffness=2.0)
+        add_meta_capsule(mb, wr, palm, 0.048 * bulk, stiffness=2.0)
+        add_meta_ellipsoid(mb, palm, (0.056 * bulk, 0.055, 0.040), stiffness=2.1)
 
-        # Articulated bony metacarpals & finger phalanges (4 fingers + opposable thumb) fused into the palm!
         p_vec = Vector(palm)
-        for idx, spread in enumerate((-0.042, -0.013, 0.013, 0.042)):
-            knuckle = p_vec + Vector((spread * 0.82, -0.032, 0.026))
-            pip = knuckle + Vector((spread * 0.45 - s * 0.022, -0.085 - 0.014 * (idx in (1, 2)), 0.068))
-            dip = pip + Vector((-s * 0.042 + spread * 0.15, -0.072, 0.032))
-            add_meta_capsule(mb, tuple(p_vec), tuple(knuckle), 0.017, stiffness=2.1)
-            add_meta_capsule(mb, tuple(knuckle), tuple(pip), 0.015, stiffness=2.1)
-            add_meta_capsule(mb, tuple(pip), tuple(dip), 0.0125, stiffness=2.1)
+        for idx, spread in enumerate((-0.044, -0.014, 0.014, 0.044)):
+            knuckle = p_vec + Vector((spread * 0.88, -0.032, 0.028))
+            pip = knuckle + Vector((spread * 0.42 - s * 0.020, -0.082 - 0.012 * (idx in (1, 2)), 0.064))
+            dip = pip + Vector((-s * 0.038 + spread * 0.14, -0.068, 0.030))
+            add_meta_capsule(mb, tuple(p_vec), tuple(knuckle), 0.019 * bulk, stiffness=2.1)
+            add_meta_capsule(mb, tuple(knuckle), tuple(pip), 0.016 * bulk, stiffness=2.1)
+            add_meta_capsule(mb, tuple(pip), tuple(dip), 0.013, stiffness=2.1)
             hand_tips.append((s, pip, dip))
 
-        th_k = p_vec + Vector((-s * 0.042, 0.010, 0.018))
-        th_d = th_k + Vector((-s * 0.055, -0.052, 0.052))
-        add_meta_capsule(mb, tuple(p_vec), tuple(th_k), 0.017, stiffness=2.1)
-        add_meta_capsule(mb, tuple(th_k), tuple(th_d), 0.013, stiffness=2.1)
+        th_k = p_vec + Vector((-s * 0.046, 0.010, 0.020))
+        th_d = th_k + Vector((-s * 0.054, -0.050, 0.050))
+        add_meta_capsule(mb, tuple(p_vec), tuple(th_k), 0.019 * bulk, stiffness=2.1)
+        add_meta_capsule(mb, tuple(th_k), tuple(th_d), 0.014, stiffness=2.1)
         hand_tips.append((s, th_k, th_d))
 
-    # 4. Seamless Double-Jointed Digitigrade Hind Legs & Fused Toe Phalanges
+    # 4. Heavy Muscular Mutant Legs Suspended in Stasis
     foot_tips: list[tuple[Vector, Vector]] = []
     for s in (-1.0, 1.0):
-        dy = 0.07 * s
-        hip = (s * 0.115, -0.31, -0.05)
-        knee = (s * 0.24, -0.62 + dy, 0.24)
-        ank = (s * 0.16, -0.97 + dy, -0.16)
-        foot = (s * 0.195, -1.16 + dy, 0.10)
+        dy = 0.06 * s
+        hip = (s * 0.130, -0.31, -0.04)
+        knee = (s * 0.235, -0.66 + dy, 0.20)
+        ank = (s * 0.175, -1.02 + dy, -0.08)
+        foot = (s * 0.195, -1.18 + dy, 0.10)
 
-        add_meta_capsule(mb, (0.0, -0.30, -0.05), hip, 0.068, stiffness=2.0)
-        add_meta_capsule(mb, hip, knee, 0.074, stiffness=2.0)
-        add_meta_capsule(mb, (hip[0], hip[1] - 0.04, hip[2] - 0.03), (knee[0], knee[1] + 0.04, knee[2] - 0.04), 0.048, stiffness=2.1)
-        add_meta_capsule(mb, knee, ank, 0.052, stiffness=2.0)
-        add_meta_capsule(mb, ank, foot, 0.040, stiffness=2.0)
-        add_meta_ellipsoid(mb, foot, (0.046, 0.035, 0.056), stiffness=2.1)
+        add_meta_capsule(mb, (0.0, -0.30, -0.04), hip, 0.078, stiffness=2.0)
+        add_meta_capsule(mb, hip, knee, 0.086, stiffness=2.0)
+        add_meta_capsule(mb, knee, ank, 0.064, stiffness=2.0)
+        add_meta_capsule(mb, ank, foot, 0.048, stiffness=2.0)
+        add_meta_ellipsoid(mb, foot, (0.054, 0.038, 0.064), stiffness=2.1)
 
         f_vec = Vector(foot)
-        for spread in (-0.032, 0.0, 0.032):
-            tk = f_vec + Vector((spread, -0.012, 0.038))
-            td = tk + Vector((spread * 0.35, -0.038, 0.062))
-            add_meta_capsule(mb, tuple(f_vec), tuple(tk), 0.016, stiffness=2.1)
-            add_meta_capsule(mb, tuple(tk), tuple(td), 0.013, stiffness=2.1)
+        for spread in (-0.034, 0.0, 0.034):
+            tk = f_vec + Vector((spread, -0.012, 0.040))
+            td = tk + Vector((spread * 0.35, -0.036, 0.058))
+            add_meta_capsule(mb, tuple(f_vec), tuple(tk), 0.018, stiffness=2.1)
+            add_meta_capsule(mb, tuple(tk), tuple(td), 0.014, stiffness=2.1)
             foot_tips.append((tk, td))
-
-    # Fused dorsal chimney sockets & entire coiled biomechanical whip-tail shaft (100% seamless pelvis-to-tail fusion!)
-    for cx0, cy0, cz0 in ((0.085, 0.34, -0.11), (0.068, 0.16, -0.10)):
-        for s in (-1.0, 1.0):
-            add_meta_capsule(mb, (s * 0.03, cy0, -0.07), (s * cx0, cy0 + 0.04, cz0 - 0.05), 0.036, stiffness=2.1)
-    tail_ctrl = [
-        (0.0, -0.30, -0.07),
-        (0.05, -0.64, -0.34),
-        (0.24, -0.98, -0.38),
-        (0.40, -1.24, -0.12),
-        (0.34, -1.35, 0.24),
-        (0.04, -1.32, 0.42),
-        (-0.22, -1.20, 0.34),
-        (-0.28, -1.03, 0.17),
-    ]
-    add_meta_curve(mb, tail_ctrl, 0.062, 0.018, segs=26, stiffness=2.05)
 
     def sculpt_a07(coords: np.ndarray, _norms: np.ndarray) -> np.ndarray:
         x, y, z = coords[:, 0], coords[:, 1], coords[:, 2]
-        # Keep top elongated dome glass-sleek while sculpting Giger biomech striations on neck, limbs & torso
-        dome_mask = smoothstep_np(0.64, 0.78, y) * smoothstep_np(0.36, 0.10, z)
-        rib_striations = 0.0034 * np.sin(y * 58.0 + np.abs(x) * 20.0 + z * 14.0) * (1.0 - 0.88 * dome_mask)
-        tendons = 0.0032 * (ridged3_np(x * 8.5, y * 8.5, z * 8.5, octaves=3) - 0.32) * (1.0 - 0.80 * dome_mask)
-        # Subtle inner-skull orbital/nasal relief faintly pressed under the front of the translucent dome
-        skull_under = 0.0020 * np.cos(x * 52.0) * dome_mask
-        return (rib_striations + tendons + skull_under).astype(np.float32)
+        muscle_bundles = 0.0036 * np.sin(y * 34.0 + x * 26.0 - z * 16.0)
+        veins = 0.0035 * (ridged3_np(x * 9.0, y * 9.0, z * 9.0, octaves=3) - 0.32)
+        warts = 0.0028 * np.clip(fbm3_np(x * 22.0, y * 22.0, z * 22.0, octaves=3) - 0.52, 0.0, 1.0)
+        return (muscle_bundles + veins + warts).astype(np.float32)
 
     core_obj = build_core_mesh_from_metaball(mb, mb_obj, voxel_size=0.0078, target_faces=14500, sculpt_fn=sculpt_a07)
 
@@ -574,169 +536,126 @@ def build_specimen_a07() -> bpy.types.Object:
     for f in bm.faces:
         f[mat_layer] = MAT_BODY
 
-    # 5. Crisp Biomechanical Add-ons (embedded deeply into the fused sockets so ZERO parts ever float!)
-    # Sleek swept-back lateral cranial ridges & Giger corrugated neck-to-chest conduits
-    for s in (-1.0, 1.0):
+    # 5. Mutated Eyes, Erupted Bone Osteoderms, Surgical Collar, Ulna Blades & Life-Support Hoses
+    # 3 Asymmetric Glowing Mutated Eyes deeply socketed in orbital pits
+    for ex, ey, ez, er in (
+        (-0.052, 0.665, 0.258, 0.016),
+        (0.054, 0.662, 0.260, 0.018),
+        (0.086, 0.714, 0.230, 0.012),
+    ):
         sweep_biomech_tube(
             bm, mat_layer,
-            [
-                (s * 0.088, 0.70, 0.14),
-                (s * 0.155, 0.84, -0.08),
-                (s * 0.165, 0.99, -0.32),
-                (s * 0.110, 1.11, -0.52),
-            ],
-            0.026, 0.003, MAT_EXO_CHITIN, steps=16, sides=9, flatten=0.52, ridge_sharpness=0.55,
-        )
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [
-                (s * 0.095, 0.66, 0.00),
-                (s * 0.195, 0.50, 0.05),
-                (s * 0.215, 0.35, 0.12),
-                (s * 0.125, 0.21, 0.13),
-            ],
-            0.023, 0.018, MAT_CONDUIT, steps=22, sides=10, corrugation_amp=0.17, corrugation_freq=15.0,
-        )
-        # Deeply embedded crimson bio-sensor slit tucked right inside the supraorbital cheek groove
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [(s * 0.080, 0.615, 0.365), (s * 0.096, 0.635, 0.305)],
-            0.0065, 0.0035, MAT_BIO_GLOW, steps=5, sides=7,
+            [(ex, ey, ez - 0.012), (ex, ey, ez + 0.014)],
+            er, er * 0.72, MAT_BIO_GLOW, steps=4, sides=8,
         )
 
-    # 4 Signature Xenomorph Dorsal Chimney Spires + Dorsal Spine Fins
-    chimneys = [
-        (0.075, 0.35, -0.10, 0.185, 0.65, -0.42, 0.036, 0.026),
-        (0.060, 0.17, -0.09, 0.145, 0.38, -0.38, 0.030, 0.021),
+    # Bioluminescent dorsal mutagen pustules blistering out of the swollen back hump
+    for bx, by, bz, br in (
+        (0.10, 0.49, -0.16, 0.030),
+        (0.16, 0.42, -0.12, 0.026),
+        (0.03, 0.38, -0.19, 0.024),
+        (-0.08, 0.43, -0.15, 0.022),
+    ):
+        sweep_biomech_tube(
+            bm, mat_layer,
+            [(bx * 0.85, by - 0.015, bz + 0.02), (bx, by + 0.012, bz - 0.018)],
+            br, br * 0.65, MAT_BIO_GLOW, steps=4, sides=9,
+        )
+
+    # Erupted jagged bone osteoderm spikes on hypertrophied right shoulder, right forearm ulna & spine
+    for sp_pts, r0 in (
+        ([(0.22, 0.38, -0.02), (0.31, 0.48, -0.06), (0.37, 0.56, -0.11)], 0.028),
+        ([(0.28, 0.32, 0.03), (0.38, 0.39, 0.01), (0.44, 0.44, -0.03)], 0.024),
+        ([(0.17, 0.44, -0.08), (0.24, 0.55, -0.15), (0.28, 0.63, -0.21)], 0.022),
+        ([(0.42, 0.06, -0.10), (0.49, 0.02, -0.18), (0.54, -0.03, -0.25)], 0.022),
+    ):
+        sweep_biomech_tube(
+            bm, mat_layer, sp_pts, r0, 0.0025, MAT_EXO_CHITIN, steps=7, sides=7, flatten=0.48, ridge_sharpness=0.55,
+        )
+
+    # Jagged calcified dorsal vertebral ridge plates (no chimneys!)
+    for k in range(9):
+        vy = 0.50 - k * 0.082
+        vz = -0.11 - 0.035 * math.sin(k * 0.35)
+        vx = 0.015 * math.sin(k * 1.1)
+        sweep_biomech_tube(
+            bm, mat_layer,
+            [(vx, vy, vz + 0.025), (vx + 0.008 * ((k % 2) * 2 - 1), vy + 0.035, vz - 0.075)],
+            0.022, 0.003, MAT_EXO_CHITIN, steps=5, sides=6, flatten=0.40,
+        )
+
+    # Heavy Surgical Steel Restraint Collar around the mutant's neck
+    collar_pts = [
+        (0.115 * math.sin(a), 0.52 - 0.025 * math.cos(a), 0.06 + 0.115 * math.cos(a))
+        for a in [math.pi * (-0.85 + 1.70 * i / 12.0) for i in range(13)]
     ]
-    for cx0, cy0, cz0, cx1, cy1, cz1, r0, r1 in chimneys:
-        for s in (-1.0, 1.0):
-            sweep_biomech_tube(
-                bm, mat_layer,
-                [(s * cx0, cy0, cz0), (s * (cx0 + cx1) * 0.52, (cy0 + cy1) * 0.52, (cz0 + cz1) * 0.50), (s * cx1, cy1, cz1)],
-                r0, r1, MAT_CONDUIT, steps=16, sides=10, corrugation_amp=0.13, corrugation_freq=9.0,
-            )
-    for k in range(10):
-        vy = 0.48 - k * 0.078
-        vz = -0.08 - 0.03 * math.sin(k * 0.3)
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [(0.0, vy, vz + 0.02), (0.0, vy + 0.016, vz - 0.045), (0.0, vy + 0.034, vz - 0.090)],
-            0.019, 0.0025, MAT_EXO_CHITIN, steps=6, sides=7, flatten=0.36,
-        )
+    sweep_biomech_tube(bm, mat_layer, collar_pts, 0.024, 0.024, MAT_CONDUIT, steps=16, sides=8, corrugation_amp=0.10, corrugation_freq=10.0)
 
-    # Chrome-Ivory Curved Fangs & Extending Inner Pharyngeal Jaw!
+    # Jagged irregular fangs along upper maxilla and split cleft lower mandibles (no inner piston!)
     for s in (-1.0, 1.0):
-        for k in range(5):
-            u = k / 4.0
-            tx = s * (0.014 + u * 0.052)
-            tz = 0.468 - (u ** 1.5) * 0.085
-            flen = 0.048 - u * 0.015
+        for k in range(4):
+            u = k / 3.0
+            tx = s * (0.016 + u * 0.048)
+            tz = 0.295 - (u ** 1.4) * 0.070
+            flen = 0.044 - u * 0.012
             sweep_biomech_tube(
                 bm, mat_layer,
-                [(tx, 0.535, tz), (tx * 0.96, 0.535 - flen * 0.55, tz + 0.010), (tx * 0.90, 0.535 - flen, tz - 0.005)],
-                0.0085 - u * 0.002, 0.001, MAT_CHROME_TIP, steps=6, sides=7,
+                [(tx, 0.575, tz), (tx * 0.94, 0.575 - flen, tz + 0.004)],
+                0.0085 - u * 0.0018, 0.0012, MAT_CHROME_TIP, steps=5, sides=6,
             )
-            lflen = 0.038 - u * 0.012
-            ltz = 0.418 - (u ** 1.5) * 0.075
+            ltz = 0.285 - (u ** 1.4) * 0.065
+            lflen = 0.042 if k == 1 else 0.030
             sweep_biomech_tube(
                 bm, mat_layer,
-                [(tx * 0.88, 0.435, ltz), (tx * 0.86, 0.435 + lflen * 0.55, ltz + 0.008), (tx * 0.82, 0.435 + lflen, ltz - 0.004)],
-                0.0075 - u * 0.0018, 0.001, MAT_CHROME_TIP, steps=6, sides=7,
-            )
-
-    sweep_biomech_tube(
-        bm, mat_layer,
-        [(0.0, 0.495, 0.25), (0.0, 0.488, 0.38), (0.0, 0.482, 0.485)],
-        0.020, 0.016, MAT_CONDUIT, steps=10, sides=9, corrugation_amp=0.14, corrugation_freq=8.0,
-    )
-    for s in (-1.0, 1.0):
-        for dy in (-0.009, 0.009):
-            sweep_biomech_tube(
-                bm, mat_layer,
-                [(s * 0.012, 0.482 + dy, 0.48), (s * 0.016, 0.482 + dy * 0.7, 0.512), (s * 0.008, 0.482 + dy * 0.3, 0.532)],
-                0.005, 0.0009, MAT_CHROME_TIP, steps=5, sides=6,
+                [(s * (0.022 + u * 0.042), 0.485, ltz), (s * (0.024 + u * 0.040), 0.485 + lflen, ltz + 0.006)],
+                0.0080 - u * 0.0015, 0.0012, MAT_CHROME_TIP, steps=5, sides=6,
             )
 
-    # Curved Razor Talon Tips emerging cleanly out of every fused finger & toe phalanx!
+    # Curved bone talons on hands & feet
     for s, pip, dip in hand_tips:
         tang = (dip - pip).normalized()
-        claw_mid = dip + tang * 0.034 + Vector((-s * 0.014, -0.016, 0.004))
-        claw_tip = claw_mid + tang * 0.028 + Vector((-s * 0.018, -0.024, -0.008))
+        claw_mid = dip + tang * 0.032 + Vector((-s * 0.012, -0.015, 0.004))
+        claw_tip = claw_mid + tang * 0.026 + Vector((-s * 0.016, -0.022, -0.006))
         sweep_biomech_tube(
             bm, mat_layer,
             [tuple(dip - tang * 0.010), tuple(claw_mid), tuple(claw_tip)],
-            0.0115, 0.0012, MAT_CHROME_TIP, steps=7, sides=7, flatten=0.65,
+            0.012, 0.0014, MAT_CHROME_TIP, steps=6, sides=7, flatten=0.65,
         )
 
     for tk, td in foot_tips:
         tang = (td - tk).normalized()
-        c_mid = td + tang * 0.032 + Vector((0.0, -0.016, 0.006))
-        c_tip = c_mid + tang * 0.026 + Vector((0.0, -0.026, -0.010))
+        c_mid = td + tang * 0.030 + Vector((0.0, -0.015, 0.006))
+        c_tip = c_mid + tang * 0.024 + Vector((0.0, -0.022, -0.008))
         sweep_biomech_tube(
             bm, mat_layer,
             [tuple(td - tang * 0.010), tuple(c_mid), tuple(c_tip)],
-            0.012, 0.0013, MAT_CHROME_TIP, steps=7, sides=7, flatten=0.65,
+            0.0125, 0.0015, MAT_CHROME_TIP, steps=6, sides=7, flatten=0.65,
         )
 
-    for s in (-1.0, 1.0):
-        dy = 0.07 * s
-        knee = Vector((s * 0.24, -0.62 + dy, 0.24))
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [tuple(knee + Vector((0, -0.01, 0.01))), tuple(knee + Vector((s * 0.012, 0.025, 0.075))), tuple(knee + Vector((s * 0.016, 0.060, 0.110)))],
-            0.019, 0.002, MAT_EXO_CHITIN, steps=6, sides=7, flatten=0.52,
-        )
-
-    # Dorsal Vertebral Chevron Blades along the fused Whip Tail + Barbed Spear Tip
-    tail_pts = catmull_rom_chain([Vector(p) for p in tail_ctrl], 22)
-    for k in range(2, len(tail_pts) - 1):
-        p = tail_pts[k]
-        tang = (tail_pts[k + 1] - tail_pts[k - 1]).normalized()
-        out = Vector((p.x, 0.0, p.z))
-        out = out.normalized() if out.length > 1e-4 else Vector((0.0, 0.0, -1.0))
-        fin_dir = (out - tang * tang.dot(out)).normalized()
-        sc = 1.0 - 0.52 * (k / len(tail_pts))
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [tuple(p - fin_dir * 0.012), tuple(p + fin_dir * (0.038 * sc) + tang * 0.012), tuple(p + fin_dir * (0.074 * sc) + tang * 0.032)],
-            0.017 * sc, 0.0018, MAT_EXO_CHITIN, steps=5, sides=6, flatten=0.30,
-        )
-    sweep_biomech_tube(
-        bm, mat_layer,
-        [(-0.26, -1.09, 0.23), (-0.28, -1.03, 0.17), (-0.25, -0.90, 0.13), (-0.17, -0.78, 0.18), (-0.10, -0.69, 0.25)],
-        0.024, 0.0015, MAT_CHROME_TIP, steps=12, sides=8, flatten=0.22, ridge_sharpness=0.85,
-    )
-
-    # Top Dorsal Life-Support Conduits (y -> +1.52) & Ventral Umbilical Conduit (emerging from fused belly port!)
+    # Top Surgical Life-Support Nutrient Lines (y -> +1.22) & Ventral Umbilical Feed Tube (y -> -1.32)
     for s in (-1.0, 1.0):
         sweep_biomech_tube(
             bm, mat_layer,
             [
-                (s * 0.095, 0.44, -0.08),
-                (s * 0.30, 0.72, -0.40),
-                (s * 0.28, 1.12, -0.32),
-                (s * 0.21, 1.52, -0.18),
+                (s * 0.105, 0.51, 0.02),
+                (s * 0.26, 0.74, -0.24),
+                (s * 0.24, 0.98, -0.20),
+                (s * 0.18, 1.22, -0.12),
             ],
-            0.028, 0.034, MAT_CONDUIT, steps=24, sides=10, corrugation_amp=0.14, corrugation_freq=20.0,
-        )
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [(s * 0.105, 0.45, -0.09), (s * 0.135, 0.49, -0.14)],
-            0.033, 0.031, MAT_BIO_GLOW, steps=4, sides=10,
+            0.026, 0.032, MAT_CONDUIT, steps=20, sides=10, corrugation_amp=0.12, corrugation_freq=18.0,
         )
 
     sweep_biomech_tube(
         bm, mat_layer,
         [
-            (0.0, -0.03, 0.02),
-            (-0.06, -0.09, 0.13),
-            (-0.20, -0.23, 0.25),
-            (-0.42, -0.58, 0.18),
-            (-0.40, -1.08, -0.06),
-            (-0.26, -1.60, -0.14),
+            (0.0, -0.03, 0.03),
+            (-0.05, -0.09, 0.15),
+            (-0.18, -0.25, 0.24),
+            (-0.34, -0.56, 0.16),
+            (-0.30, -0.96, -0.05),
+            (-0.20, -1.32, -0.11),
         ],
-        0.038, 0.032, MAT_UMBILICAL, steps=30, sides=10, corrugation_amp=0.11, corrugation_freq=18.0,
+        0.036, 0.030, MAT_UMBILICAL, steps=26, sides=10, corrugation_amp=0.10, corrugation_freq=16.0,
     )
 
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
@@ -747,7 +666,7 @@ def build_specimen_a07() -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# Specimen A-08: Curled Embryonic / Chestburster-Stage Xenomorph Chimera
+# Specimen A-08: Curled Juvenile Feral Ghoul Mutant (gnarled lab splice mutant)
 # ---------------------------------------------------------------------------
 def build_specimen_a08() -> bpy.types.Object:
     reset_scene()
@@ -757,113 +676,92 @@ def build_specimen_a08() -> bpy.types.Object:
     mb_obj = bpy.data.objects.new("A08MetaObj", mb)
     bpy.context.collection.objects.link(mb_obj)
 
-    # 1. Smooth Continuous Bulbous-Elongated Embryonic Xenomorph Dome (bowed down toward chest)
-    dome_pts = [
-        (0.0, 0.24, 0.30),
-        (0.0, 0.38, 0.21),
-        (0.0, 0.52, 0.02),
-        (0.0, 0.65, -0.21),
-        (0.0, 0.74, -0.41),
-    ]
-    dome_chain = catmull_rom_chain([Vector(p) for p in dome_pts], 12)
-    for i in range(len(dome_chain) - 1):
-        u = i / (len(dome_chain) - 1)
-        r = 0.082 + 0.052 * math.sin(u * math.pi * 0.75) - 0.035 * (u ** 2.0)
-        add_meta_capsule(mb, tuple(dome_chain[i]), tuple(dome_chain[i + 1]), r, stiffness=2.0)
+    # 1. Bulbous Asymmetric Feral Mutant Cranium (centered over hunched neck, pointed ear pinnae, 4 eyes)
+    add_meta_ellipsoid(mb, (0.0, 0.34, 0.12), (0.118, 0.126, 0.128), rot_euler=(0.24, 0.0, 0.0), stiffness=2.0)
+    add_meta_ellipsoid(mb, (-0.042, 0.41, 0.08), (0.082, 0.078, 0.084), stiffness=2.05)
+    add_meta_ellipsoid(mb, (0.046, 0.39, 0.09), (0.076, 0.074, 0.080), stiffness=2.05)
 
-    # Embryonic snout, tucked lower mandible & shallow lateral ocular hollows (NO floating sensors!)
-    add_meta_capsule(mb, (0.0, 0.28, 0.16), (0.0, 0.19, 0.31), 0.064, stiffness=2.1)
-    add_meta_capsule(mb, (0.0, 0.21, 0.12), (0.0, 0.13, 0.25), 0.048, stiffness=2.1)
+    # Snarling feral muzzle & lower jaw
+    add_meta_capsule(mb, (-0.032, 0.27, 0.18), (0.032, 0.24, 0.27), 0.056, stiffness=2.1)
+    add_meta_capsule(mb, (-0.026, 0.20, 0.15), (0.026, 0.16, 0.24), 0.044, stiffness=2.1)
     for s in (-1.0, 1.0):
-        add_meta_ellipsoid(mb, (s * 0.105, 0.31, 0.25), (0.028, 0.032, 0.036), stiffness=2.1, negative=True)
-    add_meta_ellipsoid(mb, (0.0, 0.16, 0.29), (0.042, 0.028, 0.065), stiffness=2.4, negative=True)
+        # Swept pointed feral mutant ear-crests / pinnae
+        add_meta_capsule(mb, (s * 0.105, 0.35, 0.10), (s * 0.185, 0.43, -0.02), 0.024, stiffness=2.15)
+        # Dual orbital pits per side
+        add_meta_ellipsoid(mb, (s * 0.048, 0.31, 0.235), (0.022, 0.020, 0.025), stiffness=2.3, negative=True)
+        add_meta_ellipsoid(mb, (s * 0.084, 0.335, 0.205), (0.018, 0.017, 0.022), stiffness=2.3, negative=True)
+    add_meta_ellipsoid(mb, (0.0, 0.205, 0.265), (0.044, 0.030, 0.060), stiffness=2.4, negative=True)
 
-    # 2. Tightly Curled C-Shaped Spine, Fused Developing Ribs & Swollen Nutrient Bio-Sac Belly
+    # 2. Hunched C-Curved Feral Spine, Protruding Scapulae & Distended Mutagen Belly Sac
     add_meta_curve(
         mb,
-        [(0.0, 0.32, 0.02), (0.0, 0.14, -0.11), (0.0, -0.10, -0.14), (0.0, -0.30, -0.06), (0.0, -0.42, 0.08)],
-        0.082, 0.066, segs=10, stiffness=2.0,
+        [(0.0, 0.28, 0.05), (0.0, 0.12, -0.10), (0.0, -0.12, -0.13), (0.0, -0.32, -0.06), (0.0, -0.42, 0.04)],
+        0.080, 0.068, segs=10, stiffness=2.0,
     )
-    add_meta_ellipsoid(mb, (0.0, -0.11, 0.03), (0.115, 0.140, 0.110), stiffness=2.0)
+    add_meta_ellipsoid(mb, (0.0, -0.10, 0.03), (0.122, 0.145, 0.118), stiffness=2.0)
+    for s in (-1.0, 1.0):
+        # Sharp protruding mutant shoulder blades
+        add_meta_ellipsoid(mb, (s * 0.085, 0.14, -0.12), (0.042, 0.075, 0.048), rot_euler=(0.2, 0.0, -s * 0.3), stiffness=2.1)
 
-    # 6 pairs of fused embryonic ribs under stretched fetal skin
-    for i in range(6):
-        ry = 0.17 - i * 0.045
+    for i in range(5):
+        ry = 0.15 - i * 0.046
         rw = 0.138 - i * 0.006
         for s in (-1.0, 1.0):
             add_meta_curve(
                 mb,
                 [
-                    (s * 0.02, ry + 0.015, -0.14),
-                    (s * rw, ry - 0.005, -0.03),
-                    (s * (rw * 0.74), ry - 0.022, 0.09),
-                    (s * 0.025, ry - 0.015, 0.125 - i * 0.005),
+                    (s * 0.02, ry + 0.012, -0.13),
+                    (s * rw, ry - 0.004, -0.02),
+                    (s * (rw * 0.75), ry - 0.020, 0.10),
                 ],
                 0.014, 0.010, segs=5, stiffness=2.15,
             )
 
-    # Fused placental umbilical navel mound
-    umb_hub = Vector((-0.03, -0.16, 0.145))
-    add_meta_ellipsoid(mb, (-0.02, -0.14, 0.11), (0.055, 0.058, 0.048), stiffness=2.1)
+    umb_hub = Vector((-0.02, -0.16, 0.145))
+    add_meta_ellipsoid(mb, (-0.02, -0.14, 0.11), (0.054, 0.056, 0.048), stiffness=2.1)
 
-    # 3. Seamless Clasping Embryonic Forelimbs & Articulated Finger Buds
+    # 3. Long Wiry Clawed Ghoul Forelimbs Drawn to Chest
     a08_claws: list[tuple[Vector, Vector]] = []
     for s in (-1.0, 1.0):
-        sh = (s * 0.135, 0.14, -0.07)
-        el = (s * 0.225, -0.04, -0.01)
-        wr = (s * 0.125, 0.04 + 0.025 * s, 0.20)
-        palm = (s * 0.095, 0.045 + 0.025 * s, 0.235)
-        add_meta_capsule(mb, (s * 0.06, 0.15, -0.08), sh, 0.048, stiffness=2.0)
+        sh = (s * 0.145, 0.15, -0.06)
+        el = (s * 0.245, -0.05, -0.01)
+        wr = (s * 0.130, 0.04 + 0.025 * s, 0.20)
+        palm = (s * 0.095, 0.045 + 0.025 * s, 0.238)
+        add_meta_capsule(mb, (s * 0.06, 0.16, -0.07), sh, 0.048, stiffness=2.0)
         add_meta_capsule(mb, sh, el, 0.040, stiffness=2.0)
-        add_meta_capsule(mb, el, wr, 0.033, stiffness=2.0)
-        add_meta_capsule(mb, wr, palm, 0.029, stiffness=2.0)
+        add_meta_capsule(mb, el, wr, 0.034, stiffness=2.0)
+        add_meta_capsule(mb, wr, palm, 0.030, stiffness=2.0)
         p_vec = Vector(palm)
-        for spread in (-0.022, -0.007, 0.008, 0.022):
-            fk = p_vec + Vector((spread * 0.7, 0.006 + spread * 0.2, 0.022))
-            fd = fk + Vector((-s * 0.032, -0.012, 0.034))
-            add_meta_capsule(mb, tuple(p_vec), tuple(fk), 0.011, stiffness=2.1)
-            add_meta_capsule(mb, tuple(fk), tuple(fd), 0.0085, stiffness=2.1)
+        for spread in (-0.024, -0.008, 0.008, 0.024):
+            fk = p_vec + Vector((spread * 0.72, 0.005 + spread * 0.18, 0.024))
+            fd = fk + Vector((-s * 0.032, -0.014, 0.035))
+            add_meta_capsule(mb, tuple(p_vec), tuple(fk), 0.0115, stiffness=2.1)
+            add_meta_capsule(mb, tuple(fk), tuple(fd), 0.009, stiffness=2.1)
             a08_claws.append((fk, fd))
 
-    # 4. Seamless Drawn-Up Fetal Hind-Limbs & Coiled Larval Tail Base
+    # 4. Crouched Fetal Hind-Limbs (NO coiled worm tail!)
     for s in (-1.0, 1.0):
-        hip = (s * 0.09, -0.34, 0.02)
-        knee = (s * 0.19, -0.15 + 0.025 * s, 0.20)
-        ank = (s * 0.135, -0.41 + 0.025 * s, 0.13)
-        foot = (s * 0.105, -0.45 + 0.025 * s, 0.25)
-        add_meta_capsule(mb, (0.0, -0.33, 0.00), hip, 0.050, stiffness=2.0)
-        add_meta_capsule(mb, hip, knee, 0.048, stiffness=2.0)
-        add_meta_capsule(mb, knee, ank, 0.036, stiffness=2.0)
-        add_meta_capsule(mb, ank, foot, 0.029, stiffness=2.0)
+        hip = (s * 0.098, -0.34, 0.01)
+        knee = (s * 0.200, -0.15 + 0.025 * s, 0.20)
+        ank = (s * 0.145, -0.43 + 0.025 * s, 0.11)
+        foot = (s * 0.115, -0.48 + 0.025 * s, 0.24)
+        add_meta_capsule(mb, (0.0, -0.34, -0.01), hip, 0.052, stiffness=2.0)
+        add_meta_capsule(mb, hip, knee, 0.050, stiffness=2.0)
+        add_meta_capsule(mb, knee, ank, 0.038, stiffness=2.0)
+        add_meta_capsule(mb, ank, foot, 0.031, stiffness=2.0)
         f_vec = Vector(foot)
-        for spread in (-0.018, 0.0, 0.018):
-            tk = f_vec + Vector((spread, -0.008, 0.024))
-            td = tk + Vector((spread * 0.25, -0.028, 0.036))
-            add_meta_capsule(mb, tuple(f_vec), tuple(tk), 0.0105, stiffness=2.1)
-            add_meta_capsule(mb, tuple(tk), tuple(td), 0.0085, stiffness=2.1)
+        for spread in (-0.020, 0.0, 0.020):
+            tk = f_vec + Vector((spread, -0.008, 0.026))
+            td = tk + Vector((spread * 0.25, -0.028, 0.038))
+            add_meta_capsule(mb, tuple(f_vec), tuple(tk), 0.011, stiffness=2.1)
+            add_meta_capsule(mb, tuple(tk), tuple(td), 0.0088, stiffness=2.1)
             a08_claws.append((tk, td))
-
-    # Fuse the entire coiled 1.5-turn Chestburster larval tail seamlessly into the embryonic spine & pelvis!
-    larval_tail = [
-        (0.0, -0.36, -0.01),
-        (0.05, -0.53, 0.09),
-        (0.21, -0.67, 0.08),
-        (0.28, -0.71, -0.12),
-        (0.16, -0.69, -0.28),
-        (-0.08, -0.64, -0.26),
-        (-0.21, -0.56, -0.06),
-        (-0.15, -0.49, 0.15),
-        (-0.03, -0.45, 0.22),
-    ]
-    add_meta_curve(mb, larval_tail, 0.056, 0.012, segs=24, stiffness=2.05)
 
     def sculpt_a08(coords: np.ndarray, _norms: np.ndarray) -> np.ndarray:
         x, y, z = coords[:, 0], coords[:, 1], coords[:, 2]
-        head_mask = smoothstep_np(0.22, 0.38, y)
-        suture = -0.0042 * np.exp(-((x / 0.016) ** 2)) * head_mask
-        vessels = 0.0028 * (ridged3_np(x * 10.5, y * 10.5, z * 10.5, octaves=3) - 0.30)
-        somites = 0.0026 * np.sin((y * 1.1 + z * 0.45) * 64.0) * (1.0 - 0.78 * head_mask)
-        return (suture + vessels + somites).astype(np.float32)
+        vessels = 0.0030 * (ridged3_np(x * 11.0, y * 11.0, z * 11.0, octaves=3) - 0.30)
+        folds = 0.0024 * np.sin((y * 1.2 + z * 0.5) * 48.0)
+        return (vessels + folds).astype(np.float32)
 
     core_obj = build_core_mesh_from_metaball(mb, mb_obj, voxel_size=0.0068, target_faces=13000, sculpt_fn=sculpt_a08)
 
@@ -873,47 +771,45 @@ def build_specimen_a08() -> bpy.types.Object:
     for f in bm.faces:
         f[mat_layer] = MAT_BODY
 
-    # 5. Emerging Dorsal Spine Buds & Sharp Larval Tail Tip Spike
-    for k in range(11):
-        vy = 0.26 - k * 0.054
-        vz = -0.12 - 0.06 * math.sin(k * 0.28)
+    # 5. 4 Glowing Mutated Eyes, Dorsal Bone Thorns, Needle Claws & Placental Umbilical Cord
+    for s in (-1.0, 1.0):
         sweep_biomech_tube(
             bm, mat_layer,
-            [(0.0, vy, vz + 0.02), (0.0, vy + 0.015, vz - 0.052)],
-            0.014, 0.002, MAT_EXO_CHITIN, steps=5, sides=6, flatten=0.35,
+            [(s * 0.046, 0.310, 0.224), (s * 0.048, 0.312, 0.246)],
+            0.012, 0.009, MAT_BIO_GLOW, steps=4, sides=7,
+        )
+        sweep_biomech_tube(
+            bm, mat_layer,
+            [(s * 0.080, 0.335, 0.195), (s * 0.084, 0.337, 0.215)],
+            0.009, 0.007, MAT_BIO_GLOW, steps=4, sides=7,
         )
 
-    sweep_biomech_tube(
-        bm, mat_layer,
-        [(-0.11, -0.47, 0.19), (-0.03, -0.45, 0.22), (0.05, -0.42, 0.21)],
-        0.013, 0.0012, MAT_CHROME_TIP, steps=8, sides=7, flatten=0.35,
-    )
+    for k in range(9):
+        vy = 0.22 - k * 0.058
+        vz = -0.12 - 0.04 * math.sin(k * 0.32)
+        sweep_biomech_tube(
+            bm, mat_layer,
+            [(0.0, vy, vz + 0.02), (0.0, vy + 0.022, vz - 0.058)],
+            0.015, 0.0022, MAT_EXO_CHITIN, steps=5, sides=6, flatten=0.38,
+        )
 
-    # Needle-sharp embryonic claw tips, budding fangs & deeply embedded ocular neural nodes
     for fk, fd in a08_claws:
         tang = (fd - fk).normalized()
         sweep_biomech_tube(
             bm, mat_layer,
             [tuple(fd - tang * 0.007), tuple(fd + tang * 0.018 + Vector((0, -0.008, 0.004))), tuple(fd + tang * 0.032 + Vector((0, -0.018, -0.004)))],
-            0.0075, 0.0009, MAT_CHROME_TIP, steps=5, sides=6,
+            0.0078, 0.001, MAT_CHROME_TIP, steps=5, sides=6,
         )
 
     for s in (-1.0, 1.0):
         for k in range(3):
-            tx = s * (0.012 + k * 0.017)
-            tz = 0.295 - k * 0.024
-            sweep_biomech_tube(bm, mat_layer, [(tx, 0.20, tz), (tx * 0.92, 0.168, tz + 0.005)], 0.0055, 0.0008, MAT_CHROME_TIP, steps=4, sides=6)
-        # Embedded directly into the lateral orbital pit wall at x = +-0.078 (never floating!)
-        sweep_biomech_tube(
-            bm, mat_layer,
-            [(s * 0.072, 0.305, 0.235), (s * 0.084, 0.325, 0.195)],
-            0.006, 0.0035, MAT_BIO_GLOW, steps=4, sides=7,
-        )
+            tx = s * (0.011 + k * 0.015)
+            tz = 0.258 - k * 0.020
+            sweep_biomech_tube(bm, mat_layer, [(tx, 0.23, tz), (tx * 0.94, 0.196, tz + 0.004)], 0.0055, 0.0009, MAT_CHROME_TIP, steps=4, sides=6)
 
-    # Branched Placental Umbilical Cord fused into the navel mound + Dorsal Cranial Catheters
     for k in range(5):
         ang = k * (math.tau / 5.0) + 0.3
-        root = Vector((-0.02 + 0.055 * math.cos(ang), -0.13 + 0.062 * math.sin(ang), 0.105))
+        root = Vector((-0.02 + 0.052 * math.cos(ang), -0.13 + 0.058 * math.sin(ang), 0.105))
         sweep_biomech_tube(
             bm, mat_layer,
             [tuple(root), tuple((root + umb_hub) * 0.5 + Vector((0.0, -0.008, 0.018))), tuple(umb_hub)],
@@ -922,12 +818,12 @@ def build_specimen_a08() -> bpy.types.Object:
     base_spine = catmull_rom_chain(
         [
             umb_hub,
-            Vector((-0.16, -0.44, 0.24)),
-            Vector((-0.31, -0.86, 0.12)),
-            Vector((-0.28, -1.26, -0.06)),
-            Vector((-0.21, -1.60, -0.12)),
+            Vector((-0.15, -0.42, 0.22)),
+            Vector((-0.26, -0.78, 0.10)),
+            Vector((-0.24, -1.08, -0.05)),
+            Vector((-0.18, -1.32, -0.11)),
         ],
-        28,
+        26,
     )
     for strand, phase in ((0, 0.0), (1, math.pi)):
         pts_u = []
@@ -946,15 +842,15 @@ def build_specimen_a08() -> bpy.types.Object:
         sweep_biomech_tube(
             bm, mat_layer,
             [
-                (s * 0.065, 0.54, -0.08),
-                (s * 0.23, 0.88, -0.32),
-                (s * 0.20, 1.22, -0.22),
-                (s * 0.15, 1.52, -0.14),
+                (s * 0.060, 0.42, 0.04),
+                (s * 0.19, 0.72, -0.20),
+                (s * 0.17, 0.98, -0.16),
+                (s * 0.13, 1.22, -0.11),
             ],
-            0.017, 0.022, MAT_CONDUIT, steps=20, sides=9, corrugation_amp=0.12, corrugation_freq=18.0,
+            0.016, 0.021, MAT_CONDUIT, steps=18, sides=9, corrugation_amp=0.11, corrugation_freq=16.0,
         )
 
-    rot_y = Matrix.Rotation(math.radians(26.0), 4, "Y")
+    rot_y = Matrix.Rotation(math.radians(22.0), 4, "Y")
     bmesh.ops.transform(bm, matrix=rot_y, verts=bm.verts[:])
 
     bmesh.ops.triangulate(bm, faces=bm.faces[:])
@@ -965,7 +861,7 @@ def build_specimen_a08() -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# UV Unwrapping, Ray-Traced AO + Curvature + Seamless 3D Giger Skin Baking
+# UV Unwrapping, Ray-Traced AO + Curvature + Seamless 3D Mutant Skin Baking
 # ---------------------------------------------------------------------------
 def unwrap_mesh(obj: bpy.types.Object) -> None:
     bpy.context.view_layer.objects.active = obj
@@ -1027,7 +923,7 @@ def compute_vertex_ao_and_curvature(bm: bmesh.types.BMesh) -> tuple[np.ndarray, 
     return ao, curv
 
 
-def bake_biomech_skin(
+def bake_mutant_skin(
     bm: bmesh.types.BMesh,
     mat_layer,
     uv_layer,
@@ -1066,7 +962,6 @@ def bake_biomech_skin(
         p0, p1, p2 = np.array(v0.co, dtype=np.float32), np.array(v1.co, dtype=np.float32), np.array(v2.co, dtype=np.float32)
         n0, n1, n2 = np.array(v0.normal, dtype=np.float32), np.array(v1.normal, dtype=np.float32), np.array(v2.normal, dtype=np.float32)
 
-        # Always seed the 3 UV corners + centroid so sub-texel micro-islands never go unbaked
         for b0, b1, b2, sx, sy in (
             (1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0, (x0 + x1 + x2) / 3.0, (y0 + y1 + y2) / 3.0),
             (1.0, 0.0, 0.0, x0, y0),
@@ -1125,130 +1020,97 @@ def bake_biomech_skin(
         sub_valid[write_mask] = True
 
     px, py, pz = pos_buf[:, :, 0], pos_buf[:, :, 1], pos_buf[:, :, 2]
-    ny = norm_buf[:, :, 1]
 
     fbm_med = fbm3_np(px * 7.5, py * 7.5, pz * 7.5, octaves=4)
-    fbm_fine = fbm3_np(px * 34.0, py * 34.0, pz * 34.0, octaves=3)
-    # Sharp thin branching capillaries (power-sharpened ridged FBM, ZERO blurry camo spots!)
+    fbm_fine = fbm3_np(px * 32.0, py * 32.0, pz * 32.0, octaves=3)
     capillaries = np.clip((ridged3_np(px * 13.0, py * 13.0, pz * 13.0, octaves=3) - 0.38) * 3.0, 0.0, 1.0) ** 1.8
-    giger_ribs = 0.5 + 0.5 * np.sin(py * 64.0 + np.abs(px) * 22.0 + pz * 15.0 + fbm_med * 2.8)
+    muscle_fibers = 0.5 + 0.5 * np.sin(py * 42.0 + px * 24.0 - pz * 16.0 + fbm_med * 2.6)
 
     rgb = np.zeros((h, w, 3), dtype=np.float32)
     height = np.full((h, w), 0.5, dtype=np.float32)
     glow = np.zeros((h, w), dtype=np.uint32)
 
-    # --- Unified H.R. Giger Biomechanical Body Shader (MAT_BODY) ---
-    # Smooth 3D blend into the sleek cranial dome (zero jagged polygon edges!)
     if mature:
-        dome_w = smoothstep_np(0.61 + 0.05 * fbm_med, 0.74, py) * smoothstep_np(-0.35, 0.15, ny + 0.35)
-        # Biomechanical obsidian-chitin base + weathered bone-parchment on convex rib/muscle crests + oxblood deep membrane
-        c_deep = np.array([0.032, 0.036, 0.040], dtype=np.float32)
-        c_viscera = np.array([0.155, 0.026, 0.030], dtype=np.float32)
-        c_chitin = np.array([0.145, 0.158, 0.152], dtype=np.float32)
-        c_bone = np.array([0.44, 0.41, 0.34], dtype=np.float32)
+        # A-07 Mature Brute Mutant: pallid necrotic grey-olive hide, raw livid crimson muscle & calcified bone scars
+        c_deep = np.array([0.075, 0.082, 0.068], dtype=np.float32)
+        c_muscle = np.array([0.26, 0.055, 0.058], dtype=np.float32)
+        c_hide = np.array([0.23, 0.27, 0.20], dtype=np.float32)
+        c_scar = np.array([0.48, 0.49, 0.40], dtype=np.float32)
 
-        # Recessed abdominal / throat / joint crevices show subtle wet dark oxblood viscera
-        visc_w = np.clip((0.55 - ao_buf) * 1.8 + 0.45 * capillaries * smoothstep_np(0.30, -0.25, curv_buf), 0.0, 0.85)
-        base_body = c_deep[None, None, :] * (1.0 - visc_w[:, :, None]) + c_viscera[None, None, :] * visc_w[:, :, None]
+        musc_w = np.clip((0.56 - ao_buf) * 1.7 + 0.52 * capillaries * smoothstep_np(0.28, -0.25, curv_buf), 0.0, 0.88)
+        base_body = c_deep[None, None, :] * (1.0 - musc_w[:, :, None]) + c_muscle[None, None, :] * musc_w[:, :, None]
 
-        # Midtone biomechanical armour & ribbed musculature
-        mid_w = np.clip(0.35 + 0.35 * giger_ribs + 0.25 * fbm_med, 0.0, 1.0) * smoothstep_np(0.15, 0.75, ao_buf)
-        base_body = base_body * (1.0 - mid_w[:, :, None]) + c_chitin[None, None, :] * mid_w[:, :, None]
+        hide_w = np.clip(0.38 + 0.30 * muscle_fibers + 0.26 * fbm_med, 0.0, 1.0) * smoothstep_np(0.14, 0.76, ao_buf)
+        base_body = base_body * (1.0 - hide_w[:, :, None]) + c_hide[None, None, :] * hide_w[:, :, None]
 
-        # Convex bone-chitin ridges (ribs, sternum, spine, knuckles, cheekbones) catch pale Giger bone highlights!
-        bone_w = np.clip(smoothstep_np(0.04, 0.52, curv_buf) * (0.65 + 0.35 * fbm_med) * smoothstep_np(0.25, 0.85, ao_buf), 0.0, 0.92)
-        base_body = base_body * (1.0 - bone_w[:, :, None]) + c_bone[None, None, :] * bone_w[:, :, None]
-
-        # Sleek smoked-translucent Big-Chap cranial carapace with ghostly pale inner human-alien skull near the front!
-        skull_ghost = (
-            smoothstep_np(0.05, 0.40, pz)
-            * (0.55 + 0.45 * np.cos(px * 42.0))
-            * (1.0 - 0.65 * smoothstep_np(0.04, 0.11, np.hypot(np.abs(px) - 0.058, py - 0.69)))
-        )
-        c_dome_dark = np.array([0.055, 0.068, 0.072], dtype=np.float32)
-        c_dome_skull = np.array([0.42, 0.40, 0.34], dtype=np.float32)
-        t_skull = np.clip(0.18 + 0.62 * skull_ghost + 0.22 * smoothstep_np(0.05, 0.45, curv_buf), 0.0, 0.92)
-        dome_col = c_dome_dark[None, None, :] * (1.0 - t_skull[:, :, None]) + c_dome_skull[None, None, :] * t_skull[:, :, None]
-
-        body_col = base_body * (1.0 - dome_w[:, :, None]) + dome_col * dome_w[:, :, None]
-        body_h = (0.44 + 0.24 * giger_ribs + 0.18 * capillaries + 0.12 * fbm_fine) * (1.0 - 0.7 * dome_w) + (0.58 + 0.12 * skull_ghost) * (0.7 * dome_w)
+        scar_w = np.clip(smoothstep_np(0.06, 0.54, curv_buf) * (0.62 + 0.38 * fbm_med) * smoothstep_np(0.25, 0.86, ao_buf), 0.0, 0.90)
+        body_col = base_body * (1.0 - scar_w[:, :, None]) + c_scar[None, None, :] * scar_w[:, :, None]
+        body_h = 0.44 + 0.22 * muscle_fibers + 0.20 * capillaries + 0.14 * fbm_fine
     else:
-        # A-08 Embryonic Chestburster Chimera: smooth translucent pale bone-flesh, dark crimson capillaries & plum-violet sinuses
-        dome_w = smoothstep_np(0.24 + 0.04 * fbm_med, 0.37, py)
+        # A-08 Juvenile Feral Ghoul Mutant: mottled bruised ash-lavender skin, purple-crimson veins & pale bone ridges
         sac_w = smoothstep_np(0.08, -0.06, py) * smoothstep_np(-0.34, -0.18, py) * smoothstep_np(-0.04, 0.08, pz)
 
-        c_flesh_deep = np.array([0.13, 0.038, 0.068], dtype=np.float32)
-        c_flesh_mid = np.array([0.36, 0.24, 0.26], dtype=np.float32)
-        c_bone_pale = np.array([0.58, 0.51, 0.47], dtype=np.float32)
-        c_vein = np.array([0.17, 0.018, 0.038], dtype=np.float32)
+        c_flesh_deep = np.array([0.14, 0.052, 0.095], dtype=np.float32)
+        c_flesh_mid = np.array([0.37, 0.28, 0.34], dtype=np.float32)
+        c_bone_pale = np.array([0.58, 0.52, 0.48], dtype=np.float32)
+        c_vein = np.array([0.21, 0.024, 0.070], dtype=np.float32)
 
-        t_mid = np.clip(0.38 + 0.35 * fbm_med + 0.22 * giger_ribs, 0.0, 1.0) * smoothstep_np(0.12, 0.72, ao_buf)
+        t_mid = np.clip(0.40 + 0.35 * fbm_med + 0.20 * muscle_fibers, 0.0, 1.0) * smoothstep_np(0.12, 0.72, ao_buf)
         base_body = c_flesh_deep[None, None, :] * (1.0 - t_mid[:, :, None]) + c_flesh_mid[None, None, :] * t_mid[:, :, None]
 
-        # Emerging embryonic ribs, knuckles & brow ridges
-        bone_w = np.clip(smoothstep_np(0.05, 0.50, curv_buf) * smoothstep_np(0.25, 0.85, ao_buf), 0.0, 0.88)
+        bone_w = np.clip(smoothstep_np(0.06, 0.50, curv_buf) * smoothstep_np(0.25, 0.85, ao_buf), 0.0, 0.86)
         base_body = base_body * (1.0 - bone_w[:, :, None]) + c_bone_pale[None, None, :] * bone_w[:, :, None]
 
-        # Translucent embryonic dome with dark venous sinuses beneath pearlescent membrane
-        c_dome_sinus = np.array([0.14, 0.055, 0.13], dtype=np.float32)
-        c_dome_pearl = np.array([0.56, 0.49, 0.51], dtype=np.float32)
-        t_pearl = np.clip(0.76 - 0.62 * capillaries + 0.16 * fbm_med, 0.12, 0.95)
-        dome_col = c_dome_sinus[None, None, :] * (1.0 - t_pearl[:, :, None]) + c_dome_pearl[None, None, :] * t_pearl[:, :, None]
-
-        body_col = base_body * (1.0 - dome_w[:, :, None]) + dome_col * dome_w[:, :, None]
-        # Crisp branching subcutaneous blood capillaries across embryonic abdomen & limbs
-        vein_strength = capillaries * (0.45 + 0.45 * sac_w) * (1.0 - 0.4 * bone_w)
-        body_col = body_col * (1.0 - vein_strength[:, :, None]) + c_vein[None, None, :] * vein_strength[:, :, None]
-        body_h = 0.46 + 0.20 * giger_ribs + 0.22 * vein_strength + 0.10 * fbm_fine
+        vein_strength = capillaries * (0.48 + 0.42 * sac_w) * (1.0 - 0.35 * bone_w)
+        body_col = base_body * (1.0 - vein_strength[:, :, None]) + c_vein[None, None, :] * vein_strength[:, :, None]
+        body_h = 0.45 + 0.20 * muscle_fibers + 0.23 * vein_strength + 0.12 * fbm_fine
 
     m = mat_buf == MAT_BODY
     rgb[m] = body_col[m]
     height[m] = body_h[m]
 
-    # 1. Exoskeletal Spines, Vertebral Tail & Cranial Crests (matched dark chitin -> weathered bone ridges!)
+    # 1. Erupted Calcified Osteoderm Spikes & Dorsal Bone Thorns
     m = mat_buf == MAT_EXO_CHITIN
-    exo_lo = np.array([0.07, 0.078, 0.076] if mature else [0.18, 0.12, 0.14], dtype=np.float32)
-    exo_hi = np.array([0.48, 0.45, 0.37] if mature else [0.58, 0.52, 0.47], dtype=np.float32)
-    t_exo = np.clip(0.28 + 0.32 * fbm_med + 0.52 * smoothstep_np(-0.05, 0.55, curv_buf), 0.0, 1.0)
+    exo_lo = np.array([0.19, 0.17, 0.13] if mature else [0.22, 0.16, 0.18], dtype=np.float32)
+    exo_hi = np.array([0.65, 0.60, 0.48] if mature else [0.62, 0.56, 0.50], dtype=np.float32)
+    t_exo = np.clip(0.30 + 0.30 * fbm_med + 0.52 * smoothstep_np(-0.05, 0.55, curv_buf), 0.0, 1.0)
     rgb[m] = (exo_lo[None, None, :] * (1.0 - t_exo[:, :, None]) + exo_hi[None, None, :] * t_exo[:, :, None])[m]
-    height[m] = (0.48 + 0.30 * t_exo + 0.12 * fbm_fine)[m]
+    height[m] = (0.50 + 0.30 * t_exo + 0.12 * fbm_fine)[m]
 
-    # 2. Corrugated Giger Biomechanical Conduits & Dorsal Chimneys (dark wet gunmetal-slate)
+    # 2. Surgical Steel Restraint Collars & Nutrient Catheter Hoses
     m = mat_buf == MAT_CONDUIT
     rings = 0.5 + 0.5 * np.sin((px * 18.0 + py * 46.0 + pz * 28.0) * 2.4)
-    cond_lo = np.array([0.038, 0.045, 0.050], dtype=np.float32)
-    cond_hi = np.array([0.26, 0.29, 0.30], dtype=np.float32)
-    t_cond = np.clip(0.22 + 0.48 * rings + 0.35 * smoothstep_np(0.0, 0.5, curv_buf), 0.0, 1.0)
+    cond_lo = np.array([0.055, 0.062, 0.068], dtype=np.float32)
+    cond_hi = np.array([0.30, 0.33, 0.35], dtype=np.float32)
+    t_cond = np.clip(0.24 + 0.46 * rings + 0.34 * smoothstep_np(0.0, 0.5, curv_buf), 0.0, 1.0)
     rgb[m] = (cond_lo[None, None, :] * (1.0 - t_cond[:, :, None]) + cond_hi[None, None, :] * t_cond[:, :, None])[m]
-    height[m] = (0.32 + 0.50 * rings + 0.08 * fbm_fine)[m]
+    height[m] = (0.34 + 0.48 * rings + 0.08 * fbm_fine)[m]
 
-    # 3. Chrome-Ivory Fangs, Inner Jaw Teeth, Talon Tips & Tail Spear-Blade
+    # 3. Bone-Ivory Fangs & Hooked Claw Talons
     m = mat_buf == MAT_CHROME_TIP
-    tip_lo = np.array([0.18, 0.18, 0.17], dtype=np.float32)
-    tip_hi = np.array([0.74, 0.74, 0.70], dtype=np.float32)
+    tip_lo = np.array([0.24, 0.21, 0.17], dtype=np.float32)
+    tip_hi = np.array([0.78, 0.74, 0.64], dtype=np.float32)
     t_tip = np.clip(0.45 + 0.25 * fbm_fine + 0.38 * smoothstep_np(0.0, 0.55, curv_buf), 0.0, 1.0)
     rgb[m] = (tip_lo[None, None, :] * (1.0 - t_tip[:, :, None]) + tip_hi[None, None, :] * t_tip[:, :, None])[m]
     height[m] = (0.60 + 0.24 * fbm_fine)[m]
 
-    # 4. Dark Arterial / Placental Umbilical Bio-Cable
+    # 4. Arterial Life-Support Umbilical Bio-Cable
     m = mat_buf == MAT_UMBILICAL
-    umb_lo = np.array([0.085, 0.018, 0.024], dtype=np.float32)
-    umb_hi = np.array([0.30, 0.068, 0.082], dtype=np.float32)
+    umb_lo = np.array([0.095, 0.022, 0.028], dtype=np.float32)
+    umb_hi = np.array([0.33, 0.075, 0.090], dtype=np.float32)
     t_umb = np.clip(0.28 + 0.48 * capillaries + 0.28 * smoothstep_np(0.0, 0.5, curv_buf), 0.0, 1.0)
     rgb[m] = (umb_lo[None, None, :] * (1.0 - t_umb[:, :, None]) + umb_hi[None, None, :] * t_umb[:, :, None])[m]
     height[m] = (0.42 + 0.38 * capillaries + 0.10 * fbm_fine)[m]
 
-    # Physical multi-ray Ambient Occlusion & cavity self-shadowing
     cavity_shade = np.clip(0.26 + 0.74 * ao_buf, 0.14, 1.0) * np.clip(1.0 + 0.18 * curv_buf, 0.76, 1.15)
     rgb *= cavity_shade[:, :, None]
 
-    # 5. Bioluminescent Neural / Optic Sensor Slits (fullbright bit 31 = 1)
+    # 5. Bioluminescent Mutated Eyes & Mutagen Pustules (fullbright bit 31 = 1)
     m = mat_buf == MAT_BIO_GLOW
-    rgb[m] = np.array([0.95, 0.11, 0.07] if mature else [0.96, 0.38, 0.14], dtype=np.float32)
-    height[m] = 0.82
+    rgb[m] = np.array([0.32, 0.96, 0.34] if mature else [0.98, 0.42, 0.12], dtype=np.float32)
+    height[m] = 0.84
     glow[m] = np.uint32(1)
 
-    # Seam gutter dilation across all remaining empty texels so 4x4 B-spline taps in hit.glsl are 100% seam-free
     for _ in range(16):
         empty = ~valid
         if not np.any(empty):
@@ -1273,7 +1135,7 @@ def bake_biomech_skin(
         valid[fill] = True
 
     if not np.all(valid):
-        rgb[~valid] = np.array([0.08, 0.08, 0.08], dtype=np.float32)
+        rgb[~valid] = np.array([0.12, 0.12, 0.11], dtype=np.float32)
         height[~valid] = 0.5
 
     srgb = np.clip(np.power(np.clip(rgb, 0.0, 1.0), 1.0 / 2.2) * 255.0 + 0.5, 0.0, 255.0).astype(np.uint32)
@@ -1301,7 +1163,7 @@ def export_smdl(obj: bpy.types.Object, out_path: pathlib.Path, tex_size: int, ma
         raise RuntimeError("Missing mat_id or active UV layer")
 
     vert_ao, vert_curv = compute_vertex_ao_and_curvature(bm)
-    texels = bake_biomech_skin(bm, mat_layer, uv_layer, vert_ao, vert_curv, tex_size=tex_size, mature=mature)
+    texels = bake_mutant_skin(bm, mat_layer, uv_layer, vert_ao, vert_curv, tex_size=tex_size, mature=mature)
 
     vert_map: dict[tuple[int, int, int], int] = {}
     positions: list[tuple[float, float, float]] = []
@@ -1401,126 +1263,18 @@ def export_smdl(obj: bpy.types.Object, out_path: pathlib.Path, tex_size: int, ma
     return tex_arr.tobytes(), tex_size, v_count
 
 
-# ---------------------------------------------------------------------------
-# Multi-angle Cycles turnaround contact-sheet renderer (full body framing)
-# ---------------------------------------------------------------------------
-def render_preview(obj: bpy.types.Object, tex_bytes: bytes, tex_size: int, mature: bool, out_png: pathlib.Path) -> None:
-    tex_u32 = np.frombuffer(tex_bytes, dtype="<u4").reshape((tex_size, tex_size))
-    r = ((tex_u32 & 0xFF).astype(np.float32)) / 255.0
-    g = (((tex_u32 >> 8) & 0xFF).astype(np.float32)) / 255.0
-    b = (((tex_u32 >> 16) & 0xFF).astype(np.float32)) / 255.0
-    h_map = (((tex_u32 >> 24) & 0x7F).astype(np.float32)) / 127.0
-    rgba = np.stack([r, g, b, np.ones_like(r)], axis=-1)
-    h_rgba = np.stack([h_map, h_map, h_map, np.ones_like(h_map)], axis=-1)
-
-    img = bpy.data.images.new("BakedSkin", width=tex_size, height=tex_size, alpha=False)
-    img.pixels.foreach_set(rgba.ravel())
-    h_img = bpy.data.images.new("BakedHeight", width=tex_size, height=tex_size, alpha=False)
-    h_img.colorspace_settings.name = "Non-Color"
-    h_img.pixels.foreach_set(h_rgba.ravel())
-
-    mat = bpy.data.materials.new("PreviewMat")
-    nt = mat.node_tree
-    nt.nodes.clear()
-    out_node = nt.nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.inputs["Roughness"].default_value = 0.24
-    bsdf.inputs["Coat Weight"].default_value = 0.45  # wet bio-gel sheen
-    bsdf.inputs["Coat Roughness"].default_value = 0.12
-
-    tex_node = nt.nodes.new("ShaderNodeTexImage")
-    tex_node.image = img
-    h_node = nt.nodes.new("ShaderNodeTexImage")
-    h_node.image = h_img
-    bump_node = nt.nodes.new("ShaderNodeBump")
-    bump_node.inputs["Strength"].default_value = 0.35
-    bump_node.inputs["Distance"].default_value = 0.015
-
-    nt.links.new(tex_node.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(h_node.outputs["Color"], bump_node.inputs["Height"])
-    nt.links.new(bump_node.outputs["Normal"], bsdf.inputs["Normal"])
-    nt.links.new(bsdf.outputs["BSDF"], out_node.inputs["Surface"])
-    obj.data.materials.clear()
-    obj.data.materials.append(mat)
-
-    rot_x90 = Matrix.Rotation(math.radians(90.0), 4, "X")
-    copies = [obj]
-    offsets = [-1.55, 0.0, 1.55] if mature else [-1.25, 0.0, 1.25]
-    yaws = [0.0, -38.0, -84.0]
-    for _ in range(1, 3):
-        dup = obj.copy()
-        dup.data = obj.data
-        bpy.context.collection.objects.link(dup)
-        copies.append(dup)
-    for k, c_obj in enumerate(copies):
-        c_obj.matrix_world = (
-            Matrix.Translation((offsets[k], 0.0, 0.0))
-            @ Matrix.Rotation(math.radians(yaws[k]), 4, "Z")
-            @ rot_x90
-        )
-
-    def add_light(name: str, loc: tuple[float, float, float], color: tuple[float, float, float], energy: float, size: float) -> None:
-        ld = bpy.data.lights.new(name, type="AREA")
-        ld.color = color
-        ld.energy = energy
-        ld.size = size
-        lo = bpy.data.objects.new(name, ld)
-        bpy.context.collection.objects.link(lo)
-        lo.location = loc
-        lo.rotation_euler = (Vector((0.0, 0.0, -0.1)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
-
-    if mature:
-        add_light("PodTop", (0.0, -2.0, 2.3), (0.35, 1.0, 0.86), 340.0, 2.4)
-        add_light("PodBottomRim", (0.0, 1.8, -1.9), (0.12, 1.0, 0.82), 300.0, 2.2)
-    else:
-        add_light("PodTop", (0.0, -2.0, 2.1), (0.68, 0.42, 1.0), 320.0, 2.4)
-        add_light("PodBottomRim", (0.0, 1.8, -1.8), (0.55, 0.22, 1.0), 280.0, 2.2)
-    add_light("GalleryFill", (-1.8, -3.8, 0.7), (1.0, 0.96, 0.90), 360.0, 3.2)
-
-    world = bpy.data.worlds.new("DarkLab")
-    bg = world.node_tree.nodes.get("Background")
-    if bg:
-        bg.inputs[0].default_value = (0.012, 0.022, 0.026, 1.0) if mature else (0.018, 0.012, 0.028, 1.0)
-        bg.inputs[1].default_value = 1.0
-    bpy.context.scene.world = world
-
-    cam_data = bpy.data.cameras.new("Cam")
-    cam_data.lens = 50.0
-    cam_obj = bpy.data.objects.new("Cam", cam_data)
-    bpy.context.collection.objects.link(cam_obj)
-    z_center = -0.10 if mature else -0.12
-    cam_obj.location = (0.0, -5.85 if mature else -4.95, z_center)
-    cam_obj.rotation_euler = (Vector((0.0, 0.0, z_center)) - cam_obj.location).to_track_quat("-Z", "Y").to_euler()
-    bpy.context.scene.camera = cam_obj
-
-    scene = bpy.context.scene
-    scene.render.engine = "CYCLES"
-    scene.cycles.samples = 32
-    scene.cycles.use_denoising = False
-    scene.render.resolution_x = 1500
-    scene.render.resolution_y = 1000
-    scene.render.filepath = str(out_png)
-    out_png.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.render.render(write_still=True)
-
-
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path, required=True, help="Target models directory (assets/models)")
-    parser.add_argument("--preview", type=pathlib.Path, default=None, help="Optional directory for PNG turnaround renders")
     parser.add_argument("--tex-size", type=int, default=512)
     args = parser.parse_args(argv)
 
     a07 = build_specimen_a07()
-    tex07, ts07, _ = export_smdl(a07, args.output / "specimen_a07.smdl", tex_size=args.tex_size, mature=True)
-    if args.preview:
-        render_preview(a07, tex07, ts07, mature=True, out_png=args.preview / "preview_a07.png")
+    export_smdl(a07, args.output / "specimen_a07.smdl", tex_size=args.tex_size, mature=True)
 
     a08 = build_specimen_a08()
-    tex08, ts08, _ = export_smdl(a08, args.output / "specimen_a08.smdl", tex_size=args.tex_size, mature=False)
-    if args.preview:
-        render_preview(a08, tex08, ts08, mature=False, out_png=args.preview / "preview_a08.png")
+    export_smdl(a08, args.output / "specimen_a08.smdl", tex_size=args.tex_size, mature=False)
 
 
 if __name__ == "__main__":

@@ -6,11 +6,43 @@
 #include <system_error>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 
 GpuHealth::GpuHealth(fs::path directory) : directory_(std::move(directory)) {
     if (directory_.empty())
         return;
+
+    std::error_code ec;
+    fs::create_directories(directory_, ec);
+    const fs::path lockFile = directory_ / L"gpu_health.lock";
+#ifdef _WIN32
+    const HANDLE handle = CreateFileW(lockFile.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+
+    if (handle != INVALID_HANDLE_VALUE)
+        lock_ = handle;
+#else
+    lockFd_ = ::open(lockFile.c_str(), O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+
+    if (lockFd_ >= 0 && flock(lockFd_, LOCK_EX | LOCK_NB) != 0) {
+        ::close(lockFd_);
+        lockFd_ = -1;
+    }
+#endif
 
     std::ifstream in(state_file());
     in.imbue(std::locale::classic());
@@ -31,6 +63,24 @@ GpuHealth::GpuHealth(fs::path directory) : directory_(std::move(directory)) {
     }
 }
 
+GpuHealth::~GpuHealth() {
+#ifdef _WIN32
+    if (lock_)
+        CloseHandle(lock_);
+#else
+    if (lockFd_ >= 0)
+        ::close(lockFd_);
+#endif
+}
+
+bool GpuHealth::persistent() const {
+#ifdef _WIN32
+    return lock_ != nullptr;
+#else
+    return lockFd_ >= 0;
+#endif
+}
+
 fs::path GpuHealth::state_file() const {
     return directory_ / L"gpu_health.cfg";
 }
@@ -40,7 +90,7 @@ fs::path GpuHealth::probe_file() const {
 }
 
 bool GpuHealth::recover_from_crash() {
-    if (directory_.empty())
+    if (!persistent())
         return false;
 
     std::ifstream in(probe_file());
@@ -66,7 +116,7 @@ GpuHealth::Verdict GpuHealth::verdict(std::string_view key) const {
 void GpuHealth::begin_probe(std::string_view key) {
     probeKey_ = key;
 
-    if (directory_.empty())
+    if (!persistent())
         return;
 
     std::error_code ec;
@@ -85,7 +135,7 @@ void GpuHealth::confirm() {
     save();
     std::error_code ec;
 
-    if (!directory_.empty())
+    if (persistent())
         fs::remove(probe_file(), ec);
 }
 
@@ -101,21 +151,28 @@ void GpuHealth::mark_failed(std::string_view key) {
     save();
     std::error_code ec;
 
-    if (!directory_.empty())
+    if (persistent())
         fs::remove(probe_file(), ec);
+}
+
+bool GpuHealth::allow_retry(std::string_view key) {
+    if (const auto it = verdicts_.find(key); it != verdicts_.end())
+        verdicts_.erase(it);
+
+    return save();
 }
 
 void GpuHealth::end_session() {
     probeKey_.clear();
     std::error_code ec;
 
-    if (!directory_.empty())
+    if (persistent())
         fs::remove(probe_file(), ec);
 }
 
-void GpuHealth::save() const {
-    if (directory_.empty())
-        return;
+bool GpuHealth::save() const {
+    if (!persistent())
+        return false;
 
     std::error_code ec;
     fs::create_directories(directory_, ec);
@@ -133,7 +190,7 @@ void GpuHealth::save() const {
         out.flush();
 
         if (!out)
-            return;
+            return false;
     }
 
     fs::rename(tmp, state_file(), ec);
@@ -142,4 +199,6 @@ void GpuHealth::save() const {
         fs::remove(state_file(), ec);
         fs::rename(tmp, state_file(), ec);
     }
+
+    return !ec;
 }

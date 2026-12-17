@@ -137,7 +137,8 @@ struct TestSlot {
     ~TestSlot() {
         std::error_code ec;
         for (const auto file : {"base.sav", "base.sav.bak", "base.sav.tmp", "base.lock", "settings.cfg",
-                                "settings.cfg.tmp", "gpu_health.cfg", "gpu_health.cfg.tmp", "rt_probe.lock"})
+                                "settings.cfg.tmp", "gpu_health.cfg", "gpu_health.cfg.tmp", "gpu_health.lock", "rt_probe.lock",
+                                "base.sav.damaged", "base.sav.bak.damaged"})
             std::filesystem::remove(dir / file, ec);
         std::filesystem::remove(dir, ec);
     }
@@ -903,6 +904,10 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                 campaignSeed == originalSeed + 1 && difficulty == Difficulty::Hard && campaignRolls == liveRolls &&
                 scene.placements == liveActors && activePlayer.position() == livePosition && activeGame.loadout.health == 57,
             "An incompatible snapshot changed the active campaign");
+    require(slot.owned() && !slot.writable() && slot.setAsideDamaged() && slot.writable() &&
+                std::filesystem::exists(temp.dir / "base.sav.damaged") &&
+                std::filesystem::exists(temp.dir / "base.sav.bak.damaged") && slot.save(activePlayer, activeGame),
+            "A damaged save kept blocking the slot or was lost");
     std::println("Weapon introductions, repeat caches, ammunition, ward and checkpoint recovery: PASS");
 }
 void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCache &cache, unsigned seed) {
@@ -1680,6 +1685,17 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
             require(!verified.recover_from_crash() && verified.verdict("10de:2684:0002") == GpuHealth::Verdict::Good &&
                         verified.hardwareBlocked("10de:2684:0001"),
                     "Confirmed GPU driver state was not persisted");
+            verified.begin_probe("10de:2684:0003");
+            GpuHealth second(slot.dir);
+            require(!second.recover_from_crash() && !second.allow_retry("10de:2684:0001"),
+                    "A second instance took over the GPU probe of the first");
+            verified.end_session();
+            require(verified.allow_retry("10de:2684:0001"), "Cannot store the hardware RT retry");
+        }
+        {
+            GpuHealth retried(slot.dir);
+            require(!retried.recover_from_crash() && !retried.hardwareBlocked("10de:2684:0001"),
+                    "Hardware RT stayed blocked after a retry was requested");
         }
 
         FrameState hudState{};
@@ -2089,7 +2105,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         for (int i = 0; i < 11 * kPhysicsHz; ++i)
             station.tick(scene, start, kPhysicsStep);
         require(scene.openPods == 1, "Second intake pod should require a manual breach");
-        require(scene.pods.size() >= 18, "Xenomorph incubator pods were not distributed across campaign rooms");
+        require(scene.pods.size() >= 18, "Mutant incubator pods were not distributed across campaign rooms");
         // Verify two-shot capsule breach: 1st shotgun blast cracks glass, 2nd blast shatters pod 1 and releases A-08.
         {
             station.loadout.owned[static_cast<std::size_t>(Weapon::Shotgun)] = true;

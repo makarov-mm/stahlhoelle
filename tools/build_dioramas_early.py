@@ -432,12 +432,12 @@ def build_permafrost_leviathan() -> bpy.types.Object:
     reset_scene()
     mb, mb_obj = new_metaball("LeviathanSkull", resolution=0.032)
 
-    # Colossal Alien Leviathan Cranium, Crest, Zygomatic Arches & Snout (`{0, 2.0..4.1, -0.8..+0.7}`)
+    # Colossal Prehistoric Leviathan Cranium, Crest, Zygomatic Arches & Snout (`{0, 2.0..4.1, -0.8..+0.7}`)
     add_meta_ellipsoid(mb, (0.0, 3.05, -0.38), (1.05, 1.08, 0.82), stiffness=2.0)
     add_meta_capsule(mb, (0.0, 2.20, 0.12), (0.0, 3.25, -0.25), 0.58, stiffness=2.0)
     add_meta_capsule(mb, (0.0, 1.85, 0.38), (0.0, 2.55, 0.18), 0.44, stiffness=2.0)
     for s in (-1.0, 1.0):
-        # Massive flared alien orbital crests & cheekbones
+        # Massive flared prehistoric orbital crests & cheekbones
         add_meta_ellipsoid(mb, (s * 0.84, 2.72, -0.14), (0.54, 0.62, 0.48), stiffness=2.0)
         add_meta_curve(mb, [(s * 0.36, 2.92, 0.38), (s * 0.96, 3.42, 0.52), (s * 1.46, 2.86, 0.06)], 0.16, 0.10, segs=7)
         add_meta_curve(mb, [(s * 0.48, 2.46, 0.38), (s * 0.94, 2.18, 0.46), (s * 1.30, 2.64, 0.16)], 0.12, 0.08, segs=7)

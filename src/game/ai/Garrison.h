@@ -87,7 +87,7 @@ inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds
 // clang-format on
 [[nodiscard]] constexpr const Breed &breedOf(Kind kind) { return breeds[static_cast<std::size_t>(kind)]; }
 
-// Animated biomechanical incubator specimens (A-07 mature & A-08 juvenile) that leap from the shattered capsules.
+// Animated bio-engineered incubator mutants (A-07 brute, A-08 feral ghoul & A-09 chimera hound) that leap from shattered capsules.
 inline constexpr Clip kSpecimenLeapClip{50, 6};
 inline constexpr std::array<Clip, 7> kSpecimenClips{{
     {0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}, kSpecimenLeapClip,
