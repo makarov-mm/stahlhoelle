@@ -1,4 +1,7 @@
 #include "levels/Objectives.h"
+#ifdef _WIN32
+#include "platform/windows/RattlePlanner.h"
+#endif
 #include "levels/generation/CampaignPlan.h"
 #include "game/Items.h"
 
@@ -577,9 +580,21 @@ namespace campaign {
             plan.links.push_back(*gate);
             plan.links.push_back(sharedDoor(plan.guard, plan.exit).value());
             kGoals[plan.stage] = sectors[plan.exit].centre() + Vec3{0, sectors[plan.exit].base, 0};
+#ifdef _WIN32
+            const auto chosen = rattle::choose(plan, firstDoor, firstStair);
+            if (chosen && !rattle::checking()) {
+                plan.key = *chosen;
+                return;
+            }
+#endif
             const auto fromGate = plan.distances(plan.guard);
             plan.key = *std::ranges::max_element(
                 plan.interior, {}, [&](int id) { return std::min(distance[id], fromGate[id]) * 100 + distance[id]; });
+#ifdef _WIN32
+            if (chosen && *chosen != plan.key)
+                throw std::logic_error(std::format("Level {}: Rattle chose key room {}, expected {}",
+                                                   plan.stage + 1, *chosen, plan.key));
+#endif
         }
     }
 

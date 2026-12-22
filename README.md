@@ -1,16 +1,25 @@
 # Stahlhölle
 
-[![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE) [Asset licences](docs/rights.md)
+[![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
+[![Asset licences](docs/asset-licences.svg)](docs/rights.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
-![Vulkan](https://img.shields.io/badge/Vulkan-AC162C?logo=vulkan&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D6)
+![Windows with Vulkan](https://img.shields.io/badge/Windows-Vulkan-AC162C?logo=vulkan&logoColor=white)
+![macOS with Metal](https://img.shields.io/badge/macOS-Metal-333333?logo=apple&logoColor=white)
+
+Stahlhölle is a first-person shooter with real-time ray tracing on Windows and macOS. Fight through nine procedurally generated levels, find each key and defeat the guards sealing the next portal.
+
+![The Intake level in Stahlhölle, looking across the flooded turbine hall with an axe equipped](docs/intake.png)
 
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/makarov-mm?style=flat&logo=github)](https://github.com/sponsors/makarov-mm)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/makarov-mm/)
 [![Threads](https://img.shields.io/badge/Threads-000000?logo=threads&logoColor=white)](https://www.threads.net/@m.m.makarov)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/m.m.makarov/)
 
-Stahlhölle is a first-person shooter written in C++ with Vulkan ray tracing on Windows and native Metal ray tracing on macOS. The campaign has nine levels, 335 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Campaign offers Easy, Normal, Hard and Hell. New Campaign generates a layered multi-storey complex for every level across floors -1, 0, 1 and 2, connected by switchback stairwell halls. Familiar entrances lead into a new network of rooms, branches and shortcuts with six or seven independent loops per level. Each level rolls merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the 3D map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+## Campaign
+
+Choose Easy, Normal, Hard or Hell. The campaign spans 335 rooms and 1,020 enemies. Your equipment carries over between levels. If a portal guard follows you out of the hall, the portal stays sealed until you defeat that guard.
+
+Each run starts at familiar entrances but changes the routes between them. Switchback stairs connect four floors, from −1 to 2. Each level has six or seven independent loops. The generator merges groups of two to five neighbouring plots into halls with bends, branches and open sightlines. Each plot keeps its patrol and themed installation, while the hall appears as one room on the 3D map. The key is placed on the accessible side of the guard hall.
 
 ## Building and running
 

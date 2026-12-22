@@ -32,6 +32,7 @@ elseif(WIN32)
     find_package(Vulkan REQUIRED COMPONENTS glslangValidator)
     set(GLSLANG Vulkan::glslangValidator)
     target_sources(Stahlhoelle PRIVATE src/platform/windows/Window.cpp
+        src/platform/windows/RattlePlanner.cpp
         src/platform/windows/Stahlhoelle.rc
         src/render/vulkan/Renderer.cpp src/render/vulkan/Swapchain.cpp
         src/render/vulkan/Vulkan.cpp src/render/vulkan/VulkanContext.cpp)

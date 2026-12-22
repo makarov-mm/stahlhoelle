@@ -18,6 +18,9 @@
 #include "levels/BuildLevel.h"
 #include "levels/LevelThemes.h"
 #include "levels/Objectives.h"
+#ifdef _WIN32
+#include "platform/windows/RattlePlanner.h"
+#endif
 #include "storage/Checkpoint.h"
 #include "storage/Records.h"
 #include "storage/SaveSlots.h"
@@ -72,8 +75,16 @@ void run(const Options &opt) {
         checkDeathmatch(resourceDirectory() / "assets", opt.seed.value_or(kScriptedSeed), opt.captureLevel);
         return;
     }
+#ifdef _WIN32
+    if (opt.rattle)
+        campaign::rattle::enable(resourceDirectory(), opt.checkCampaign);
+#endif
     if (opt.checkCampaign) {
         checkCampaign(resourceDirectory() / "assets", opt.seed.value_or(kScriptedSeed));
+#ifdef _WIN32
+        if (opt.rattle)
+            campaign::rattle::report();
+#endif
         return;
     }
     using Clock = std::chrono::steady_clock;
