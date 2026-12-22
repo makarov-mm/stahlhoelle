@@ -189,7 +189,7 @@ bool Navigation::walkable(Vec3 a, Vec3 b, float radius) const {
     return at >= 0 && at / kLayers == cellAt(b.x, b.z) && std::abs(centre(at).y - b.y) <= kStep + .05f;
 }
 
-std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to, float radius) const {
+std::vector<Vec3> Navigation::search(Vec3 from, Vec3 to, float radius) const {
     const Node start = nodeAt(from, 1.5f, radius), goal = nodeAt(to, 1.5f, radius);
     if (start < 0 || goal < 0)
         return {};

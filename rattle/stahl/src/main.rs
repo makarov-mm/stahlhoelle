@@ -1,0 +1,86 @@
+//! Works for the game in a process of its own. It generates campaigns, and finds ways across the
+//! navigation grid that the game sent last. Each request gets one reply.
+
+mod cells;
+mod geometry;
+mod graph;
+mod halls;
+mod level;
+mod model;
+mod navigation;
+mod populate;
+mod random;
+mod reinforce;
+mod storeys;
+mod supplies;
+mod wire;
+
+use model::{Request, Step, World};
+use navigation::Navigator;
+use random::Random;
+use std::io::{self, Read, Write};
+use wire::Message;
+
+const LARGEST_REQUEST: usize = 1 << 28;
+
+fn generate(request: &Request) -> Step<(World, Vec<u32>)> {
+    let mut random = Random::new(request.seed, &request.rolls);
+    let mut world = World::new(request);
+    let mut first_extra = model::AUTHORED;
+    let mut min_z = f32::MIN;
+    for stage in 0..model::LEVELS {
+        let plan = level::plan(request, &mut world, &mut random, stage, first_extra, min_z)?;
+        min_z = level::southern_edge(&world, &plan, min_z);
+        let extra = request.rooms_on(stage);
+        populate::populate(request, &mut world, &mut random, &plan, first_extra, extra)?;
+        world.doors.extend_from_slice(&plan.links);
+        first_extra += extra;
+    }
+    if world.doors.len() != model::DOORS {
+        return Err("Campaign door count mismatch");
+    }
+    reinforce::reinforce(request, &mut world)?;
+    Ok((world, random.rolls))
+}
+
+fn serve(body: &[u8], navigator: &mut Option<Navigator>) -> Step<Vec<u8>> {
+    match wire::read_message(body)? {
+        Message::Campaign(request) => {
+            let (world, rolls) = generate(&request)?;
+            Ok(wire::write_world(&world, &rolls))
+        }
+        Message::Grid(grid) => {
+            *navigator = Some(Navigator::new(grid));
+            Ok(wire::write_done())
+        }
+        Message::Route(query) => match navigator {
+            Some(navigator) => Ok(wire::write_way(&navigator.route(query)?)),
+            None => Err("Route without a grid"),
+        },
+    }
+}
+
+fn main() {
+    let mut input = io::stdin();
+    let mut output = io::stdout();
+    let mut navigator = None;
+    let mut header = [0u8; 4];
+    while input.read_exact(&mut header).is_ok() {
+        let length = u32::from_le_bytes(header) as usize;
+        if length > LARGEST_REQUEST {
+            break;
+        }
+        let mut body = vec![0u8; length];
+        if input.read_exact(&mut body).is_err() {
+            break;
+        }
+        let reply = match serve(&body, &mut navigator) {
+            Ok(reply) => reply,
+            Err(why) => wire::write_error(why),
+        };
+        let size = (reply.len() as u32).to_le_bytes();
+        if output.write_all(&size).is_err() || output.write_all(&reply).is_err() || output.flush().is_err() {
+            break;
+        }
+    }
+}

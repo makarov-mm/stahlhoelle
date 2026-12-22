@@ -2,6 +2,7 @@
 #include "game/ai/Garrison.h"
 #include "levels/Objectives.h"
 #include "levels/authored/FloorPlan.h"
+#include "levels/generation/RattleCampaign.h"
 #include "levels/rooms/CampaignRooms.h"
 
 #include <random>
@@ -61,7 +62,17 @@ void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned>
     kGoals = originalGoals;
     kLocks = originalLocks;
     if (version != LayoutVersion::Wings) {
+        const auto made = rattle::generateCampaign(seed, savedRolls);
+        if (made && !rattle::checking()) {
+            campaignSeed = seed;
+            rattle::applyCampaign(*made);
+            plannedPatrols = spawns;
+            indexCampaign(skill);
+            return;
+        }
         generateWholeCampaign(seed, skill, savedRolls);
+        if (made)
+            rattle::compareCampaign(*made);
         return;
     }
     campaignSeed = seed;

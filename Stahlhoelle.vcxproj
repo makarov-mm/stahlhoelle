@@ -120,6 +120,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\game\ai\Garrison.cpp" />
     <ClCompile Include="src\game\ai\Traversal.cpp" />
     <ClCompile Include="src\game\ai\Navigation.cpp" />
+    <ClCompile Include="src\game\ai\RattleRoute.cpp" />
     <ClCompile Include="src\game\Blood.cpp" />
     <ClCompile Include="src\game\modes\Rewards.cpp" />
     <ClCompile Include="src\game\modes\FieldMissions.cpp" />
@@ -160,6 +161,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\levels\authored\TempleWing.cpp" />
     <ClCompile Include="src\levels\BuildLevel.cpp" />
     <ClCompile Include="src\levels\generation\BranchedCampaign.cpp" />
+    <ClCompile Include="src\levels\generation\RattleCampaign.cpp" />
     <ClCompile Include="src\levels\generation\Expedition.cpp" />
     <ClCompile Include="src\levels\generation\WholeCampaign.cpp" />
     <ClCompile Include="src\levels\Level.cpp" />
@@ -171,7 +173,8 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\levels\rooms\RoomInteriors.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\physics\ContactWorld.cpp" />
-    <ClCompile Include="src\platform\windows\RattlePlanner.cpp" />
+    <ClCompile Include="src\platform\RattleLink.cpp" />
+    <ClCompile Include="src\platform\windows\RattleWorker.cpp" />
     <ClCompile Include="src\platform\windows\Window.cpp" />
     <ClCompile Include="src\render\Bvh.cpp" />
     <ClCompile Include="src\render\Hud.cpp" />
@@ -250,6 +253,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\levels\authored\TemplePopulation.h" />
     <ClInclude Include="src\levels\BuildLevel.h" />
     <ClInclude Include="src\levels\generation\CampaignPlan.h" />
+    <ClInclude Include="src\levels\generation\RattleCampaign.h" />
     <ClInclude Include="src\levels\Level.h" />
     <ClInclude Include="src\levels\LevelId.h" />
     <ClInclude Include="src\levels\LevelThemes.h" />
@@ -261,7 +265,8 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\physics\ContactBody.h" />
     <ClInclude Include="src\physics\ContactWorld.h" />
     <ClInclude Include="src\platform\Input.h" />
-    <ClInclude Include="src\platform\windows\RattlePlanner.h" />
+    <ClInclude Include="src\platform\RattleLink.h" />
+    <ClInclude Include="src\platform\windows\RattleWorker.h" />
     <ClInclude Include="src\platform\windows\Window.h" />
     <ClInclude Include="src\render\Bvh.h" />
     <ClInclude Include="src\render\Hud.h" />

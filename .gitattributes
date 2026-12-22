@@ -2,3 +2,4 @@
 assets/** -text
 docs/asset-sources.csv text eol=lf
 rattle/** text eol=lf
+rattle/*.bin binary

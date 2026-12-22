@@ -53,6 +53,7 @@
     <ClCompile Include="src\game\ai\Garrison.cpp"><Filter>src\game\ai</Filter></ClCompile>
     <ClCompile Include="src\game\ai\Traversal.cpp"><Filter>src\game\ai</Filter></ClCompile>
     <ClCompile Include="src\game\ai\Navigation.cpp"><Filter>src\game\ai</Filter></ClCompile>
+    <ClCompile Include="src\game\ai\RattleRoute.cpp"><Filter>src\game\ai</Filter></ClCompile>
     <ClCompile Include="src\game\Blood.cpp"><Filter>src\game</Filter></ClCompile>
     <ClCompile Include="src\game\modes\Rewards.cpp"><Filter>src\game\modes</Filter></ClCompile>
     <ClCompile Include="src\game\modes\FieldMissions.cpp"><Filter>src\game\modes</Filter></ClCompile>
@@ -93,6 +94,7 @@
     <ClCompile Include="src\levels\authored\TempleWing.cpp"><Filter>src\levels\authored</Filter></ClCompile>
     <ClCompile Include="src\levels\BuildLevel.cpp"><Filter>src\levels</Filter></ClCompile>
     <ClCompile Include="src\levels\generation\BranchedCampaign.cpp"><Filter>src\levels\generation</Filter></ClCompile>
+    <ClCompile Include="src\levels\generation\RattleCampaign.cpp"><Filter>src\levels\generation</Filter></ClCompile>
     <ClCompile Include="src\levels\generation\Expedition.cpp"><Filter>src\levels\generation</Filter></ClCompile>
     <ClCompile Include="src\levels\generation\WholeCampaign.cpp"><Filter>src\levels\generation</Filter></ClCompile>
     <ClCompile Include="src\levels\Level.cpp"><Filter>src\levels</Filter></ClCompile>
@@ -104,7 +106,8 @@
     <ClCompile Include="src\levels\rooms\RoomInteriors.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\main.cpp"><Filter>src</Filter></ClCompile>
     <ClCompile Include="src\physics\ContactWorld.cpp"><Filter>src\physics</Filter></ClCompile>
-    <ClCompile Include="src\platform\windows\RattlePlanner.cpp"><Filter>src\platform\windows</Filter></ClCompile>
+    <ClCompile Include="src\platform\RattleLink.cpp"><Filter>src\platform</Filter></ClCompile>
+    <ClCompile Include="src\platform\windows\RattleWorker.cpp"><Filter>src\platform\windows</Filter></ClCompile>
     <ClCompile Include="src\platform\windows\Window.cpp"><Filter>src\platform\windows</Filter></ClCompile>
     <ClCompile Include="src\render\Bvh.cpp"><Filter>src\render</Filter></ClCompile>
     <ClCompile Include="src\render\Hud.cpp"><Filter>src\render</Filter></ClCompile>
@@ -178,6 +181,7 @@
     <ClInclude Include="src\levels\authored\TemplePopulation.h"><Filter>src\levels\authored</Filter></ClInclude>
     <ClInclude Include="src\levels\BuildLevel.h"><Filter>src\levels</Filter></ClInclude>
     <ClInclude Include="src\levels\generation\CampaignPlan.h"><Filter>src\levels\generation</Filter></ClInclude>
+    <ClInclude Include="src\levels\generation\RattleCampaign.h"><Filter>src\levels\generation</Filter></ClInclude>
     <ClInclude Include="src\levels\Level.h"><Filter>src\levels</Filter></ClInclude>
     <ClInclude Include="src\levels\LevelId.h"><Filter>src\levels</Filter></ClInclude>
     <ClInclude Include="src\levels\LevelThemes.h"><Filter>src\levels</Filter></ClInclude>
@@ -189,7 +193,8 @@
     <ClInclude Include="src\physics\ContactBody.h"><Filter>src\physics</Filter></ClInclude>
     <ClInclude Include="src\physics\ContactWorld.h"><Filter>src\physics</Filter></ClInclude>
     <ClInclude Include="src\platform\Input.h"><Filter>src\platform</Filter></ClInclude>
-    <ClInclude Include="src\platform\windows\RattlePlanner.h"><Filter>src\platform\windows</Filter></ClInclude>
+    <ClInclude Include="src\platform\RattleLink.h"><Filter>src\platform</Filter></ClInclude>
+    <ClInclude Include="src\platform\windows\RattleWorker.h"><Filter>src\platform\windows</Filter></ClInclude>
     <ClInclude Include="src\platform\windows\Window.h"><Filter>src\platform\windows</Filter></ClInclude>
     <ClInclude Include="src\platform\windows\resource.h"><Filter>src\platform\windows</Filter></ClInclude>
     <Image Include="src\platform\windows\Stahlhoelle.ico"><Filter>src\platform\windows</Filter></Image>

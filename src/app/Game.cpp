@@ -18,8 +18,9 @@
 #include "levels/BuildLevel.h"
 #include "levels/LevelThemes.h"
 #include "levels/Objectives.h"
+#include "platform/RattleLink.h"
 #ifdef _WIN32
-#include "platform/windows/RattlePlanner.h"
+#include "platform/windows/RattleWorker.h"
 #endif
 #include "storage/Checkpoint.h"
 #include "storage/Records.h"
@@ -71,20 +72,18 @@ constexpr unsigned kProbeFrames = 240;
 } // namespace
 
 void run(const Options &opt) {
-    if (opt.checkDeathmatch) {
-        checkDeathmatch(resourceDirectory() / "assets", opt.seed.value_or(kScriptedSeed), opt.captureLevel);
-        return;
-    }
 #ifdef _WIN32
     if (opt.rattle)
-        campaign::rattle::enable(resourceDirectory(), opt.checkCampaign);
+        rattle::enable(rattle::startWorker(resourceDirectory()), opt.checkCampaign || opt.checkDeathmatch);
 #endif
-    if (opt.checkCampaign) {
-        checkCampaign(resourceDirectory() / "assets", opt.seed.value_or(kScriptedSeed));
-#ifdef _WIN32
-        if (opt.rattle)
-            campaign::rattle::report();
-#endif
+    if (opt.checkDeathmatch || opt.checkCampaign) {
+        const unsigned seed = opt.seed.value_or(kScriptedSeed);
+        if (opt.checkDeathmatch)
+            checkDeathmatch(resourceDirectory() / "assets", seed, opt.captureLevel);
+        else
+            checkCampaign(resourceDirectory() / "assets", seed);
+        if (rattle::enabled())
+            rattle::report();
         return;
     }
     using Clock = std::chrono::steady_clock;

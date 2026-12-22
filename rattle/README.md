@@ -1,43 +1,72 @@
-# Rattle campaign planner
+# Rattle worker
 
-The Windows game can delegate key placement for multi-storey campaigns to a [Rattle](https://github.com/anthropics/rattle) process in WSL 2. The default game, older layouts and the macOS build keep the native planner. The Windows executable needs no extra files unless you pass `--rattle`.
+With `--rattle`, the Windows game leaves part of its work to a [Rattle](https://github.com/anthropics/rattle) process in WSL 2:
+
+- **Campaigns**: rooms, merged halls, doors, locks, keys, enemies and supplies. Layouts before version 21 keep the C++ generator.
+- **Routes** of enemies and deathmatch bots. The worker gets a level's navigation grid when the level loads. The shorter checks, `walkable` and `ground`, stay in C++, since one tick makes many of them.
+
+The default game and the macOS build use only C++. The Windows executable needs no extra files unless you pass `--rattle`.
 
 ## Build and run
 
-Build the [Windows game](../README.md#building-and-running) in Release x64. These commands assume WSL 2 with Ubuntu-24.04, Python 3 and a bootstrapped Rattle checkout with Bazel in the WSL path. The tested checkout was `3237c1496bb7` at `~/rattle/rattle`. Set `RATTLE_ROOT` inside WSL to use another checkout.
+Build the [Windows game](../README.md#building-and-running) in Release x64. These commands assume WSL 2 with Ubuntu-24.04, Python 3 and a bootstrapped Rattle checkout with Bazel in the WSL path. The code is written for checkout `3237c1496bb7` at `~/rattle/rattle`. Set `RATTLE_ROOT` inside WSL to use another checkout.
 
 Run from the repository root in PowerShell.
 
 ```powershell
 wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh
-wsl.exe -d Ubuntu-24.04 --exec python3 rattle/test_planner.py
+wsl.exe -d Ubuntu-24.04 --exec python3 rattle/test_campaign.py
 .\bin\Release\Stahlhoelle.exe --rattle
 ```
 
-The build exposes this directory to Bazel through its package path, checks the executable against the compiler verdict and installs `stahl_plan` next to the game in `bin/Release`. For another output directory, copy that file beside `Stahlhoelle.exe`. The worker runs once per game session and exchanges one request and reply per generated level. A missing worker, a rejected graph or a response timeout stops generation with an error.
+The build exposes this directory to Bazel through its package path, checks the executable against the compiler verdict and installs `stahl_plan` next to the game in `bin/Release`. For another output directory, copy that file beside `Stahlhoelle.exe`. The worker runs once per game session. A missing worker, a refused request or a timeout ends the game with an error, also during play.
 
-## Compare with native placement
+## Compare with C++
 
 ```powershell
 .\bin\Release\Stahlhoelle.exe --check-campaign --rattle | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "Campaign comparison failed" }
+.\bin\Release\Stahlhoelle.exe --check-deathmatch --rattle --level 7 --seed 47 | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Deathmatch comparison failed" }
 ```
 
-The comparison uses the game's own campaign suite, including 16 seeds, all four difficulties and nine stages. Both planners see the same candidate order. A mismatch reports the level and both room IDs. The standalone Python test also exercises invalid graphs, equal scores, stairs and capacity limits. It uses Floyd–Warshall as an independent reference for small graphs.
+In both checks, C++ computes every campaign and route as well, and both results have to agree bit by bit. For campaigns this matters because a saved game stores only the seed and the random draws. A mismatch names the seed and the table entry, or the ends of the route.
 
-## Rules and proof coverage
+`test_campaign.py` runs without the game. It compares 200 campaigns with a digest of the C++ generator's results, recomputes the key's room with Floyd–Warshall, replays a campaign from its draws, compares routes on random grids with Dijkstra’s algorithm and sends malformed requests. Its `request.bin` holds the authored tables. After changing those tables or the C++ generator, update the Rattle code, save a new request for seed 0, and replace the digest once `--check-campaign --rattle` passes.
 
-C++ generates the geometry, doors and guard position. [The planner](stahl/src/main.rt) searches the door graph twice. From the start, it skips locked doors. From the guard hall, it can use every door. It requires the exit to have a single door to the guard hall. Only the guard hall and exit may be unreachable before the key. Stairs count towards distance and cannot hold the key.
+## Code
 
-[The verified rules](stahl/rules/src/lib.rt) use 255 for an unreachable room. Their contracts establish the following properties for the supplied distances.
+| File in `stahl/src` | Contents | C++ counterpart |
+|---|---|---|
+| `main.rs`, `wire.rs`, `model.rs` | The worker, its messages and the data | `RattleCampaign.cpp` |
+| `navigation.rs` | Routes | `Navigation.cpp`, `RattleRoute.cpp` |
+| `random.rs` | Mersenne Twister and replayed draws | `CampaignPlan.h` |
+| `geometry.rs` | Rooms, walls and doors | `Level.h`, `Level.cpp` |
+| `level.rs`, `storeys.rs`, `cells.rs`, `halls.rs` | The floor plan | `WholeCampaign.cpp`, `BranchedCampaign.cpp` |
+| `graph.rs` | Connections, locks and the key | `BranchedCampaign.cpp` |
+| `populate.rs`, `supplies.rs`, `reinforce.rs` | Enemies and pickups | `WholeCampaign.cpp`, `BranchedCampaign.cpp` |
+
+These files use Rattle's Rust dialect, so rustc also accepts them once the contracts are stripped from `rules/src/lib.rt`.
+
+## What is proved
+
+The verdict covers memory safety of the whole worker. A bad index or an integer overflow ends the process, and the game then reports an error.
+
+[The verified rules](stahl/rules/src/lib.rt) have functional contracts. They use 255 for an unreachable room.
 
 - `valid_room` accepts a room exactly when it is reachable with all doors open and its accessibility before the key agrees with its sealed status.
 - `score` accepts exactly the pairs of distances from 1 through 254. Its result is between 1 and 25,654 and equals `100 * min(start, guard) + start`.
 
-The planner keeps the first highest-scoring candidate. The tests cover the graph searches, candidate selection, packet handling and agreement with C++. The formal contracts cover the two functions above. They assume the caller supplied the correct distances and room roles.
+The contracts assume that the caller supplied the correct distances and room roles. Everything else rests on the comparison with C++.
 
 ## Wire format
 
-Each request is 512 bytes. The first three bytes give the room, candidate and door counts. Each door uses three bytes for its endpoints and lock flag (0 or 1). The rest is padding. A request can describe up to 128 rooms and 169 doors.
+A message is a 32-bit length in bytes and that many bytes. Numbers are little-endian 32-bit words, with floats as their IEEE 754 bits. Only a grid also has lists of single bytes. A request starts with the protocol version and its kind:
 
-Local IDs 0, 1 and 2 designate the start, guard hall and exit. Candidates begin at 3 in the game's shuffled order, followed by stairs. The worker replies with one byte, either a candidate ID or zero for rejection. The [Windows adapter](../src/platform/windows/RattlePlanner.cpp) maps the reply back to a game sector and rejects out-of-range IDs.
+| Kind | Contents | Reply |
+|---|---|---|
+| 1 | The seed, the layout version, the saved draws and the authored tables | The campaign |
+| 2 | A navigation grid and its number. It replaces the last one. | Nothing |
+| 3 | The grid's number, both ends of a route and the walker's radius | The points of the route, or none |
+
+A reply starts with 0, or with 1 and an error text. [RattleCampaign.cpp](../src/levels/generation/RattleCampaign.cpp), [RattleRoute.cpp](../src/game/ai/RattleRoute.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. Raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h) and `wire.rs` when they change. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.
