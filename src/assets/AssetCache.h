@@ -19,10 +19,13 @@ struct AssetCache {
 
     struct Surface {
         std::uint32_t width{}, height{};
-        std::vector<std::uint32_t> texels;
+        std::vector<std::uint32_t> texels, surface; // see Model
         Skin append(Scene &scene) const {
-            const Skin result{static_cast<std::uint32_t>(scene.texels.size()), width, height};
+            const auto first = static_cast<std::uint32_t>(scene.texels.size());
+            const Skin result{first, width, height,
+                              surface.empty() ? 0u : first + static_cast<std::uint32_t>(texels.size())};
             scene.texels.append_range(texels);
+            scene.texels.append_range(surface);
             return result;
         }
     };

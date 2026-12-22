@@ -27,7 +27,7 @@ class VulkanContext {
     [[nodiscard]] const std::string &deviceKey() const { return deviceKey_; }
     [[nodiscard]] bool hasHardwareRayTracing() const { return hardwareRayTracing_; }
     [[nodiscard]] bool fellBackToCompute() const { return fellBackToCompute_; }
-    // A discrete GPU with room for the subdivided character meshes, which bring the scene to about 4 GB.
+    // A discrete GPU with room for the full characters, which bring a level to about 3 GB.
     [[nodiscard]] bool ampleVideoMemory() const { return ampleVideoMemory_; }
     [[nodiscard]] const VkPhysicalDeviceRayTracingPipelinePropertiesKHR &rayTracingProperties() const {
         return rayTracingProperties_;

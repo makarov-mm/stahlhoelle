@@ -3,4 +3,5 @@
 
 struct Scene;
 struct AssetCache;
-void addSceneryModels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache);
+// `light` takes the smaller skins of characters on display.
+void addSceneryModels(Scene &scene, const std::filesystem::path &assets, bool light, AssetCache &cache);

@@ -50,6 +50,8 @@ void require(bool condition, const char *message) {
     if (!condition)
         throw std::runtime_error(message);
 }
+// Every floor at once. The light characters keep the casts of all floors within reach of a test machine.
+Scene buildCampaign(const std::filesystem::path &assets) { return buildBase(assets, {}, -1, false); }
 void checkTerminals(const Scene &scene) {
     constexpr unsigned pageWords = gpu::kTerminalColumns * gpu::kTerminalRows / 4;
     for (const Instance &part : scene.instances) {
@@ -806,7 +808,7 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                     [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls, LayoutVersion format, Vec3) {
                         generateCampaign(seed, skill, rolls, format);
                         scene = Scene{};
-                        scene = buildBase(assets);
+                        scene = buildCampaign(assets);
                         rebuilt = true;
                     });
     require(slot.load(player, game, scene) == Checkpoint::Resume::fresh && !rebuilt && game.loadout.health == 73,
@@ -892,7 +894,7 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     std::ofstream(temp.dir / "base.sav.bak", std::ios::trunc) << "damaged";
     generateCampaign(originalSeed + 1, Difficulty::Hard);
     scene = Scene{};
-    scene = buildBase(assets);
+    scene = buildCampaign(assets);
     Player activePlayer;
     Station activeGame;
     activeGame.tick(scene, activePlayer.position(), 0);
@@ -962,7 +964,7 @@ void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, uns
         generateCampaign(worldSeed, skill, decisions, format);
         scene = Scene{};
         const int level = feet == Vec3{} ? -1 : sectors[sectorAt(feet)].level;
-        scene = buildBase(assets, {}, -1, true, {level, &cache});
+        scene = buildBase(assets, {}, -1, level >= 0, {level, &cache});
     };
     rebuild(seed, Difficulty::Hard, {}, layout);
     const auto oldRoomCount = sectors.size();
@@ -1210,7 +1212,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Repeated hall count or size across campaigns");
     require(steppedOrientations.all(), "Missing stepped outlines across the seed sample");
     generateCampaign(seed, Difficulty::Normal);
-    auto scene = buildBase(assets);
+    auto scene = buildCampaign(assets);
     checkTerminals(scene);
     checkSceneryAudio(scene, assets);
     checkVerticalPlay(scene);
@@ -1909,13 +1911,15 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "BVH buffer size exceeded expected geometry budget");
         const auto soldier = loadModel(assets / "models/soldier.mdl", assets / "palette.lmp", Stance::Standing, 4, 10);
         require(soldier.width >= 512 && soldier.height >= 512 && soldier.frames.size() == 10 &&
-                    soldier.frames[0].indices.size() >= 3000 &&
+                    soldier.frames[0].triangles().size() >= 3000 &&
                     std::ranges::any_of(soldier.texels, [](std::uint32_t px) { return (px >> 31) != 0; }),
-                "Upgraded SMD2 soldier model or emissive optics missing");
+                "Soldier model or emissive optics missing");
+        require(soldier.surface.size() == soldier.texels.size() && soldier.body,
+                "Soldier lost its relief or its bones");
         for (const auto file : {"soldier.mdl", "enforcer.mdl", "knight.mdl", "hellknight.mdl", "player.mdl"}) {
             const auto actor = loadModel(assets / "models" / file, assets / "palette.lmp", Stance::Standing, 1, 200);
             const auto &bind = actor.frames.front();
-            require(std::ranges::all_of(bind.indices, [&](unsigned i) { return i < bind.vertices.size(); }),
+            require(std::ranges::all_of(bind.triangles(), [&](unsigned i) { return i < bind.vertices.size(); }),
                     "Invalid character triangle index");
             if (std::string_view{file} == "player.mdl") {
                 const auto bot = loadModel(assets / "models" / file, assets / "palette.lmp", Stance::Standing, 1, 1, 208);
@@ -1924,7 +1928,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                         "Arena uniform and player skin layouts diverged");
             }
             for (const auto &frame : actor.frames) {
-                require(frame.vertices.size() == bind.vertices.size() && frame.indices == bind.indices,
+                require(frame.vertices.size() == bind.vertices.size() && frame.triangles() == bind.triangles(),
                         "Equipment changed topology during animation");
                 require(std::ranges::all_of(frame.vertices, [](const Vertex &v) {
                     return std::isfinite(length(v.position)) && std::abs(length(v.normal) - 1.f) < .01f &&
@@ -1939,7 +1943,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         const auto basePlayer = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing, 4, 1, -1);
         const auto cobaltPlayer = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing, 4, 1, 208);
         require(basePlayer.texels.size() == cobaltPlayer.texels.size() && basePlayer.texels != cobaltPlayer.texels,
-                "SMD2 Deathmatch shirt mask recoloring failed");
+                "Deathmatch shirt mask recoloring failed");
 
         // Also verify legacy Quake IDPO v6 loader, stain remapping and watertight PN-triangle subdivision on a fixture.
         TestSlot mdlDir;

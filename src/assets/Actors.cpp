@@ -1,5 +1,6 @@
 #include "assets/Actors.h"
 #include "assets/AssetCache.h"
+#include "assets/CharacterModel.h"
 #include "core/Parallel.h"
 #include "game/Deathmatch.h"
 #include "game/Items.h"
@@ -22,9 +23,11 @@ namespace {
 constexpr float kSkinGain = 1.5f; // Quake skins are painted dark
 // Skin upscaling factors and PN-triangle subdivision levels:
 // held first-person weapons sit 20 cm from the eye and get 8x skins + 2 subdivision passes (16x triangles);
-// characters get 4x skins + 1 subdivision pass (4x triangles); single-frame pickups/ordnance get 4x skins + 2 passes.
+// single-frame pickups/ordnance get 4x skins + 2 passes. Characters come ready made: 1 stands for the full version and
+// 0 for the light one.
 constexpr unsigned kWeaponSkin = 8, kFineSkin = 4, kCoarseSkin = 4;
 constexpr unsigned kCharacterSubdiv = 1, kDetailSubdiv = 2;
+static_assert(CharacterModel::kSteps == kSubFrames);
 
 // Tensioned cubic Hermite (Catmull-Rom) interpolation at `t` in [0, 1] between `b` and `c` with neighbours `a` and `d`.
 Mesh blendCubic(const Mesh &a, const Mesh &b, const Mesh &c, const Mesh &d, float t) {
@@ -56,8 +59,9 @@ Mesh blendCubic(const Mesh &a, const Mesh &b, const Mesh &c, const Mesh &d, floa
 Mesh crumble(const Mesh &rest, float time) {
     Mesh mesh = rest;
     constexpr float cell = .23f;
-    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
-        const auto a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+    const auto &triangles = rest.triangles();
+    for (std::size_t i = 0; i < triangles.size(); i += 3) {
+        const auto a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
         const Vec3 centre =
             (rest.vertices[a].position + rest.vertices[b].position + rest.vertices[c].position) * (1.f / 3);
         const Vec3 pivot{(std::floor(centre.x / cell) + .5f) * cell, 0, (std::floor(centre.z / cell) + .5f) * cell};
@@ -98,24 +102,56 @@ class Cast {
         AssetCache::Key key{file, stance, detail, subdivision, repeating, {}};
         for (const Clip clip : clips)
             key.clips.emplace_back(clip.first, clip.count);
+        if (const auto character = characters_.find(key); character != characters_.end())
+            return character->second;
         auto it = cache_.models.find(key);
         if (it == cache_.models.end()) {
-            auto animation = prepare(file, stance, clips, repeating, detail, subdivision);
-            it = cache_.models.emplace(std::move(key), std::move(animation)).first;
+            auto fresh = prepare(file, stance, clips, repeating, detail, subdivision);
+            // The poses and skins of characters are large and quick to unpack again: only the scene keeps them.
+            if (!fresh.skin.surface.empty())
+                return characters_.emplace(std::move(key), bind(fresh)).first->second;
+            it = cache_.models.emplace(std::move(key), std::move(fresh)).first;
         }
-        const auto &animation = it->second;
-        if (auto bound = bound_.find(&animation); bound != bound_.end())
+        if (const auto bound = bound_.find(&it->second); bound != bound_.end())
             return bound->second;
+        return bound_.emplace(&it->second, bind(it->second)).first->second;
+    }
+
+    // Characters that stand, walk and run in circles. Unpacking them takes most of the loading time, so it is done
+    // for several at once.
+    struct Role {
+        const char *file;
+        std::span<const Clip> clips;
+        Loaded *body;
+    };
+    void loadTogether(std::span<const Role> roles, const std::function<void(float)> &progress) {
+        constexpr std::size_t kAtOnce = 4; // each takes about 100 MB in the meantime
+        for (std::size_t first = 0; first < roles.size(); first += kAtOnce) {
+            progress(static_cast<float>(first) / static_cast<float>(roles.size()));
+            const auto group = roles.subspan(first, std::min(kAtOnce, roles.size() - first));
+            std::array<AssetCache::Animation, kAtOnce> fresh;
+            parallelFor(group.size(), [&](std::size_t i) {
+                fresh[i] = prepare(group[i].file, Stance::Standing, group[i].clips,
+                                   static_cast<std::size_t>(Act::Run) + 1, kFineSkin, characterSubdiv_);
+            });
+            if (first == 0) // room for all of their skins, and some for those that follow
+                scene_.texels.reserve(scene_.texels.size() + (roles.size() + 3) * 2 * fresh[0].skin.texels.size());
+            for (std::size_t i = 0; i < group.size(); ++i)
+                *group[i].body = bind(fresh[i]);
+        }
+    }
+
+  private:
+    // Adds the meshes and the skin of a model to the scene.
+    Loaded bind(const AssetCache::Animation &animation) {
         Loaded loaded{animation.pictures, animation.skin.append(scene_), animation.gain, animation.reflectivity};
         const auto base = static_cast<std::uint32_t>(scene_.meshes.size());
         for (auto &picture : loaded.pictures)
             picture += base;
         scene_.meshes.append_range(animation.meshes);
-        bound_.emplace(&animation, loaded);
         return loaded;
     }
 
-  private:
     AssetCache::Animation prepare(const char *file, Stance stance, std::span<const Clip> clips, std::size_t repeating,
                                   unsigned detail, unsigned subdivision) const {
         const unsigned needed =
@@ -123,7 +159,7 @@ class Cast {
         // An animated character unless the caller says otherwise.
         Model model = loadModel(models_ / file, palette_, stance, detail, needed, -1, subdivision);
         AssetCache::Animation loaded;
-        loaded.skin = {model.width, model.height, std::move(model.texels)};
+        loaded.skin = {model.width, model.height, std::move(model.texels), std::move(model.surface)};
         loaded.gain = model.gain;
         loaded.reflectivity = model.reflectivity;
         std::map<std::tuple<unsigned, unsigned, unsigned, unsigned, unsigned>, std::uint32_t> generated;
@@ -165,9 +201,10 @@ class Cast {
         parallelFor(pending.size(), [&](std::size_t i) {
             const Picture &p = pending[i];
             loaded.meshes[p.mesh] = std::make_shared<Mesh>(
-                p.keyframe ? model.frames[p.from]
-                           : blendCubic(model.frames[p.f0], model.frames[p.from], model.frames[p.to],
-                                        model.frames[p.f3], float(p.sub) / float(kSubFrames)));
+                p.keyframe   ? model.frames[p.from]
+                : model.body ? model.body->pose(std::size_t{p.from} * CharacterModel::kSteps + p.sub)
+                             : blendCubic(model.frames[p.f0], model.frames[p.from], model.frames[p.to],
+                                          model.frames[p.f3], float(p.sub) / float(kSubFrames)));
         });
         return loaded;
     }
@@ -234,6 +271,7 @@ class Cast {
     Scene &scene_;
     AssetCache &cache_;
     std::map<const AssetCache::Animation *, Loaded> bound_;
+    std::map<AssetCache::Key, Loaded> characters_;
     std::filesystem::path models_, palette_;
     unsigned characterSubdiv_, detailSubdiv_;
 };
@@ -298,12 +336,17 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         constexpr std::array colours{208, 96, 48, 192, 144}; // cobalt, rust, jade, gold, violet
         static_assert(colours.size() == Deathmatch::botCount);
         std::array<Skin, Deathmatch::participants> uniforms{body.skin};
+        // Only the colours differ: relief and materials are those of the player.
+        std::array<std::vector<std::uint32_t>, colours.size()> painted;
+        parallelFor(painted.size(), [&](std::size_t i) {
+            painted[i] = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing, kFineSkin, 1,
+                                   colours[i], smoothCharacters ? 1u : 0u)
+                             .texels;
+        });
         int id = 0;
-        for (int colour : colours) {
-            const auto skin = loadModel(assets / "models/player.mdl", assets / "palette.lmp", Stance::Standing,
-                                        kFineSkin, 1, colour, 0);
-            body.skin = {static_cast<unsigned>(scene.texels.size()), skin.width, skin.height};
-            scene.texels.insert(scene.texels.end(), skin.texels.begin(), skin.texels.end());
+        for (const auto &texels : painted) {
+            body.skin.first = static_cast<unsigned>(scene.texels.size());
+            scene.texels.append_range(texels);
             uniforms[++id] = body.skin;
             cast.show(body, cast.slot());
             for (std::size_t r = 0; r < sectors.size(); ++r)
@@ -334,13 +377,15 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         for (std::size_t i = 0; i < spawns.size(); ++i)
             if (scene.includes(spawnRooms[i]))
                 needed[static_cast<std::size_t>(spawns[i].kind)] = true;
-        for (std::size_t i = 0; i < breeds.size(); ++i) {
-            progress(loaded++ / animated);
-            if (!needed[i])
-                continue;
-            const auto &breed = breeds[i];
-            bodies[i] = cast.load(breed.model, Stance::Standing, breed.clips, static_cast<std::size_t>(Act::Run) + 1);
-        }
+        std::array<Cast::Loaded, kSpecimenBreeds.size()> specimens;
+        std::vector<Cast::Role> roles;
+        for (std::size_t i = 0; i < breeds.size(); ++i)
+            if (needed[i])
+                roles.push_back({breeds[i].model, breeds[i].clips, &bodies[i]});
+        for (std::size_t i = 0; i < specimens.size(); ++i)
+            roles.push_back({kSpecimenBreeds[i].model, kSpecimenClips, &specimens[i]});
+        cast.loadTogether(roles, [&](float done) { progress(done * float(breeds.size()) / animated); });
+        loaded = float(breeds.size());
         for (auto mesh : bodies[static_cast<std::size_t>(Kind::Rotfish)].pictures) {
             const auto &vertices = scene.meshes[mesh]->vertices;
             Box b{vertices.front().position, vertices.front().position};
@@ -351,22 +396,14 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
             }
             scene.fishFrames.push_back(b);
         }
-        const Cast::Loaded specimenA07 = cast.load(kSpecimenBreeds[0].model, Stance::Standing, kSpecimenClips,
-                                                   static_cast<std::size_t>(Act::Run) + 1);
-        const Cast::Loaded specimenA08 = cast.load(kSpecimenBreeds[1].model, Stance::Standing, kSpecimenClips,
-                                                   static_cast<std::size_t>(Act::Run) + 1);
-        const Cast::Loaded specimenA09 = cast.load(kSpecimenBreeds[2].model, Stance::Standing, kSpecimenClips,
-                                                   static_cast<std::size_t>(Act::Run) + 1);
         for (std::size_t i = 0; i < spawns.size(); ++i) {
             const auto &spawn = spawns[i];
             const unsigned slot = cast.slot();
             if (scene.includes(spawnRooms[i])) {
                 cast.show(bodies[static_cast<std::size_t>(spawn.kind)], slot);
-                if (!spawn.portalGuard && spawn.kind != Kind::Rotfish) {
-                    cast.show(specimenA07, slot, specimenPictureBase(spawn.kind, 0));
-                    cast.show(specimenA08, slot, specimenPictureBase(spawn.kind, 1));
-                    cast.show(specimenA09, slot, specimenPictureBase(spawn.kind, kCrawler - 1));
-                }
+                if (!spawn.portalGuard && spawn.kind != Kind::Rotfish)
+                    for (unsigned pod = 0; pod < specimens.size(); ++pod)
+                        cast.show(specimens[pod], slot, specimenPictureBase(spawn.kind, pod));
             }
             const int level = sectors[spawnRooms[i]].level;
             for (std::size_t r = 0; r < sectors.size(); ++r)

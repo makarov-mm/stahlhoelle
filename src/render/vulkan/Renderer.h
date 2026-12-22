@@ -57,10 +57,11 @@ class Renderer {
 
     void createPipeline(const std::filesystem::path &shaderDirectory);
     void createSceneResources(const Scene &scene);
-    // The buffers of the compute tracer are several hundred megabytes: where hardware ray tracing works they
-    // are placeholders until the compute tracer is first chosen.
+    // The buffers of the compute tracer take from half a gigabyte to a gigabyte and a half: where hardware ray tracing
+    // works they are placeholders until the compute tracer is first chosen.
     void uploadSoftwareBvh();
     void bindSoftwareBvh() const;
+    [[nodiscard]] std::vector<VkDeviceAddress> buildMeshStructures(const std::vector<MeshRange> &meshes);
     void createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene);
     void releaseHardwareRt() noexcept;
     void createDescriptorSet();

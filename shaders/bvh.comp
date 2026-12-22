@@ -153,7 +153,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
     return surfaceHit(hitInst.info.y,bestPrim,bestBary,
                       rowsToMat4x3(hitInst.worldToObj0,hitInst.worldToObj1,hitInst.worldToObj2),
                       rowsToMat4x3(hitInst.objToWorld0,hitInst.objToWorld1,hitInst.objToWorld2),
-                      d,closestT);
+                      d,closestT,pixelSpread());
 }
 
 bool visible(vec3 o,vec3 d,float distance) {

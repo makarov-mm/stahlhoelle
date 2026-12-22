@@ -148,7 +148,7 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache
                 constexpr unsigned scale = 4;
                 unsigned w{}, h{};
                 auto pixels = decode(assets / "panels" / (name + ".png"), w, h);
-                AssetCache::Surface surface{w * scale, h * scale, refineRgba(pixels, w, h, scale)};
+                AssetCache::Surface surface{w * scale, h * scale, refineRgba(pixels, w, h, scale), {}};
                 it = cache.panels.emplace(name, std::move(surface)).first;
             }
             skins[index] = it->second.append(scene);

@@ -1,7 +1,9 @@
 #include "assets/Model.h"
 
-#include "core/Parallel.h"
+#include "assets/CharacterModel.h"
+#include "assets/Lz4.h"
 #include "assets/Skin.h"
+#include "core/Parallel.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +12,7 @@
 #include <cstring>
 #include <format>
 #include <fstream>
-#include <iterator>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -34,7 +36,10 @@ std::vector<std::uint8_t> readFile(const std::filesystem::path &path) {
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw std::runtime_error(std::format("Cannot open {}", displayPath(path)));
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(std::filesystem::file_size(path)));
+    if (!file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        throw std::runtime_error(std::format("Cannot read {}", displayPath(path)));
+    return bytes;
 }
 
 // Sequential reader of little-endian plain data that refuses to run past the end of the file.
@@ -333,59 +338,6 @@ std::uint32_t readLe32(const std::uint8_t *p) {
            (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
-std::vector<std::uint8_t> decompressLz4(std::span<const std::uint8_t> src, std::size_t expectedSize,
-                                        std::string_view name) {
-    std::vector<std::uint8_t> dst(expectedSize);
-    std::size_t sp = 0, dp = 0;
-    while (sp < src.size()) {
-        const std::uint8_t token = src[sp++];
-        std::size_t litLen = token >> 4;
-        if (litLen == 15) {
-            for (;;) {
-                if (sp >= src.size())
-                    throw std::runtime_error(std::format("{} has truncated LZ4 literals", name));
-                const std::uint8_t extra = src[sp++];
-                litLen += extra;
-                if (extra != 255)
-                    break;
-            }
-        }
-        if (sp + litLen > src.size() || dp + litLen > dst.size())
-            throw std::runtime_error(std::format("{} has corrupt LZ4 literals", name));
-        std::memcpy(dst.data() + dp, src.data() + sp, litLen);
-        sp += litLen;
-        dp += litLen;
-        if (sp == src.size())
-            break;
-        if (sp + 2 > src.size())
-            throw std::runtime_error(std::format("{} has truncated LZ4 match offset", name));
-        const std::size_t offset = readLe16(src.data() + sp);
-        sp += 2;
-        if (offset == 0 || offset > dp)
-            throw std::runtime_error(std::format("{} has invalid LZ4 match offset", name));
-        std::size_t matchLen = (token & 0x0Fu) + 4;
-        if ((token & 0x0Fu) == 15) {
-            for (;;) {
-                if (sp >= src.size())
-                    throw std::runtime_error(std::format("{} has truncated LZ4 match length", name));
-                const std::uint8_t extra = src[sp++];
-                matchLen += extra;
-                if (extra != 255)
-                    break;
-            }
-        }
-        if (dp + matchLen > dst.size())
-            throw std::runtime_error(std::format("{} has corrupt LZ4 match run", name));
-        for (std::size_t i = 0; i < matchLen; ++i) {
-            dst[dp] = dst[dp - offset];
-            ++dp;
-        }
-    }
-    if (dp != expectedSize)
-        throw std::runtime_error(std::format("{} decompressed size mismatch", name));
-    return dst;
-}
-
 Model loadSmd2Model(std::span<const std::uint8_t> bytes, std::string_view name,
                     const std::filesystem::path &paletteFile, unsigned frameLimit, int shirt) {
     if (bytes.size() < sizeof(Smd2Header))
@@ -437,13 +389,13 @@ Model loadSmd2Model(std::span<const std::uint8_t> bytes, std::string_view name,
         uvs[i].v = static_cast<float>(readLe16(uvPtr + std::size_t(i) * 4 + 2)) / 65535.f;
     }
 
-    std::vector<std::uint32_t> sharedIndices(h.indexCount);
+    auto indices = std::make_shared<std::vector<std::uint32_t>>(h.indexCount); // the same for every frame
     const std::uint8_t *idxPtr = uvPtr + uvBytes;
     for (std::uint32_t i = 0; i < h.indexCount; ++i) {
         const std::uint32_t v = shortIdx ? readLe16(idxPtr + std::size_t(i) * 2) : readLe32(idxPtr + std::size_t(i) * 4);
         if (v >= h.vertexCount)
             throw std::runtime_error(std::format("{} has out-of-range SMD2 index", name));
-        sharedIndices[i] = v;
+        (*indices)[i] = v;
     }
 
     model.texels.resize(texelCount);
@@ -486,7 +438,7 @@ Model loadSmd2Model(std::span<const std::uint8_t> bytes, std::string_view name,
         const std::uint8_t *fp = framesPtr + std::size_t(f) * singleFrameBytes;
         Mesh &mesh = model.frames[f];
         mesh.vertices.resize(h.vertexCount);
-        mesh.indices = sharedIndices;
+        mesh.shared = indices;
         for (std::uint32_t v = 0; v < h.vertexCount; ++v) {
             const std::size_t base = std::size_t(v) * 6;
             for (std::size_t c = 0; c < 6; ++c)
@@ -514,6 +466,30 @@ Model loadModel(const std::filesystem::path &file, const std::filesystem::path &
     const auto pathName = displayPath(file);
     if (bytes.size() >= 4 && std::memcmp(bytes.data(), "SMD2", 4) == 0)
         return loadSmd2Model(bytes, pathName, paletteFile, frameLimit, shirt);
+    if (CharacterModel::recognises(bytes)) {
+        // Characters come with a light version of their own: fewer triangles and a smaller skin.
+        const bool light = subdivisions == 0;
+        std::array<std::uint8_t, 3> uniform{};
+        if (shirt >= 0) {
+            const auto palette = readFile(paletteFile);
+            if (palette.size() != 768)
+                throw std::runtime_error(std::format("{} is not a 256-colour palette", displayPath(paletteFile)));
+            const int swatch = std::clamp(shirt + (shirt >= 128 ? 3 : 12), 0, 255);
+            std::copy_n(palette.begin() + 3 * swatch, 3, uniform.begin());
+        }
+        auto body = std::make_shared<CharacterModel>(bytes, pathName, light, shirt >= 0 ? &uniform : nullptr);
+        Model model;
+        model.width = model.height = body->side();
+        model.texels = body->takeColour();
+        model.surface = body->takeSurface();
+        model.gain = 1.15f; // the halls are darker than the stand on which the skins were painted
+        model.frames.resize(
+            std::min<std::size_t>(body->steps() / CharacterModel::kSteps, frameLimit ? frameLimit : ~0u));
+        parallelFor(model.frames.size(),
+                    [&](std::size_t f) { model.frames[f] = body->pose(f * CharacterModel::kSteps); });
+        model.body = std::move(body);
+        return model;
+    }
     auto palette = readFile(paletteFile);
     Reader in{bytes, pathName};
     if (palette.size() != 768)

@@ -45,8 +45,10 @@ void enclosure(const Bay &bay, std::string_view name, Finish accent) {
 void specimen(const Bay &pod, bool mature, float phaseShift = 0.f) {
     const auto variant = specimenProfile(pod.b.room, mature).variant;
     pod.animate(scenery::specimen, {0, 2, 0}, (mature ? 0.f : .43f) + phaseShift);
-    pod.model(variant == 1 ? "specimen_a07" : variant == kCrawler ? "specimen_a09" : "specimen_a08", {},
-              {1.25f, 1.25f, 1.25f});
+    pod.model(variant == 1          ? "specimen_a07"
+              : variant == kCrawler ? "specimen_a09"
+                                    : "specimen_a08",
+              {}, {.8f, .8f, .8f}); // the lamps of the capsule are strong
     pod.still();
 }
 

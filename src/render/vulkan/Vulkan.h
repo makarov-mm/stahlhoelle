@@ -39,6 +39,8 @@ struct RayTracingFunctions {
     PFN_vkGetAccelerationStructureBuildSizesKHR getAccelerationStructureBuildSizes = nullptr;
     PFN_vkGetAccelerationStructureDeviceAddressKHR getAccelerationStructureDeviceAddress = nullptr;
     PFN_vkCmdBuildAccelerationStructuresKHR cmdBuildAccelerationStructures = nullptr;
+    PFN_vkCmdWriteAccelerationStructuresPropertiesKHR cmdWriteAccelerationStructuresProperties = nullptr;
+    PFN_vkCmdCopyAccelerationStructureKHR cmdCopyAccelerationStructure = nullptr;
     PFN_vkCreateRayTracingPipelinesKHR createRayTracingPipelines = nullptr;
     PFN_vkGetRayTracingShaderGroupHandlesKHR getRayTracingShaderGroupHandles = nullptr;
     PFN_vkCmdTraceRaysKHR cmdTraceRays = nullptr;
@@ -115,6 +117,7 @@ using UniquePipelineLayout = Unique<VkDevice, VkPipelineLayout, vkDestroyPipelin
 using UniquePipelineCache = Unique<VkDevice, VkPipelineCache, vkDestroyPipelineCache>;
 using UniquePipeline = Unique<VkDevice, VkPipeline, vkDestroyPipeline>;
 using UniqueShaderModule = Unique<VkDevice, VkShaderModule, vkDestroyShaderModule>;
+using UniqueQueryPool = Unique<VkDevice, VkQueryPool, vkDestroyQueryPool>;
 using UniqueAccelerationStructure = Unique<VkDevice, VkAccelerationStructureKHR, destroyAccelerationStructure>;
 
 // A buffer with its own memory. Destruction runs bottom-up (buffer, then

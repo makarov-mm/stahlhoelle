@@ -30,6 +30,8 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y
 #endif
+// Width of a primary ray per metre of its way.
+float pixelSpread() {return 2.*length(frame.up.xyz)/float(TRACE_HEIGHT);}
 Lamp lampAt(int i,int end);
 float luminance(vec3 c);
 bool seesLamp(vec3 origin,vec3 delta);
@@ -102,9 +104,35 @@ vec3 lampResponse(vec3 delta,vec3 n,vec3 inDir,vec3 color,float gloss,float powe
     vec3 spec=vec3(gloss*.1*(power+2.)*pow(max(dot(n,normalize(l-inDir)),0.),power));
     return (color+spec)*(ndl/(1.5+d2));
 }
+// ---- The skins of characters: a microfacet highlight over a diffuse body ----
+struct Finish {vec3 body,f0; float rough,open;};
+Finish finishOf(HitPayload h,vec3 color) {
+    vec4 f=unpackUnorm4x8(h.finish);
+    return Finish(color*(1.-f.y),mix(vec3(.042),color,f.y),f.x,f.z);
+}
+vec3 fresnel(vec3 f0,float c) {float k=1.-clamp(c,0.,1.);return f0+(1.-f0)*(k*k*k*k*k);}
+// `size` is the angular radius of the light: a near lamp makes a broader highlight.
+vec3 facetResponse(Finish m,vec3 delta,vec3 n,vec3 inDir,float size) {
+    float d2=max(dot(delta,delta),eps*eps);
+    vec3 l=delta*inversesqrt(d2),half_=normalize(l-inDir);
+    float ndl=max(0.,dot(n,l)),ndv=max(.06,-dot(n,inDir)),ndh=max(0.,dot(n,half_));
+    float a=clamp(m.rough*m.rough+.35*size,.003,1.),a2=a*a,k=.5*a;
+    float lobe=ndh*ndh*(a2-1.)+1.;
+    float spec=min(a2/(lobe*lobe),60.)*.25/((ndl*(1.-k)+k)*(ndv*(1.-k)+k))*sqrt(m.rough*m.rough/a);
+    return (m.body+fresnel(m.f0,dot(l,half_))*spec)*(ndl/(1.5+d2));
+}
+// How clearly a polished part mirrors the room, by colour.
+vec3 mirrorShare(HitPayload h,vec3 inDir) {
+    if(h.finish==0u) return vec3(h.reflectivity>.04?h.reflectivity*(.36+.64*pow(1.-clamp(dot(-inDir,h.normal),0.,1.),2.6)):0.);
+    vec4 f=unpackUnorm4x8(h.finish);
+    return fresnel(mix(vec3(.042),h.albedo,f.y),-dot(inDir,h.normal))*(smoothstep(.40,.12,f.x)*f.z);
+}
 Lamp lampAt(int i,int end){if(i<end)return lamps[i];return hud.flashes[i-end];}
 vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool soft) {
     vec3 n=h.normal;
+    bool fine=h.finish!=0u;
+    Finish made; vec3 mirrored=vec3(0),sheen=vec3(0),around=vec3(0); float tight=1.;
+    if(fine){made=finishOf(h,color);mirrored=reflect(inDir,n);tight=mix(26.,2.5,sqrt(made.rough));}
     // Choose the three most influential lamps of the sector at the surface, including orientation. The
     // short-lived flashes of the fight are numbered after them and compete only among themselves: if one of
     // them could push a lamp out of the three, the light of that lamp would blink whenever a shot is fired.
@@ -118,6 +146,13 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
         float d2=max(.35,dot(delta,delta)), ndl=max(0.,dot(n,delta)*inversesqrt(d2));
         vec3 irradiance=lampEnergy(lamp)*(ndl/(2.+d2));
         fill+=irradiance;
+        if(fine) {
+            // The floor and the walls throw light back at a figure from all sides, and every lamp of the room shows
+            // in the polish of armour, not only the three that light it.
+            vec3 near=lampEnergy(lamp)/(2.+d2);
+            around+=near;
+            sheen+=near*pow(.5+.5*dot(mirrored,delta)*inversesqrt(max(dot(delta,delta),1e-6)),tight);
+        }
         float s=luminance(lamp.energy.rgb)*(ndl/(2.+d2));
         if(lamp.gate.x!=0u)s*=smoothstep(0.,1.,hud.transmission[lamp.gate.x-1u]);
         if(i>=end){if(s>flashScore){flashScore=s;flash=i;}continue;}
@@ -128,6 +163,12 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     // Secondary fill must not wash out the shadows of bright, partially hidden lamps.
     vec3 bounce=fill/(1.+.38*fill);
     vec3 lit=color*(vec3(.040,.047,.058)*(1.+.34*n.y)+.086*bounce);
+    if(fine) {
+        vec3 returned=around/(1.+.38*around);
+        lit=made.body*(vec3(.058,.067,.080)*(1.+.34*n.y)+.10*bounce+.15*returned*(1.-.3*n.y))*made.open;
+        vec3 room=vec3(.070,.082,.098)*(1.+.5*mirrored.y)+.16*returned*(1.-.3*mirrored.y)+.42*sheen/(1.+.42*sheen)*mix(.55,1.,made.rough);
+        lit+=room*fresnel(made.f0,.35*made.rough-dot(inDir,n))*(made.open*made.open);
+    }
     for(int i=0;i<4;i++) {
         int id=i<3?ids[i]:flash; // the fourth is the strongest flash, if there is one
         if(id<0) continue;
@@ -148,7 +189,8 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
                 visibility=diskVisibility(origin,delta,t*lamp.position.w,b*lamp.position.w);
             }
         } else visibility=seesLamp(origin,delta)?1.:0.;
-        lit+=visibility*lampResponse(delta,n,inDir,color,h.reflectivity,shininess(h.material))*lamp.energy.rgb;
+        lit+=visibility*lamp.energy.rgb*(fine?facetResponse(made,delta,n,inDir,lamp.position.w/max(length(delta),.2))*mix(1.,made.open,.4)
+                                             :lampResponse(delta,n,inDir,color,h.reflectivity,shininess(h.material)));
     }
     if(p.y<kWaterY && abs(p.x)<kPoolHalfX && abs(p.z)<kPoolHalfZ)
         lit+=color*vec3(.06,.48,.33)*(.11+1.7*caustics(p.xz+p.y*.45));
@@ -229,13 +271,11 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng) {
                 sum+=weight*illuminate(h,p,d,vec3(.16)*h.glow,rng,false);
                 weight*=h.albedo;o=p+n*eps;d=reflect(d,n);
             } else {
-                float reflectivity=0.;
-                if(branch==0 && depth==0 && h.reflectivity>.04 && h.t<44.)
-                    reflectivity=h.reflectivity*(.36+.64*pow(1.-clamp(dot(-d,n),0.,1.),2.6));
+                vec3 mirror=branch==0 && depth==0 && h.t<44.?mirrorShare(h,d):vec3(0.);
                 vec3 surface=finish(h,p-h.materialOffset);
-                sum+=weight*(1.-reflectivity)*(illuminate(h,p,d,surface,rng,branch==0 && depth==0)+surface*h.glow*2.4);
-                if(reflectivity==0.)break;
-                weight*=reflectivity;o=p+n*eps;d=reflect(d,n);
+                sum+=weight*(1.-mirror)*(illuminate(h,p,d,surface,rng,branch==0 && depth==0)+surface*h.glow*2.4);
+                if(max(mirror.r,max(mirror.g,mirror.b))<.012)break;
+                weight*=mirror;o=p+n*eps;d=reflect(d,n);
             }
             if(depth==11){sum+=weight*mist;break;}
             h=traceSurface(o,d,15u);
@@ -285,7 +325,20 @@ vec3 pathTrace(vec3 o,vec3 d,HitPayload h,inout uint rng) {
             vec3 albedo=finish(h,p-h.materialOffset);
             sum+=weight*(1.-h.reflectivity)*(illuminate(h,p,d,albedo,rng,true)+albedo*h.glow*2.4);
             if(++diffuseHits>=4)break;
-            if(rnd(rng)<h.reflectivity) {d=reflect(d,n);weight*=mix(vec3(1),albedo,.28);}
+            if(h.finish!=0u) {
+                Finish m=finishOf(h,albedo);
+                vec3 f=fresnel(m.f0,-dot(d,n));
+                float share=clamp(luminance(f)/max(luminance(f)+luminance(m.body),1e-4),.05,.95);
+                if(rnd(rng)<share) {
+                    // A facet from the distribution of the highlight.
+                    float a=m.rough*m.rough,u=rnd(rng),c=sqrt((1.-u)/(1.+(a*a-1.)*u)),q=sqrt(max(0.,1.-c*c)),phi=6.2831853*rnd(rng);
+                    vec3 t,b; basis(n,t,b);
+                    d=reflect(d,normalize(t*(q*cos(phi))+b*(q*sin(phi))+n*c));
+                    if(dot(d,n)<=0.)break;
+                    weight*=f/share;
+                } else {d=cosineBounce(n,rng);weight*=m.body/(1.-share);}
+            }
+            else if(rnd(rng)<h.reflectivity) {d=reflect(d,n);weight*=mix(vec3(1),albedo,.28);}
             else {d=cosineBounce(n,rng);weight*=albedo;}
             o=p+n*eps;
         }

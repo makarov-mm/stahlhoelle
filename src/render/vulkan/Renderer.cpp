@@ -113,7 +113,7 @@ void memoryBarrier(VkCommandBuffer commandBuffer, VkPipelineStageFlags srcStage,
     vkCmdPipelineBarrier(commandBuffer, srcStage, dstStage, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 }
 
-// Gathers the contents of device-local buffers and copies them through one staging buffer.
+// Fills device-local buffers through staging buffers, all with the commands of one batch.
 class UploadBatch {
   public:
     explicit UploadBatch(const VulkanContext &context) : context_{context} {}
@@ -125,11 +125,12 @@ class UploadBatch {
                                               usage | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (!data.empty()) {
-            const VkDeviceSize staged = alignUp<VkDeviceSize>(bytes_.size(), 16);
-            bytes_.resize(staged + data.size());
-            std::ranges::copy(data, bytes_.begin() + static_cast<std::ptrdiff_t>(staged));
+            Buffer staging =
+                context_.createBuffer(data.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                                      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+            std::memcpy(staging.mapped, data.data(), data.size());
             const VkDeviceSize offset = alignment > 1 ? dataAddress(buffer, alignment) - buffer.address : 0;
-            copies_.push_back({buffer.buffer, {.srcOffset = staged, .dstOffset = offset, .size = data.size()}});
+            copies_.push_back({std::move(staging), buffer.buffer, {.dstOffset = offset, .size = data.size()}});
         }
         return buffer;
     }
@@ -138,22 +139,38 @@ class UploadBatch {
         return alignUp<VkDeviceAddress>(buffer.address, alignment);
     }
 
-    void record(VkCommandBuffer commandBuffer) {
-        if (bytes_.empty())
-            return;
-        staging_ = context_.createBuffer(bytes_.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                                         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
-        std::memcpy(staging_.mapped, bytes_.data(), bytes_.size());
-        for (const auto &[target, region] : copies_)
-            vkCmdCopyBuffer(commandBuffer, staging_.buffer, target, 1, &region);
+    void record(VkCommandBuffer commandBuffer) const {
+        for (const auto &[staging, target, region] : copies_)
+            vkCmdCopyBuffer(commandBuffer, staging.buffer, target, 1, &region);
     }
 
   private:
+    struct Copy {
+        Buffer staging;
+        VkBuffer target;
+        VkBufferCopy region;
+    };
     const VulkanContext &context_;
-    std::vector<std::byte> bytes_;
-    std::vector<std::pair<VkBuffer, VkBufferCopy>> copies_;
-    Buffer staging_;
+    std::vector<Copy> copies_;
 };
+
+UniqueAccelerationStructure createStructure(VkDevice device, VkAccelerationStructureTypeKHR type, VkDeviceSize size,
+                                            const Buffer &storage, VkDeviceSize offset = 0) {
+    const VkAccelerationStructureCreateInfoKHR info{.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
+                                                    .buffer = storage.buffer,
+                                                    .offset = offset,
+                                                    .size = size,
+                                                    .type = type};
+    VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
+    check(vkrt.createAccelerationStructure(device, &info, nullptr, &handle));
+    return {device, handle};
+}
+
+VkDeviceAddress addressOf(VkDevice device, VkAccelerationStructureKHR structure) {
+    const VkAccelerationStructureDeviceAddressInfoKHR info{
+        .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR, .accelerationStructure = structure};
+    return vkrt.getAccelerationStructureDeviceAddress(device, &info);
+}
 
 } // namespace
 
@@ -411,8 +428,11 @@ void Renderer::createSceneResources(const Scene &scene) {
         }
     }
 
-    std::println("Scene: {} meshes, {} instances, {} triangles ({})", meshes.size(), scene.instances.size(),
-                 indices.size() / 3, hardwareRtAvailable_ ? "hardware RT, compute BVH on demand" : "compute BVH");
+    std::size_t triangles = 0;
+    for (const MeshRange &mesh : meshes)
+        triangles += mesh.indexCount / 3;
+    std::println("Scene: {} meshes, {} instances, {} triangles ({})", meshes.size(), scene.instances.size(), triangles,
+                 hardwareRtAvailable_ ? "hardware RT, compute BVH on demand" : "compute BVH");
 }
 
 // The device must be idle: the placeholders that this replaces may be bound by a frame in flight.
@@ -466,53 +486,32 @@ void Renderer::bindSoftwareBvh() const {
     vkUpdateDescriptorSets(context_.device(), static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 }
 
-void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene) {
+// One structure for every mesh; the poses of characters are meshes of their own. They are built in groups that share
+// the room to work in, and every group then moves into storage of the size that it turned out to need, which is about
+// half of what a build asks for. Returns the address of each.
+std::vector<VkDeviceAddress> Renderer::buildMeshStructures(const std::vector<MeshRange> &meshes) {
     const VkDevice device = context_.device();
-    const auto &[vertices, indices, meshes, instanceData] = geometry;
-    UploadBatch rtUpload{context_};
-
-    const auto createStructure = [&](VkAccelerationStructureTypeKHR type, VkDeviceSize size, const Buffer &storage,
-                                     VkDeviceSize offset = 0) {
-        const VkAccelerationStructureCreateInfoKHR info{.sType =
-                                                            VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR,
-                                                        .buffer = storage.buffer,
-                                                        .offset = offset,
-                                                        .size = size,
-                                                        .type = type};
-        VkAccelerationStructureKHR handle = VK_NULL_HANDLE;
-        check(vkrt.createAccelerationStructure(device, &info, nullptr, &handle));
-        return UniqueAccelerationStructure{device, handle};
-    };
-    const auto addressOf = [&](VkAccelerationStructureKHR structure) {
-        const VkAccelerationStructureDeviceAddressInfoKHR info{
-            .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR,
-            .accelerationStructure = structure};
-        return vkrt.getAccelerationStructureDeviceAddress(device, &info);
-    };
-
+    constexpr auto kBottomLevel = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+    constexpr VkDeviceSize kAlignment = 256, kGroupBytes = 128 * 1024 * 1024, kBlockBytes = 32 * 1024 * 1024;
     const VkDeviceSize scratchAlignment = std::max<VkDeviceSize>(
         1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
-    std::vector<VkDeviceSize> scratchOffsets;
-    VkDeviceSize scratchSize = 0;
-    const auto reserveScratch = [&](VkDeviceSize size) {
-        scratchOffsets.push_back(scratchSize);
-        scratchSize = alignUp(scratchSize + size, scratchAlignment);
-    };
 
-    std::vector<VkAccelerationStructureGeometryKHR> blasGeometries(meshes.size());
-    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> blasBuilds(meshes.size());
-    std::vector<VkAccelerationStructureBuildRangeInfoKHR> blasRanges(meshes.size());
-    std::vector<VkDeviceAddress> blasAddresses(meshes.size());
-    // Thousands of small meshes share backing allocations. Each BLAS starts on
-    // a 256-byte boundary in its buffer, independently of scratch alignment.
-    constexpr VkDeviceSize kBlasAlignment = 256, kBlockBytes = 32 * 1024 * 1024;
-    VkDeviceSize offset = 0;
-    blas_.reserve(meshes.size());
+    struct Group {
+        std::size_t first{}, count{};
+        VkDeviceSize storage{}, scratch{};
+    };
+    struct Room {
+        VkDeviceSize storage, bytes, scratch; // offsets within the group, and the size asked for
+    };
+    std::vector<Group> groups;
+    std::vector<Room> rooms;
+    std::vector<VkAccelerationStructureGeometryKHR> geometries(meshes.size());
+    std::vector<VkAccelerationStructureBuildGeometryInfoKHR> builds(meshes.size());
+    std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges(meshes.size());
+    std::vector<const VkAccelerationStructureBuildRangeInfoKHR *> rangePointers(meshes.size());
     for (std::size_t i = 0; i < meshes.size(); ++i) {
-        if (i % 64 == 0)
-            progress_(.55f + .35f * float(i) / float(std::max<std::size_t>(1, meshes.size())));
         const MeshRange &mesh = meshes[i];
-        blasGeometries[i] = {
+        geometries[i] = {
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR,
             .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
             .geometry = {.triangles = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
@@ -526,32 +525,106 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
                                                          indices_.address + mesh.firstIndex * sizeof(std::uint32_t)}}},
             .flags = VK_GEOMETRY_OPAQUE_BIT_KHR,
         };
-        blasBuilds[i] = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
-                         .type = VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-                         .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR,
-                         .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
-                         .geometryCount = 1,
-                         .pGeometries = &blasGeometries[i]};
-        blasRanges[i] = {.primitiveCount = mesh.indexCount / 3};
+        builds[i] = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR,
+                     .type = kBottomLevel,
+                     .flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
+                              VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR,
+                     .mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR,
+                     .geometryCount = 1,
+                     .pGeometries = &geometries[i]};
+        ranges[i] = {.primitiveCount = mesh.indexCount / 3};
+        rangePointers[i] = &ranges[i];
 
         VkAccelerationStructureBuildSizesInfoKHR sizes{
             .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
-        vkrt.getAccelerationStructureBuildSizes(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &blasBuilds[i],
-                                                &blasRanges[i].primitiveCount, &sizes);
-        const auto bytes = sizes.accelerationStructureSize;
-        if (blasStorage_.empty() || offset + bytes > blasStorage_.back().size) {
-            blasStorage_.push_back(context_.createBuffer(std::max(kBlockBytes, bytes),
-                                                         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
-                                                         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
-            offset = 0;
-        }
-        blas_.push_back(
-            createStructure(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, bytes, blasStorage_.back(), offset));
-        offset = alignUp(offset + bytes, kBlasAlignment);
-        blasBuilds[i].dstAccelerationStructure = blas_.back();
-        blasAddresses[i] = addressOf(blas_.back());
-        reserveScratch(sizes.buildScratchSize);
+        vkrt.getAccelerationStructureBuildSizes(device, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &builds[i],
+                                                &ranges[i].primitiveCount, &sizes);
+        const VkDeviceSize storage = alignUp(sizes.accelerationStructureSize, kAlignment);
+        const VkDeviceSize scratch = alignUp(sizes.buildScratchSize, scratchAlignment);
+        if (groups.empty() || std::max(groups.back().storage + storage, groups.back().scratch + scratch) > kGroupBytes)
+            groups.push_back({.first = i});
+        Group &group = groups.back();
+        rooms.push_back({group.storage, sizes.accelerationStructureSize, group.scratch});
+        ++group.count, group.storage += storage, group.scratch += scratch;
     }
+
+    std::vector<VkDeviceAddress> addresses;
+    if (groups.empty())
+        return addresses;
+    const auto most = [&](auto member) { return std::ranges::max(groups, {}, member).*member; };
+    const Buffer storage =
+        context_.createBuffer(most(&Group::storage), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                              VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    const Buffer scratch =
+        context_.createBuffer(most(&Group::scratch) + scratchAlignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+                              VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    const VkQueryPoolCreateInfo queryInfo{.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                          .queryType = VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
+                                          .queryCount = static_cast<std::uint32_t>(most(&Group::count))};
+    VkQueryPool pool = VK_NULL_HANDLE;
+    check(vkCreateQueryPool(device, &queryInfo, nullptr, &pool));
+    const UniqueQueryPool queries{device, pool};
+    const auto finishStep = [](VkCommandBuffer commandBuffer) {
+        constexpr VkAccessFlags kBoth =
+            VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+        memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, kBoth,
+                      VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, kBoth);
+    };
+
+    VkDeviceSize offset = 0;
+    blas_.reserve(meshes.size());
+    for (const Group &group : groups) {
+        progress_(.55f + .35f * float(group.first) / float(meshes.size()));
+        const auto count = static_cast<std::uint32_t>(group.count);
+        std::vector<UniqueAccelerationStructure> built;
+        std::vector<VkAccelerationStructureKHR> handles;
+        for (std::size_t i = group.first; i < group.first + group.count; ++i) {
+            built.push_back(createStructure(device, kBottomLevel, rooms[i].bytes, storage, rooms[i].storage));
+            handles.push_back(built.back());
+            builds[i].dstAccelerationStructure = built.back();
+            builds[i].scratchData.deviceAddress = alignUp(scratch.address, scratchAlignment) + rooms[i].scratch;
+        }
+        context_.submitAndWait([&](VkCommandBuffer commandBuffer) {
+            vkCmdResetQueryPool(commandBuffer, queries, 0, count);
+            vkrt.cmdBuildAccelerationStructures(commandBuffer, count, &builds[group.first],
+                                                &rangePointers[group.first]);
+            finishStep(commandBuffer);
+            vkrt.cmdWriteAccelerationStructuresProperties(commandBuffer, count, handles.data(),
+                                                          VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR,
+                                                          queries, 0);
+        });
+        std::vector<VkDeviceSize> compact(group.count);
+        check(vkGetQueryPoolResults(device, queries, 0, count, compact.size() * sizeof(VkDeviceSize), compact.data(),
+                                    sizeof(VkDeviceSize), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+        context_.submitAndWait([&](VkCommandBuffer commandBuffer) {
+            for (std::size_t i = 0; i < group.count; ++i) {
+                // Thousands of small structures share blocks of memory.
+                if (blasStorage_.empty() || offset + compact[i] > blasStorage_.back().size) {
+                    blasStorage_.push_back(context_.createBuffer(std::max(kBlockBytes, compact[i]),
+                                                                 VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
+                                                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT));
+                    offset = 0;
+                }
+                blas_.push_back(createStructure(device, kBottomLevel, compact[i], blasStorage_.back(), offset));
+                addresses.push_back(addressOf(device, blas_.back()));
+                offset = alignUp(offset + compact[i], kAlignment);
+                const VkCopyAccelerationStructureInfoKHR copy{
+                    .sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR,
+                    .src = handles[i],
+                    .dst = blas_.back(),
+                    .mode = VK_COPY_ACCELERATION_STRUCTURE_MODE_COMPACT_KHR};
+                vkrt.cmdCopyAccelerationStructure(commandBuffer, &copy);
+            }
+            finishStep(commandBuffer);
+        });
+    }
+    return addresses;
+}
+
+void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geometry, const Scene &scene) {
+    const VkDevice device = context_.device();
+    const std::vector<VkDeviceAddress> blasAddresses = buildMeshStructures(geometry.meshes);
+    UploadBatch rtUpload{context_};
 
     std::vector<VkAccelerationStructureInstanceKHR> tlasInstances;
     for (std::uint32_t i = 0; const Instance &instance : scene.instances) {
@@ -592,21 +665,16 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
     tlasStorage_ = context_.createBuffer(tlasSizes.accelerationStructureSize,
                                          VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR,
                                          VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    tlas_ = createStructure(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, tlasSizes.accelerationStructureSize,
+    tlas_ = createStructure(device, VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, tlasSizes.accelerationStructureSize,
                             tlasStorage_);
     tlasBuild.dstAccelerationStructure = tlas_;
-    reserveScratch(tlasSizes.buildScratchSize);
     tlasRange.primitiveCount = static_cast<std::uint32_t>(initial.size());
+    const VkDeviceSize scratchAlignment = std::max<VkDeviceSize>(
+        1, context_.accelerationStructureProperties().minAccelerationStructureScratchOffsetAlignment);
     refitScratch_ =
         context_.createBuffer(std::max(tlasSizes.buildScratchSize, tlasSizes.updateScratchSize) + scratchAlignment,
                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-
-    const Buffer scratch = context_.createBuffer(scratchSize + scratchAlignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-                                                 VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    const VkDeviceAddress scratchBase = alignUp(scratch.address, scratchAlignment);
-    for (std::size_t i = 0; i < blasBuilds.size(); ++i)
-        blasBuilds[i].scratchData.deviceAddress = scratchBase + scratchOffsets[i];
-    tlasBuild.scratchData.deviceAddress = scratchBase + scratchOffsets.back();
+    tlasBuild.scratchData.deviceAddress = alignUp<VkDeviceAddress>(refitScratch_.address, scratchAlignment);
 
     // ---- Shader binding table: raygen | miss, shadow miss | hit group --------
     const auto &properties = context_.rayTracingProperties();
@@ -641,17 +709,6 @@ void Renderer::createHardwareAccelerationStructures(const RenderGeometry &geomet
         memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                       VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_SHADER_READ_BIT);
 
-        std::vector<const VkAccelerationStructureBuildRangeInfoKHR *> rangePointers;
-        rangePointers.reserve(blasRanges.size());
-        for (const auto &range : blasRanges)
-            rangePointers.push_back(&range);
-        vkrt.cmdBuildAccelerationStructures(commandBuffer, static_cast<std::uint32_t>(blasBuilds.size()),
-                                            blasBuilds.data(), rangePointers.data());
-
-        memoryBarrier(commandBuffer, VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                      VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
-                      VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
-                      VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR);
         const VkAccelerationStructureBuildRangeInfoKHR *tlasRangePointer = &tlasRange;
         vkrt.cmdBuildAccelerationStructures(commandBuffer, 1, &tlasBuild, &tlasRangePointer);
 

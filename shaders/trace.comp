@@ -16,7 +16,7 @@ HitPayload traceSurface(vec3 o,vec3 d,uint mask) {
                           rayQueryGetIntersectionPrimitiveIndexEXT(q,true),
                           rayQueryGetIntersectionBarycentricsEXT(q,true),
                           rayQueryGetIntersectionWorldToObjectEXT(q,true),
-                          rayQueryGetIntersectionObjectToWorldEXT(q,true),d,rayQueryGetIntersectionTEXT(q,true));
+                          rayQueryGetIntersectionObjectToWorldEXT(q,true),d,rayQueryGetIntersectionTEXT(q,true),pixelSpread());
     HitPayload miss;
     miss.t=-1.;
     return miss;

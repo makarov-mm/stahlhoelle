@@ -29,7 +29,7 @@ SOFTWARE.
 
 ----------------------------------------------------------------------------
 
-stb_vorbis  /  MIT option
+stb_vorbis and stb_image  /  MIT option
 
 Copyright (c) 2017 Sean Barrett
 Permission is hereby granted, free of charge, to any person obtaining a copy of

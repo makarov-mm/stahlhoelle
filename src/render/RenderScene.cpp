@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <unordered_map>
 
 namespace {
 gpu::vec4 toVec4(Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
@@ -14,11 +15,14 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
         return (count + quantum - 1) / quantum * quantum;
     };
     std::size_t vertexCount = 0, indexCount = 0;
+    std::unordered_map<const void *, std::uint32_t> sharedLists; // the poses of a model use one list of triangles
     for (const auto &data : scene.meshes) {
         const Mesh &mesh = *data;
         vertexCount += padded(mesh.vertices.size(), sizeof(Vertex));
-        indexCount += padded(mesh.indices.size(), sizeof(std::uint32_t));
+        if (!mesh.shared || sharedLists.emplace(mesh.shared.get(), 0).second)
+            indexCount += padded(mesh.triangles().size(), sizeof(std::uint32_t));
     }
+    sharedLists.clear();
     vertices.reserve(vertexCount);
     indices.reserve(indexCount);
     meshes.reserve(scene.meshes.size());
@@ -30,10 +34,19 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
             vertices.emplace_back();
         while ((indices.size() * sizeof(uint32_t)) % bufferAlignment)
             indices.emplace_back();
+        const auto &triangles = mesh.triangles();
+        auto firstIndex = static_cast<std::uint32_t>(indices.size());
+        bool known = false;
+        if (mesh.shared) {
+            const auto [list, added] = sharedLists.try_emplace(mesh.shared.get(), firstIndex);
+            firstIndex = list->second;
+            known = !added;
+        }
         meshes.push_back({static_cast<std::uint32_t>(vertices.size()), static_cast<std::uint32_t>(mesh.vertices.size()),
-                          static_cast<std::uint32_t>(indices.size()), static_cast<std::uint32_t>(mesh.indices.size())});
+                          firstIndex, static_cast<std::uint32_t>(triangles.size())});
         vertices.append_range(mesh.vertices);
-        indices.append_range(mesh.indices);
+        if (!known)
+            indices.append_range(triangles);
     }
 
     for (const Instance &instance : scene.instances) {
@@ -44,6 +57,8 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
                                 .geometry = {instance.material, mesh.firstIndex, mesh.firstVertex,
                                              uint32_t(instance.motion == Motion::Lift || instance.motion == Motion::PumpGate)},
                                 .skin = {instance.skin.first, instance.skin.width, instance.skin.height, motionTag}});
+        if (instance.skin.surface) // models never ride on a deck by themselves, which frees this field
+            instanceData.back().geometry.w = instance.skin.surface;
         // A door lamp carries the number of its door instead of a colour, a window onto the sky its centre.
         const std::uint32_t m = instance.material;
         gpu::InstanceData &data = instanceData.back();

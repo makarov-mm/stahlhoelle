@@ -230,7 +230,7 @@ BvhScene::BvhScene(std::span<const SharedMesh> meshes) {
 
     std::size_t indexCount = 0;
     for (const auto &mesh : meshes)
-        indexCount += mesh->indices.size();
+        indexCount += mesh->triangles().size();
     meshes_.resize(meshes.size());
     blasNodes_.reserve(indexCount / 2 + 64);
     triangles_.reserve(indexCount / 3);
@@ -240,7 +240,8 @@ BvhScene::BvhScene(std::span<const SharedMesh> meshes) {
 
     for (std::size_t m = 0; m < meshes.size(); ++m) {
         const Mesh &mesh = *meshes[m];
-        const auto triCount = static_cast<std::uint32_t>(mesh.indices.size() / 3);
+        const auto &triangles = mesh.triangles();
+        const auto triCount = static_cast<std::uint32_t>(triangles.size() / 3);
         if (triCount == 0)
             continue;
 
@@ -252,9 +253,9 @@ BvhScene::BvhScene(std::span<const SharedMesh> meshes) {
         Aabb meshBox;
         for (std::uint32_t t = 0; t < triCount; ++t) {
             const std::uint32_t base = 3u * t;
-            const Vec3 p0 = mesh.vertices[mesh.indices[base]].position;
-            const Vec3 p1 = mesh.vertices[mesh.indices[base + 1]].position;
-            const Vec3 p2 = mesh.vertices[mesh.indices[base + 2]].position;
+            const Vec3 p0 = mesh.vertices[triangles[base]].position;
+            const Vec3 p1 = mesh.vertices[triangles[base + 1]].position;
+            const Vec3 p2 = mesh.vertices[triangles[base + 2]].position;
 
             Aabb triBox;
             triBox.grow(p0);

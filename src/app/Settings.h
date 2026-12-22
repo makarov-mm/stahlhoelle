@@ -18,7 +18,7 @@ enum class AntiAliasing : std::uint32_t { Off = 0, Fxaa = 1, Taa = 2 };
 // What the running machine can actually do; the menu only offers options that work.
 struct RenderCaps {
     bool hardwareRt = true;
-    bool ampleVideoMemory = true;       // room for the subdivided character meshes
+    bool ampleVideoMemory = true;       // room for the full characters
     bool smoothCharactersLoaded = true; // what the scene in memory was built with
     bool hardwareRtBlocked = false;     // hardware RT failed before on this driver; the player may ask for a retry
     bool hardwareRtRetry = false;       // a retry is due at the next launch

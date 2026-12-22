@@ -9,8 +9,36 @@ vec3 vertexVector(uint vertex, uint offset) {
     return vec3(vertexData[i], vertexData[i + 1u], vertexData[i + 2u]);
 }
 
+// ---- Skins of characters: squares with mip levels, one picture of colour and one of the surface ----
+struct SkinSample {
+    vec3 colour;
+    vec2 tilt; // tangent-space normal
+    float roughness, metalness, openness, glow;
+};
+void addSkinLevel(inout SkinSample s, uint first, uint surface, uint side, uint level, vec2 uv, float share) {
+    uint offset = (side * side - (side >> level) * (side >> level)) / 3u * 4u;
+    int size = int(max(1u, side >> level));
+    vec2 at = clamp(uv, 0.0, 1.0) * float(size) - 0.5;
+    ivec2 base = ivec2(floor(at));
+    vec2 f = at - vec2(base);
+    for (int k = 0; k < 4; k++) {
+        ivec2 texel = clamp(base + ivec2(k & 1, k >> 1), ivec2(0), ivec2(size - 1));
+        float w = share * ((k & 1) != 0 ? f.x : 1.0 - f.x) * ((k >> 1) != 0 ? f.y : 1.0 - f.y);
+        uint index = offset + uint(texel.y * size + texel.x);
+        uint c = texels[first + index];
+        vec4 m = unpackUnorm4x8(texels[surface + index]);
+        s.colour += w * pow(vec3(c & 255u, (c >> 8) & 255u, (c >> 16) & 255u) * (1.0 / 255.0), vec3(2.2));
+        s.openness += w * float((c >> 24) & 31u) * (1.0 / 31.0);
+        s.glow += w * float(c >> 29) * (1.0 / 7.0);
+        s.tilt += w * (m.xy * 2.0 - 1.0);
+        s.roughness += w * m.z;
+        s.metalness += w * m.w;
+    }
+}
+
+// `spread` is how much wider the ray gets on every metre: it chooses the mip level.
 HitPayload surfaceHit(uint instanceId, uint primitiveId, vec2 barycentrics, mat4x3 worldToObject,
-                      mat4x3 objectToWorld, vec3 rayDirection, float distance) {
+                      mat4x3 objectToWorld, vec3 rayDirection, float distance, float spread) {
     HitPayload hit;
     InstanceData instance = instances[instanceId];
     uint first = instance.geometry.y + 3u * uint(primitiveId);
@@ -44,7 +72,8 @@ HitPayload surfaceHit(uint instanceId, uint primitiveId, vec2 barycentrics, mat4
     hit.reflectivity = instance.albedo.a;
     hit.glow = 0.0;
     hit.lift = vec3(0.0);
-    hit.materialOffset = instance.geometry.w != 0u ? objectToWorld[3] : vec3(0.0);
+    hit.finish = 0u;
+    hit.materialOffset = instance.geometry.w != 0u && instance.skin.y == 0u ? objectToWorld[3] : vec3(0.0);
 
     // Lift shadow origins onto the curved Phong surface for both skinned models and smooth tubes/spheres;
     // on flat architecture (`vn0 == vn1 == vn2`) this branch is skipped at zero cost.
@@ -69,6 +98,45 @@ HitPayload surfaceHit(uint instanceId, uint primitiveId, vec2 barycentrics, mat4
             uint i = triangle[k] * kVertexStride + 6u;
             corner[k] = vec2(vertexData[i], vertexData[i + 1u]);
             uv += w[k] * corner[k];
+        }
+
+        if (instance.geometry.w != 0u) {
+            uint side = instance.skin.y;
+            vec2 d1 = corner[1] - corner[0], d2 = corner[2] - corner[0];
+            float det = d1.x * d2.y - d1.y * d2.x;
+            mat3 world = mat3(objectToWorld);
+            vec3 e1 = world * (p1 - p0), e2 = world * (p2 - p0);
+            float density = sqrt(abs(det) / max(length(cross(e1, e2)), 1e-12)) * float(side); // texels per metre
+            float footprint = distance * spread / max(0.25, abs(dot(geometric, dir))) * density;
+            float level = clamp(log2(max(footprint, 1e-4)) + 0.15, 0.0, log2(float(side)) - 3.0);
+            uint whole = uint(level);
+            SkinSample s = SkinSample(vec3(0.0), vec2(0.0), 0.0, 0.0, 0.0, 0.0);
+            addSkinLevel(s, instance.skin.x, instance.geometry.w, side, whole, uv, 1.0 - fract(level));
+            if (fract(level) > 0.01) addSkinLevel(s, instance.skin.x, instance.geometry.w, side, whole + 1u, uv, fract(level));
+
+            // The frame of the baked normals: along the skin's axes on this triangle, square to the smooth normal.
+            float turned = det < 0.0 ? -1.0 : 1.0;
+            vec3 outside = front ? n : -n;
+            vec3 along = (e1 * d2.y - e2 * d1.y) * turned, across = (e2 * d1.x - e1 * d2.x) * turned;
+            vec3 tangent = along - outside * dot(outside, along);
+            if (dot(tangent, tangent) > 1e-16) {
+                tangent = normalize(tangent);
+                vec3 other = cross(outside, tangent);
+                if (dot(other, across) < 0.0) other = -other;
+                vec3 bent = normalize(tangent * s.tilt.x + other * s.tilt.y +
+                                      outside * sqrt(max(0.02, 1.0 - dot(s.tilt, s.tilt))));
+                bent = front ? bent : -bent;
+                float facing = dot(bent, dir); // relief that faces away from the eye is laid back into view
+                hit.normal = facing < -0.02 ? bent : normalize(bent - dir * (facing + 0.02));
+            }
+            hit.glow = hit.glow * 0.55 * s.openness + s.glow;
+            hit.albedo *= s.colour;
+            hit.reflectivity = 0.0;
+            hit.finish = packUnorm4x8(vec4(max(s.roughness, 0.05), s.metalness, s.openness, 1.0));
+            hit.material = instance.geometry.x;
+            hit.frontFace = front ? 1u : 0u;
+            hit.motionTag = instance.skin.w;
+            return hit;
         }
 
         // Sample a 4x4 neighbourhood around `at`:

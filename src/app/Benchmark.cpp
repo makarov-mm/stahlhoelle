@@ -33,7 +33,7 @@ void Benchmark::worldReady(const Scene &scene) {
     std::size_t triangles = 0;
 
     for (const SharedMesh &mesh : scene.meshes)
-        triangles += mesh->indices.size() / 3;
+        triangles += mesh->triangles().size() / 3;
 
     std::println("Scene: {:.1f} ms | {} meshes | {} triangles | {} instances", millis(world_ - start_), scene.meshes.size(), triangles, scene.instances.size());
 }

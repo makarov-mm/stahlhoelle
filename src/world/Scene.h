@@ -24,13 +24,17 @@ static_assert(sizeof(Vertex) == gpu::kVertexStride * sizeof(float));
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
+    std::shared_ptr<const std::vector<std::uint32_t>> shared; // used instead of `indices` by the poses of one model
+
+    [[nodiscard]] const std::vector<std::uint32_t> &triangles() const { return shared ? *shared : indices; }
 };
 
 using SharedMesh = std::shared_ptr<const Mesh>;
 
 // The picture stretched over a model: `width` x `height` texels starting at Scene::texels[first].
+// The skins of characters continue with their mip levels and have a second picture at `surface`.
 struct Skin {
-    std::uint32_t first{}, width{}, height{};
+    std::uint32_t first{}, width{}, height{}, surface{};
 };
 
 // How the renderer places an instance every frame.

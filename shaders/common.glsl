@@ -8,7 +8,7 @@
 // Payload of the primary/bounce rays (location 0).
 struct HitPayload {
     vec3 normal;        // shading normal, facing the incoming ray
-    float t;            // hit distance; negative on a miss
+    float t;            // hit distance; negative on a miss. Going in: width of the ray per metre
     vec3 albedo;
     float reflectivity;
     uint material;      // kMaterial*
@@ -17,6 +17,7 @@ struct HitPayload {
     vec3 materialOffset; // translation since the moving deck was built
     vec3 lift;          // from the flat triangle to the rounded surface it stands for (skins only)
     uint motionTag;     // 0 static world, 1 camera-locked weapon, 2 dynamic actor/door/lift
+    uint finish;        // roughness, metalness and openness of a character's skin (packUnorm4x8); 0: none of them
 };
 
 #endif // COMMON_GLSL

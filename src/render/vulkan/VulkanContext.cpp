@@ -29,8 +29,9 @@ constexpr std::array kRtDeviceExtensions{
     VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
 };
 
-// The scene with subdivided characters was measured at about 4 GB, so it wants a card of 8 GB, which reports
-// a little less than that.
+// A level with the full characters takes about 3 GB by estimate: 20 million triangles in compacted structures, their
+// vertices and the skins. It wants a card of 8 GB, which reports a little less than that, and hardware ray tracing: the
+// structures of the compute tracer are larger and take the processor a while to build.
 constexpr VkDeviceSize kAmpleVideoMemory = VkDeviceSize{7168} << 20;
 
 constexpr std::array kComputeDeviceExtensions{
@@ -344,7 +345,7 @@ void VulkanContext::pickPhysicalDevice(bool allowHardwareRt) {
         if (heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
             videoMemory = std::max(videoMemory, heap.size);
     }
-    ampleVideoMemory_ = discrete && videoMemory >= kAmpleVideoMemory;
+    ampleVideoMemory_ = discrete && hardwareRayTracing_ && videoMemory >= kAmpleVideoMemory;
     std::println("GPU: {} ({}, {} MB)", deviceName_, hardwareRayTracing_ ? "hardware RT" : "compute BVH",
                  videoMemory >> 20);
 }
@@ -388,6 +389,9 @@ void VulkanContext::createDevice() {
             load(device, vkrt.getAccelerationStructureBuildSizes, "vkGetAccelerationStructureBuildSizesKHR");
             load(device, vkrt.getAccelerationStructureDeviceAddress, "vkGetAccelerationStructureDeviceAddressKHR");
             load(device, vkrt.cmdBuildAccelerationStructures, "vkCmdBuildAccelerationStructuresKHR");
+            load(device, vkrt.cmdWriteAccelerationStructuresProperties,
+                 "vkCmdWriteAccelerationStructuresPropertiesKHR");
+            load(device, vkrt.cmdCopyAccelerationStructure, "vkCmdCopyAccelerationStructureKHR");
             load(device, vkrt.createRayTracingPipelines, "vkCreateRayTracingPipelinesKHR");
             load(device, vkrt.getRayTracingShaderGroupHandles, "vkGetRayTracingShaderGroupHandlesKHR");
             load(device, vkrt.cmdTraceRays, "vkCmdTraceRaysKHR");

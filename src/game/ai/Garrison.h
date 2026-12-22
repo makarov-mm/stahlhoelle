@@ -64,7 +64,7 @@ inline constexpr std::array<Clip, 2> kBodyClips{{{12, 5}, {6, 6}}};
 // A guard's burst replays part of the attack clip and releases two bolts.
 inline constexpr std::array<unsigned, 14> kBurst{0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7, 8, 9};
 
-// The clips follow the frame lists of the QuakeC sources: stand, walk, run, attack, pain, death.
+// The clips by key frame: stand, walk, run, attack, pain, death. tools/forge poses the models to match.
 // clang-format off
 inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds{{
     // model, clips, health, walk, run, half width, height, eyes, strike, damage, speed, release, sequence, pause
@@ -76,13 +76,13 @@ inline constexpr std::array<Breed, static_cast<std::size_t>(Kind::Count)> breeds
     {"fiend.mdl", {{{0, 13}, {13, 8}, {21, 6}, {54, 15}, {39, 6}, {45, 9}}}, 180, 1.2f, 6.6f, .5f, 1.6f, 1.2f, Strike::Bite, 22, 0, {9, kNever}, {}, .4f},
     {"hellknight.mdl", {{{0, 9}, {9, 20}, {29, 8}, {155, 11}, {37, 5}, {42, 12}}}, 160, 1.f, 4.2f, .42f, 1.9f, 1.6f, Strike::Bolt, 10, 16, {5, 7}, {}, 1.4f},
     {"shambler.mdl", {{{0, 17}, {17, 12}, {29, 6}, {65, 12}, {77, 6}, {83, 11}}}, 450, 1.f, 3.6f, .75f, 3.3f, 2.6f, Strike::Bolt, 18, 60, {5, 8}, {}, 1.8f},
-    {"shalrath.mdl", {{{23, 12}, {23, 12}, {23, 12}, {0, 11}, {11, 5}, {16, 7}}}, 360, .8f, 2.8f, .65f, 1.9f, 1.5f, Strike::Bolt, 26, 13, {7, kNever}, {}, 1.5f},
+    {"shalrath.mdl", {{{35, 12}, {23, 12}, {47, 8}, {0, 11}, {11, 5}, {16, 7}}}, 360, .8f, 2.8f, .65f, 1.9f, 1.5f, Strike::Bolt, 26, 13, {7, kNever}, {}, 1.5f},
     {"wizard.mdl", {{{0,15},{15,14},{15,14},{29,13},{42,4},{46,8}}}, 95,.9f,3.8f,.42f,2.f,1.6f,Strike::Bolt,12,17,{5,9},{},1.7f},
     {"zombie.mdl", {{{0,15},{15,19},{34,18},{52,13},{91,12},{162,10}}}, 115,.65f,2.1f,.42f,1.6f,1.25f,Strike::Bolt,13,12,{10,kNever},{},1.4f},
-    {"tarbaby.mdl", {{{0,1},{0,12},{25,12},{50,6},{56,4},{60,1}}}, 85,1.2f,5.5f,.38f,1.f,.7f,Strike::Bite,12,0,{3,kNever},{},.65f},
+    {"tarbaby.mdl", {{{71,12},{0,12},{25,12},{50,6},{56,4},{61,10}}}, 85,1.2f,5.5f,.38f,1.f,.7f,Strike::Bite,12,0,{3,kNever},{},.65f},
     {"fish.mdl", {{{39,18},{39,18},{39,18},{0,18},{57,9},{18,21}}}, 24,.8f,2.1f,.31f,.65f,.4f,Strike::Bite,5,0,{5,12},{},.9f},
     {"boss.mdl", {{{17,12},{17,12},{17,12},{57,23},{80,10},{48,9}}}, 820,0,0,2.2f,5.6f,4.4f,Strike::Bolt,28,13,{7,17},{},1.6f},
-    {"oldone.mdl", {{{0,24},{0,24},{0,24},{46,15},{46,8},{54,13}}}, 720,0,0,1.9f,4.6f,3.8f,Strike::Bolt,23,17,{5,11},{},1.4f},
+    {"oldone.mdl", {{{0,24},{0,24},{0,24},{67,15},{82,8},{54,13}}}, 720,0,0,1.9f,4.6f,3.8f,Strike::Bolt,23,17,{5,11},{},1.4f},
 }};
 // clang-format on
 [[nodiscard]] constexpr const Breed &breedOf(Kind kind) { return breeds[static_cast<std::size_t>(kind)]; }

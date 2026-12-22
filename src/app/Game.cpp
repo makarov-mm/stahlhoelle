@@ -180,7 +180,7 @@ void run(const Options &opt) {
         }
     };
     openContext(!opt.compute);
-    // Whether the GPU has room for the subdivided character meshes, and whether the levels in memory have them.
+    // Whether the GPU has room for the full characters, and whether the levels in memory have them.
     const auto ampleVideoMemory = [&] {
 #ifdef __APPLE__
         constexpr int kHighDetailMemoryMiB = 16 * 1024;

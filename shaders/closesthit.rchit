@@ -10,6 +10,7 @@ hitAttributeEXT vec2 barycentrics;
 #include "hit.glsl"
 
 void main() {
+    float spread = hit.t;
     hit = surfaceHit(gl_InstanceCustomIndexEXT, gl_PrimitiveID, barycentrics, gl_WorldToObjectEXT,
-                     gl_ObjectToWorldEXT, gl_WorldRayDirectionEXT, gl_HitTEXT);
+                     gl_ObjectToWorldEXT, gl_WorldRayDirectionEXT, gl_HitTEXT, spread);
 }

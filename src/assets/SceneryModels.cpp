@@ -1,5 +1,7 @@
 #include "assets/SceneryModels.h"
 #include "assets/AssetCache.h"
+#include "assets/CharacterModel.h"
+#include "assets/Lz4.h"
 #include "shaders/shared.h"
 #include "world/Scene.h"
 
@@ -42,65 +44,24 @@ std::uint32_t readU32(const std::uint8_t *p) {
            (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
 }
 
-std::vector<std::uint8_t> decompressLz4Block(const std::vector<std::uint8_t> &src, std::size_t expectedSize) {
-    std::vector<std::uint8_t> dst(expectedSize);
-    std::size_t sp = 0, dp = 0;
-    while (sp < src.size()) {
-        const std::uint8_t token = src[sp++];
-        std::size_t litLen = token >> 4;
-        if (litLen == 15) {
-            for (;;) {
-                if (sp >= src.size())
-                    throw std::runtime_error("Truncated LZ4 literal length in scenery model");
-                const std::uint8_t extra = src[sp++];
-                litLen += extra;
-                if (extra != 255)
-                    break;
-            }
-        }
-        if (sp + litLen > src.size() || dp + litLen > dst.size())
-            throw std::runtime_error("Corrupt LZ4 literal run in scenery model");
-        std::memcpy(dst.data() + dp, src.data() + sp, litLen);
-        sp += litLen;
-        dp += litLen;
-        if (sp == src.size())
-            break;
-        if (sp + 2 > src.size())
-            throw std::runtime_error("Truncated LZ4 match offset in scenery model");
-        const std::size_t offset = readU16(src.data() + sp);
-        sp += 2;
-        if (offset == 0 || offset > dp)
-            throw std::runtime_error("Invalid LZ4 match offset in scenery model");
-        std::size_t matchLen = (token & 0x0Fu) + 4;
-        if ((token & 0x0Fu) == 15) {
-            for (;;) {
-                if (sp >= src.size())
-                    throw std::runtime_error("Truncated LZ4 match length in scenery model");
-                const std::uint8_t extra = src[sp++];
-                matchLen += extra;
-                if (extra != 255)
-                    break;
-            }
-        }
-        if (dp + matchLen > dst.size())
-            throw std::runtime_error("Corrupt LZ4 match run in scenery model");
-        for (std::size_t i = 0; i < matchLen; ++i) {
-            dst[dp] = dst[dp - offset];
-            ++dp;
-        }
-    }
-    if (dp != expectedSize)
-        throw std::runtime_error("Unexpected decompressed size in scenery model");
-    return dst;
-}
-
-AssetCache::SceneryModel loadSceneryFile(const std::filesystem::path &path) {
+AssetCache::SceneryModel loadSceneryFile(const std::filesystem::path &path, bool light) {
     std::ifstream file(path, std::ios::binary);
     if (!file)
         throw std::runtime_error("Cannot open scenery model " + path.filename().string());
 
     Header h{};
-    if (!file.read(reinterpret_cast<char *>(&h), sizeof(h)) || std::memcmp(h.magic, "SMD1", 4) != 0)
+    if (file.read(h.magic, sizeof h.magic) && std::memcmp(h.magic, "SMD3", 4) == 0) { // a character on display
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(std::filesystem::file_size(path)));
+        if (!file.seekg(0).read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+            throw std::runtime_error("Cannot read " + path.filename().string());
+        CharacterModel body(bytes, path.filename().string(), light);
+        auto mesh = std::make_shared<Mesh>(body.pose(0));
+        const auto turned = [](Vec3 v) { return Vec3{-v.z, v.y, v.x}; }; // characters look along +X, exhibits along +Z
+        for (Vertex &vertex : mesh->vertices)
+            vertex.position = turned(vertex.position), vertex.normal = turned(vertex.normal);
+        return {std::move(mesh), {body.side(), body.side(), body.takeColour(), body.takeSurface()}};
+    }
+    if (!file.seekg(0) || !file.read(reinterpret_cast<char *>(&h), sizeof(h)) || std::memcmp(h.magic, "SMD1", 4) != 0)
         throw std::runtime_error("Invalid scenery model header in " + path.filename().string());
 
     if (h.vertexCount < 3 || h.vertexCount > kMaxVertices || h.indexCount < 3 || h.indexCount > kMaxIndices ||
@@ -126,7 +87,7 @@ AssetCache::SceneryModel loadSceneryFile(const std::filesystem::path &path) {
         std::vector<std::uint8_t> compressed(h.compressedBytes);
         if (!file.read(reinterpret_cast<char *>(compressed.data()), static_cast<std::streamsize>(h.compressedBytes)))
             throw std::runtime_error("Truncated compressed scenery model in " + path.filename().string());
-        payload = decompressLz4Block(compressed, payloadBytes);
+        payload = decompressLz4(compressed, payloadBytes, path.filename().string());
     }
     if (file.peek() != std::char_traits<char>::eof())
         throw std::runtime_error("Trailing bytes in scenery model " + path.filename().string());
@@ -171,12 +132,12 @@ AssetCache::SceneryModel loadSceneryFile(const std::filesystem::path &path) {
     for (std::size_t i = 0; i < texelCount; ++i, tp += 4)
         texels[i] = readU32(tp);
 
-    return {std::move(mesh), {h.skinWidth, h.skinHeight, std::move(texels)}};
+    return {std::move(mesh), {h.skinWidth, h.skinHeight, std::move(texels), {}}};
 }
 
 } // namespace
 
-void addSceneryModels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache) {
+void addSceneryModels(Scene &scene, const std::filesystem::path &assets, bool light, AssetCache &cache) {
     if (scene.sceneryMounts.empty())
         return;
 
@@ -186,7 +147,7 @@ void addSceneryModels(Scene &scene, const std::filesystem::path &assets, AssetCa
     for (const auto &mount : scene.sceneryMounts) {
         auto it = cache.scenery.find(mount.model);
         if (it == cache.scenery.end()) {
-            auto loaded = loadSceneryFile(assets / "models" / (mount.model + ".smdl"));
+            auto loaded = loadSceneryFile(assets / "models" / (mount.model + ".smdl"), light);
             it = cache.scenery.emplace(mount.model, std::move(loaded)).first;
         }
         const auto &entry = it->second;
