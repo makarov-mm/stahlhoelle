@@ -1,6 +1,7 @@
 #include "levels/Objectives.h"
 #include "levels/generation/CampaignPlan.h"
 #include "game/ai/Garrison.h"
+#include "levels/rooms/RattleRooms.h"
 #include "levels/rooms/RoomArchitecture.h"
 #include "game/Items.h"
 #include "levels/Population.h"
@@ -419,6 +420,59 @@ void generateWholeCampaign(unsigned seed, Difficulty skill, std::span<const unsi
     indexCampaign(skill);
 }
 
+namespace {
+// Most rooms follow their style. The others have a mechanism or an exhibit of their own.
+enum class Author { Style, Entrance, CastingFloor, SidePump, PumpHall };
+
+Author authorOf(int id, int arenaLevel) {
+    const Sector &s = sectors[id];
+    constexpr int reservoirStart = starts[levels::Reservoir];
+    if (s.stairwell)
+        return Author::Style;
+    if (s.level < levels::Reservoir && id == starts[s.level])
+        return Author::Entrance;
+    if (id == encounters[levels::Foundry].chamber && currentLayout >= LayoutVersion::CastHouse && arenaLevel < 0)
+        return Author::CastingFloor;
+    if (currentLayout < LayoutVersion::Pumpworks || s.level != levels::Reservoir)
+        return Author::Style;
+    if (id == reservoirStart)
+        return arenaLevel == levels::Reservoir ? Author::SidePump : Author::Style;
+    return neighbours[reservoirStart].test(id) ? Author::PumpHall : Author::Style;
+}
+
+void buildSidePump(Builder &b, int id) {
+    b.group(id);
+    entranceShell(b, id, BasinTile, false, {Panel, Gunmetal, Copper});
+    dressReservoirRoom(b, id);
+    plaque(b, "SIDE PUMP", wallFrame(id, Side::zHi), 0, sectors[id].roof - 1, .10f);
+}
+
+void buildStyledRoom(Builder &b, int id) {
+    const auto stage = sectors[id].level;
+    const auto firstCollider = b.scene.collision.size();
+    if (sectors[id].stairwell) {
+        buildStairwell(b, id, levelPalette(stage));
+        if (currentLayout >= LayoutVersion::StairPatrols)
+            furnishStairwell(b, id, levelPalette(stage), firstCollider);
+        return;
+    }
+    const auto style = styles[id];
+    buildChamber(b, id, style, levelPalette(stage));
+    using DressRoom = void (*)(Builder &, int);
+    constexpr std::array<DressRoom, kLevels> dressing{
+        nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,
+        dressInfernoRoom, dressReservoirRoom, dressArchiveRoom, dressCitadelRoom};
+    if (dressing[stage] && id != starts[stage] &&
+        (currentLayout < LayoutVersion::HallInteriors || sectors[id].plots == 1) &&
+        (style == Chamber::Arena || style == Chamber::Portal || style == Chamber::Machinery)) {
+        b.group(id);
+        dressing[stage](b, id);
+    }
+    if (currentLayout >= LayoutVersion::Furnished)
+        furnishChamber(b, id, style, levelPalette(stage), firstCollider);
+}
+} // namespace
+
 void buildWholeCampaign(Builder &b) {
     buildIntake(b);
     buildFoundryEntrance(b);
@@ -426,56 +480,39 @@ void buildWholeCampaign(Builder &b) {
     buildGlacierEntrance(b);
     buildOrbitalEntrance(b);
     buildInfernoEntrance(b);
-    constexpr int reservoirStart = starts[levels::Reservoir];
-    const bool reservoirArena = b.scene.arenaLevel == levels::Reservoir;
-    styles[reservoirStart] = Chamber::Gallery;
+    const int arenaLevel = b.scene.arenaLevel;
+    styles[starts[levels::Reservoir]] = Chamber::Gallery;
     styles[starts[levels::Archive]] = Chamber::Workshop;
     styles[starts[levels::Citadel]] = Chamber::Arena;
+    std::vector<int> styled, decorated;
     for (int id = 0; id < std::ssize(sectors); ++id) {
-        const auto stage = sectors[id].level;
-        if (sectors[id].stairwell) {
-            const auto firstCollider = b.scene.collision.size();
-            buildStairwell(b, id, levelPalette(stage));
-            if (currentLayout >= LayoutVersion::StairPatrols)
-                furnishStairwell(b, id, levelPalette(stage), firstCollider);
-            continue;
-        }
-        if (stage < levels::Reservoir && id == starts[stage])
-            continue;
-        if (id == encounters[levels::Foundry].chamber && currentLayout >= LayoutVersion::CastHouse &&
-            b.scene.arenaLevel < 0) {
-            buildCastingFloor(b, id);
-            continue;
-        }
-        if (id == reservoirStart && reservoirArena && currentLayout >= LayoutVersion::Pumpworks) {
-            b.group(id);
-            entranceShell(b, id, BasinTile, false, {Panel, Gunmetal, Copper});
-            dressReservoirRoom(b, id);
-            plaque(b, "SIDE PUMP", wallFrame(id, Side::zHi), 0, sectors[id].roof - 1, .10f);
-            continue;
-        }
-        if (stage == levels::Reservoir && currentLayout >= LayoutVersion::Pumpworks && id != reservoirStart &&
-            neighbours[reservoirStart].test(id)) {
-            buildPumpHall(b, id, reservoirArena);
-            continue;
-        }
-        const auto style = styles[id];
-        const auto firstCollider = b.scene.collision.size();
-        buildChamber(b, id, style, levelPalette(stage));
-        using DressRoom = void (*)(Builder &, int);
-        constexpr std::array<DressRoom, kLevels> dressing{
-            nullptr,          dressFoundryRoom,   dressTempleRoom,  dressGlacierRoom, dressOrbitalRoom,
-            dressInfernoRoom, dressReservoirRoom, dressArchiveRoom, dressCitadelRoom};
-        if (dressing[stage] && id != starts[stage] &&
-            (currentLayout < LayoutVersion::HallInteriors || sectors[id].plots == 1) &&
-            (style == Chamber::Arena || style == Chamber::Portal || style == Chamber::Machinery)) {
-            b.group(id);
-            dressing[stage](b, id);
-        }
-        if (currentLayout >= LayoutVersion::Furnished)
-            furnishChamber(b, id, style, levelPalette(stage), firstCollider);
+        if (authorOf(id, arenaLevel) == Author::Style)
+            styled.push_back(id);
+        if (!sectors[id].stairwell && id != sector::intake)
+            decorated.push_back(id);
     }
-    for (int id = 0; id < std::ssize(sectors); ++id)
-        if (!sectors[id].stairwell)
-            dressArchitecture(b, id, id == starts[sectors[id].level]);
+    const auto furniture = rattle::RoomPlans::furniture(b, styled);
+    for (int id = 0; id < std::ssize(sectors); ++id) {
+        switch (authorOf(id, arenaLevel)) {
+        case Author::Style:
+            furniture.build(b, id, buildStyledRoom);
+            break;
+        case Author::Entrance:
+            break; // built above
+        case Author::CastingFloor:
+            buildCastingFloor(b, id);
+            break;
+        case Author::SidePump:
+            buildSidePump(b, id);
+            break;
+        case Author::PumpHall:
+            buildPumpHall(b, id, arenaLevel == levels::Reservoir);
+            break;
+        }
+    }
+    const auto reliefs = rattle::RoomPlans::reliefs(b, decorated);
+    for (const int id : decorated)
+        reliefs.build(b, id, [](Builder &to, int room) {
+            dressArchitecture(to, room, room == starts[sectors[room].level]);
+        });
 }

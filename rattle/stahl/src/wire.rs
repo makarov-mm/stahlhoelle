@@ -1,19 +1,25 @@
 //! The bytes of requests and replies: 32-bit little-endian words, with floats as their bits. Only a
 //! grid has lists of single bytes.
 
-use crate::geometry::{Rect, Sector, Vec3, vec3};
-use crate::model::{AUTHORED, Entrance, LEVELS, Recruit, Request, Room, STAIR_PATROLS, STOREYS, Spawn, Step, World, kind};
+use crate::canvas::{Canvas, finish};
+use crate::dress::{Palette, Plans, Relief};
+use crate::geometry::{Door, Obstacle, Rect, Sector, Vec3, vec3};
+use crate::interior::{Job, Order};
+use crate::model::{AUTHORED, Entrance, LEVELS, Recruit, Request, Room, STAIR_PATROLS, STOREYS, Spawn, Step, World};
+use crate::model::{chamber, kind};
 use crate::navigation::{Grid, Query};
-use crate::survey::{Obstacle, Site};
+use crate::survey::Site;
 
 /// Raise this with `kProtocol` in `RattleLink.h`.
-const PROTOCOL: u32 = 4;
+const PROTOCOL: u32 = 6;
 
 pub enum Message {
     Campaign(Request),
     Grid(Grid),
     Route(Query),
     Survey(Site),
+    Dress(Plans, Vec<Relief>),
+    Furnish(Plans, Order),
 }
 
 struct Reader<'a> {
@@ -112,6 +118,16 @@ pub fn read_message(bytes: &[u8]) -> Step<Message> {
         2 => Message::Grid(read_grid(&mut from)?),
         3 => Message::Route(read_query(&mut from)?),
         4 => Message::Survey(read_site(&mut from)?),
+        5 => {
+            let plans = read_plans(&mut from)?;
+            let reliefs = read_reliefs(&mut from, plans.sectors.len())?;
+            Message::Dress(plans, reliefs)
+        }
+        6 => {
+            let plans = read_plans(&mut from)?;
+            let order = read_order(&mut from, plans.sectors.len())?;
+            Message::Furnish(plans, order)
+        }
         _ => return Err("Unknown kind of request"),
     };
     if from.at != bytes.len() {
@@ -182,6 +198,110 @@ fn read_site(from: &mut Reader<'_>) -> Step<Site> {
     Ok(Site { id, diagonal, storeys, level, sectors, obstacles })
 }
 
+fn read_full_sector(from: &mut Reader<'_>) -> Step<Sector> {
+    let level = from.below(LEVELS)?;
+    let outline = from.rect()?;
+    let roof = from.float()?;
+    let mut sector = Sector::new(0, 0, outline, roof, level);
+    sector.base = from.float()?;
+    sector.bay = from.rect()?;
+    sector.main = from.rect()?;
+    sector.stairwell = from.flag()?;
+    sector.plots = from.below(sector.hall_plots.len() + 1)?;
+    if sector.plots == 0 {
+        return Err("Room without a plot");
+    }
+    for i in 0..sector.hall_plots.len() {
+        sector.hall_plots[i] = from.rect()?;
+    }
+    Ok(sector)
+}
+
+fn read_door(from: &mut Reader<'_>, rooms: usize) -> Step<Door> {
+    let a = from.below(rooms)?;
+    let b = from.below(rooms)?;
+    let x = from.float()?;
+    let z = from.float()?;
+    let along_x = from.flag()?;
+    let base = from.float()?;
+    Ok(Door { a, b, x, z, along_x, base })
+}
+
+fn read_palette(from: &mut Reader<'_>) -> Step<Palette> {
+    let floor = from.below(finish::COUNT)? as u32;
+    let wall = from.below(finish::COUNT)? as u32;
+    let trim = from.below(finish::COUNT)? as u32;
+    let lamp = from.below(finish::COUNT)? as u32;
+    let light = from.vector()?;
+    Ok(Palette { floor, wall, trim, lamp, light })
+}
+
+fn read_plans(from: &mut Reader<'_>) -> Step<Plans> {
+    let mut sectors = Vec::new();
+    for _ in 0..from.count(37)? {
+        sectors.push(read_full_sector(from)?);
+    }
+    let mut doors = Vec::new();
+    for _ in 0..from.count(6)? {
+        doors.push(read_door(from, sectors.len())?);
+    }
+    let mut palettes = Vec::new();
+    for _ in 0..LEVELS {
+        palettes.push(read_palette(from)?);
+    }
+    Ok(Plans { sectors, doors, palettes })
+}
+
+fn read_reliefs(from: &mut Reader<'_>, rooms: usize) -> Step<Vec<Relief>> {
+    let mut reliefs = Vec::new();
+    for _ in 0..from.count(4)? {
+        let room = from.below(rooms)?;
+        let entrance = from.flag()?;
+        let visible = from.flag()?;
+        let insets = from.flag()?;
+        reliefs.push(Relief { room, entrance, visible, insets });
+    }
+    Ok(reliefs)
+}
+
+fn read_layout(from: &mut Reader<'_>) -> Step<u32> {
+    let layout = from.word()?;
+    if layout < STOREYS || layout > STAIR_PATROLS { Err("Unsupported campaign layout") } else { Ok(layout) }
+}
+
+fn read_job(from: &mut Reader<'_>, rooms: usize) -> Step<Job> {
+    let room = from.below(rooms)?;
+    let style = from.below(chamber::COUNT)? as u32;
+    let entrance = from.flag()?;
+    let visible = from.flag()?;
+    let mut supplies = Vec::new();
+    for _ in 0..from.count(3)? {
+        supplies.push(from.vector()?);
+    }
+    let mut patrols = Vec::new();
+    for _ in 0..from.count(6)? {
+        let post = from.vector()?;
+        let beat = from.vector()?;
+        patrols.push((post, beat));
+    }
+    Ok(Job { room, style, entrance, visible, supplies, patrols })
+}
+
+fn read_order(from: &mut Reader<'_>, rooms: usize) -> Step<Order> {
+    let seed = from.word()?;
+    let layout = read_layout(from)?;
+    let pods = from.below(1 << 16)?;
+    let mut arrivals = Vec::new();
+    for _ in 0..LEVELS {
+        arrivals.push(from.vector()?);
+    }
+    let mut jobs = Vec::new();
+    for _ in 0..from.count(6)? {
+        jobs.push(read_job(from, rooms)?);
+    }
+    Ok(Order { seed, layout, pods, arrivals, jobs })
+}
+
 fn read_query(from: &mut Reader<'_>) -> Step<Query> {
     let grid = from.word()?;
     let start = from.vector()?;
@@ -192,10 +312,7 @@ fn read_query(from: &mut Reader<'_>) -> Step<Query> {
 
 fn read_request(from: &mut Reader<'_>) -> Step<Request> {
     let seed = from.word()?;
-    let layout = from.word()?;
-    if layout < STOREYS || layout > STAIR_PATROLS {
-        return Err("Unsupported campaign layout");
-    }
+    let layout = read_layout(from)?;
     let mut rolls = Vec::new();
     for _ in 0..from.count(1)? {
         rolls.push(from.word()?);
@@ -279,6 +396,20 @@ pub fn write_error(why: &str) -> Vec<u8> {
 pub fn write_done() -> Vec<u8> {
     let mut to = Writer(Vec::new());
     to.word(0);
+    to.0
+}
+
+/// The number of words of each room's parts, and then those.
+pub fn write_rooms(rooms: &[Canvas]) -> Vec<u8> {
+    let mut to = Writer(Vec::new());
+    to.word(0);
+    to.count(rooms.len());
+    for room in rooms {
+        to.count(room.words.len());
+        for word in &room.words {
+            to.word(*word);
+        }
+    }
     to.0
 }
 

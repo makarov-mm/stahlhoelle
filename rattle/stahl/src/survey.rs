@@ -1,7 +1,7 @@
 //! Builds the navigation grid of a level from its rooms and static obstacles, as in the game's
 //! `Navigation.cpp`.
 
-use crate::geometry::{FLOOR, Rect, STOREY, Sector, Vec3, high, low};
+use crate::geometry::{FLOOR, Obstacle, Rect, STOREY, Sector, high, insert, low};
 use crate::model::Step;
 use crate::navigation::{CELL, Grid};
 
@@ -13,12 +13,6 @@ const LOWEST: f32 = FLOOR - STOREY - 2.5;
 const HIGHEST: f32 = FLOOR + 2.0 * STOREY + 9.5;
 const LAYERS: usize = 10; // Floors above one another in one cell.
 const MOST_CELLS: usize = 1 << 24;
-
-#[derive(Clone, Copy)]
-pub struct Obstacle {
-    pub lo: Vec3,
-    pub hi: Vec3,
-}
 
 pub struct Site {
     pub id: u32,
@@ -204,16 +198,6 @@ fn known(floors: &[f32], h: f32) -> bool {
         }
     }
     false
-}
-
-fn insert(floors: &mut Vec<f32>, h: f32) {
-    let mut at = floors.len();
-    floors.push(h);
-    while at > 0 && h < floors[at - 1] {
-        floors[at] = floors[at - 1];
-        at -= 1;
-    }
-    floors[at] = h;
 }
 
 /// The tops of boxes under the middle of a cell on which nothing stands, from the lowest up.

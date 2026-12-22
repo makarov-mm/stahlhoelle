@@ -21,18 +21,33 @@ pub const STAIR_PATROLS: u32 = 22;
 pub mod stage {
     pub const BASE: usize = 0;
     pub const FOUNDRY: usize = 1;
+    pub const TEMPLE: usize = 2;
     pub const GLACIER: usize = 3;
+    pub const ORBITAL: usize = 4;
+    pub const INFERNO: usize = 5;
     pub const RESERVOIR: usize = 6;
+    pub const ARCHIVE: usize = 7;
+    pub const CITADEL: usize = 8;
+}
+
+/// Whether a level is built of stone.
+pub fn masonry(level: usize) -> bool {
+    level == stage::TEMPLE || level == stage::INFERNO || level == stage::CITADEL
 }
 
 pub mod chamber {
+    pub const WORKSHOP: u32 = 0;
     pub const GALLERY: u32 = 1;
     pub const LOFT: u32 = 2;
     pub const MACHINERY: u32 = 3;
+    pub const VAULT: u32 = 4;
+    pub const TANKS: u32 = 5;
+    pub const STACKS: u32 = 6;
     pub const ARENA: u32 = 7;
     pub const PORTAL: u32 = 8;
     pub const POOL: u32 = 9;
     pub const FERRY: u32 = 10;
+    pub const COUNT: usize = 11;
 }
 
 pub mod kind {

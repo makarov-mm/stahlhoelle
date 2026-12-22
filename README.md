@@ -36,6 +36,10 @@ msbuild .\Stahlhoelle.slnx /m /p:Configuration=Release /p:Platform=x64
 
 The build compiles and validates seven SPIR-V shaders and copies the assets. Use the [release check](#release-check) to package a verified set of files including the asset licences. Running the game requires Windows x64 and a Vulkan 1.1+ GPU; GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer.
 
+### Optional Rattle worker
+
+With `--rattle`, the Windows build hands campaign generation, the layout of rooms with their furniture, navigation grids and enemy routes to a process written in [Rattle](https://github.com/anthropics/rattle), a verified Rust-like language. The worker runs in WSL 2 and has to be built separately. The default game doesn't need it, and macOS doesn't support it. This is an experiment: the worker replaces C++ code that stays in the game, and it must produce the same results. See [rattle/README.md](rattle/README.md) for setup, status and what is proved.
+
 ### macOS
 
 Use an Apple Silicon Mac with a ray-tracing-capable Metal device, a C++23 Xcode toolchain, and CMake 3.26 or newer. The Metal build uses SDL3 for the window, input and audio, and libpng for wall panels. It compiles the shared GLSL lighting, material, water and HUD code to Metal Shading Language at build time. Metal creates the pipelines on the selected GPU at launch.
@@ -150,6 +154,8 @@ To inspect the menu at a given resolution, repeat `--menu` to capture several pa
 .\bin\Release\Stahlhoelle.exe --capture intake.bmp --clean --frames 8 --camera -6.7 3.08 12.63 -83 2 88
 ```
 
+Add `--rattle` to either check to compare the [Rattle worker](rattle/README.md#compare-with-c) with the C++ code.
+
 The west gallery of the first hall has three observation bays. From the starting bridge, turn left for the incubators, then follow the gallery towards the turbine to see the autopsy room and the Observer.
 
 Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [EntranceScenes.cpp](src/levels/authored/EntranceScenes.cpp).
@@ -181,6 +187,7 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 - [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, geometry builder and reusable construction pieces. [src/physics/](src/physics/) resolves collisions for crates and barrels.
 - [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) contains enemy behaviour and navigation. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
 - [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling for Windows and macOS.
+- [rattle/](rattle/) contains the optional worker. [RattleLink.h](src/platform/RattleLink.h) defines its messages, and the `Rattle*.cpp` files beside the native code apply its results or compare them.
 - [src/render/](src/render/) shares scene preparation, software BVH and HUD code between [Vulkan](src/render/vulkan/) and [Metal](src/render/metal/). Both backends use [shaders/](shaders/) for Live RT and accumulating Path Trace. Animation frames share meshes across actors. Weapons and pickups blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).
 - Characters are skinned models with a physically based material: colour, relief, roughness, metalness, openness and glow, with mip levels. The ray generation shader passes the width of the ray to [hit.glsl](shaders/hit.glsl), which picks the level. [CharacterModel.cpp](src/assets/CharacterModel.cpp) reads the format and poses the mesh. [tools/forge](tools/forge/) makes the models from code: it meshes signed distance fields, simplifies and unwraps them, bakes the skin and computes 30 poses a second. The commands to build and run it are in its [CMakeLists.txt](tools/forge/CMakeLists.txt). After a new build of the models, update their digests in the [inventory](docs/asset-sources.csv).
 - Nine portal tones are synthesized on load. The indexed model palette and thirteen recorded scenery loops have [generators](tools/). LibreQuake supplies six wall panels, 111 recorded effects and ten music tracks. The [licence notices](assets/NOTICES.txt) and [asset inventory](docs/asset-sources.csv) identify the sources and terms.
@@ -193,4 +200,4 @@ Use Python 3.9 or later. No extra Python packages are needed for verification.
 python tools/release.py --build bin/Release --zip bin/Stahlhoelle-Windows-x64.zip
 ```
 
-The check compares source and deployed files to the inventory, then writes a new archive containing the executable, seven shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.
+The check compares source and deployed files to the inventory, then writes a new archive containing the executable, seven shaders and the verified assets. It leaves out the Rattle worker. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.

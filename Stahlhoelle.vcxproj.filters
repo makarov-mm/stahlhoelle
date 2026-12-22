@@ -99,6 +99,7 @@
     <ClCompile Include="src\levels\generation\WholeCampaign.cpp"><Filter>src\levels\generation</Filter></ClCompile>
     <ClCompile Include="src\levels\Level.cpp"><Filter>src\levels</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\CampaignRooms.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
+    <ClCompile Include="src\levels\rooms\RattleRooms.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\RoomArchitecture.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\Storeys.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
     <ClCompile Include="src\levels\rooms\Portals.cpp"><Filter>src\levels\rooms</Filter></ClCompile>
@@ -189,6 +190,7 @@
     <ClInclude Include="src\levels\Population.h"><Filter>src\levels</Filter></ClInclude>
     <ClInclude Include="src\levels\PopulationTypes.h"><Filter>src\levels</Filter></ClInclude>
     <ClInclude Include="src\levels\rooms\CampaignRooms.h"><Filter>src\levels\rooms</Filter></ClInclude>
+    <ClInclude Include="src\levels\rooms\RattleRooms.h"><Filter>src\levels\rooms</Filter></ClInclude>
     <ClInclude Include="src\levels\rooms\RoomArchitecture.h"><Filter>src\levels\rooms</Filter></ClInclude>
     <ClInclude Include="src\physics\ContactBody.h"><Filter>src\physics</Filter></ClInclude>
     <ClInclude Include="src\physics\ContactWorld.h"><Filter>src\physics</Filter></ClInclude>

@@ -4,16 +4,16 @@
 #include "game/Items.h"
 #include <format>
 
-namespace {
-    void freightLift(Builder &b, const Vec3& base, float slide = 0) {
-        const auto index = static_cast<unsigned>(b.scene.lifts.size());
-        b.scene.lifts.push_back({b.scene.collision.size(), base.y, 0, 0, slide, base.x, 0, 0});
-        b.group(b.room, Motion::Lift, -1, index);
-        b.box(Walkway, base + Vec3{0, .10f, 0}, {2.8f, .2f, 2.8f}, true);
-        b.box(Stripe, base + Vec3{0, .19f, 1.34f}, {2.8f, .04f, .1f});
-        b.group(b.room);
-    }
+void freightLift(Builder &b, const Vec3& base, float slide) {
+    const auto index = static_cast<unsigned>(b.scene.lifts.size());
+    b.scene.lifts.push_back({b.scene.collision.size(), base.y, 0, 0, slide, base.x, 0, 0});
+    b.group(b.room, Motion::Lift, -1, index);
+    b.box(Walkway, base + Vec3{0, .10f, 0}, {2.8f, .2f, 2.8f}, true);
+    b.box(Stripe, base + Vec3{0, .19f, 1.34f}, {2.8f, .04f, .1f});
+    b.group(b.room);
+}
 
+namespace {
     void inspectionGlass(Builder &b, const Frame &wall) {
         float along = sectors[b.room].compound() ? -8.f : currentLayout != LayoutVersion::Wings ? 8.f : 5.f;
         const float F = sectors[b.room].base;

@@ -166,6 +166,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\levels\generation\WholeCampaign.cpp" />
     <ClCompile Include="src\levels\Level.cpp" />
     <ClCompile Include="src\levels\rooms\CampaignRooms.cpp" />
+    <ClCompile Include="src\levels\rooms\RattleRooms.cpp" />
     <ClCompile Include="src\levels\rooms\RoomArchitecture.cpp" />
     <ClCompile Include="src\levels\rooms\Storeys.cpp" />
     <ClCompile Include="src\levels\rooms\Portals.cpp" />
@@ -261,6 +262,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\levels\Population.h" />
     <ClInclude Include="src\levels\PopulationTypes.h" />
     <ClInclude Include="src\levels\rooms\CampaignRooms.h" />
+    <ClInclude Include="src\levels\rooms\RattleRooms.h" />
     <ClInclude Include="src\levels\rooms\RoomArchitecture.h" />
     <ClInclude Include="src\physics\ContactBody.h" />
     <ClInclude Include="src\physics\ContactWorld.h" />

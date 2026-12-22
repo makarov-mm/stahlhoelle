@@ -1,16 +1,27 @@
-//! Works for the game in a process of its own. It generates campaigns, builds the
-//! navigation grid of a level and finds ways across the last grid. Each request gets one reply.
+//! Works for the game in a process of its own. It generates campaigns, builds the navigation grid
+//! of a level, finds ways across the last grid, and plans rooms with their furniture and reliefs.
+//! Each request gets one reply.
 
+mod architecture;
+mod authored;
+mod canvas;
 mod cells;
+mod chamber;
+mod dress;
+mod facade;
+mod furniture;
 mod geometry;
 mod graph;
 mod halls;
+mod interior;
+mod kit;
 mod level;
 mod model;
 mod navigation;
 mod populate;
 mod random;
 mod reinforce;
+mod stairwell;
 mod storeys;
 mod supplies;
 mod survey;
@@ -60,6 +71,8 @@ fn serve(body: &[u8], navigator: &mut Option<Navigator>) -> Step<Vec<u8>> {
             *navigator = Some(Navigator::new(grid));
             Ok(reply)
         }
+        Message::Dress(plans, reliefs) => Ok(wire::write_rooms(&dress::dress(&plans, &reliefs))),
+        Message::Furnish(plans, order) => Ok(wire::write_rooms(&interior::furnish(&plans, &order))),
         Message::Route(query) => match navigator {
             Some(navigator) => Ok(wire::write_way(&navigator.route(query)?)),
             None => Err("Route without a grid"),

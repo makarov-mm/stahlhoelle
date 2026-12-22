@@ -2,6 +2,7 @@
 
 request.bin holds the game's authored tables, as sent by RattleCampaign.cpp for seed 0.
 DIGEST covers the replies for SEEDS, which were compared bit by bit with the C++ generator.
+ROOMS_DIGEST covers the furniture of the first of them, from a build that was compared with C++.
 """
 import hashlib
 import heapq
@@ -17,8 +18,14 @@ BINARY = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / "bin/Release/
 REQUEST = (HERE / "request.bin").read_bytes()
 SEEDS = range(200)
 DIGEST = "2dd26f5d28071edafe11bd775fb21f09f1e6ac2ac8902905f88ac1503405d28d"
+ROOMS_DIGEST = "71052f22ba888e07ce9fc6fca95a0e4c425482fcca372ad9c8f4f7f4376a747f"
 LEVELS, AUTHORED, KEYCARD, STAIRWELL = 9, 118, 14, 200
 ENTRANCES = 6 + 6 * AUTHORED  # the word where the table of entrances starts
+
+# The number of words of each kind of part, and the kinds that can only be seen.
+PARTS = (4, 1, 8, 8, 7, 10, 14, 11, 14, 9, 10, 10, 8, 6, 4, 7, 8, 4, 5, 5, 8, 5, 10, 4, 4)
+VISIBLE = {0, 1, 2, 5, 6, 7, 8}
+PALETTES = struct.pack("<4I3f", 3, 24, 1, 8, 17, 18, 19) * LEVELS
 
 
 def request(seed, rolls=()):
@@ -201,6 +208,97 @@ def check_survey():
     assert all(abs(y - base) < .01 for _, y, _ in points)
 
 
+def ask_rooms(request, count):
+    """The parts of each room, as tuples of words."""
+    reply, = ask([request])
+    words = struct.unpack(f"<{len(reply) // 4}I", reply)
+    assert words[:2] == (0, count), "wrong number of rooms"
+    at, rooms = 2, []
+    for _ in range(count):
+        end, room = at + 1 + words[at], []
+        at += 1
+        while at < end:
+            room.append(words[at:at + PARTS[words[at]]])
+            at += PARTS[words[at]]
+        assert at == end, "parts of the wrong length"
+        rooms.append(room)
+    assert at == len(words)
+    return rooms
+
+
+def furnish(plans, seed, jobs):
+    """A request for the furniture of rooms, each given by its words from the room's number on."""
+    head = struct.pack("<2I", *struct.unpack_from("<I", REQUEST), 6) + plans
+    return head + struct.pack(f"<3I{3 * LEVELS}fI", seed, 22, 0, *[0] * 3 * LEVELS, len(jobs)) + b"".join(jobs)
+
+
+def check_rooms():
+    """Furnish a hall and a stairwell with a door between them, and decorate the hall."""
+    protocol, = struct.unpack_from("<I", REQUEST)
+    base, width, depth = 1.2, 28, 24
+
+    def room(x, stairwell):
+        rect = x, x + width, 0, depth
+        return struct.pack("<I14f2I20f", 0, *rect, 19, base, *[0] * 8, stairwell, 1, *[0] * 20)
+
+    plans = struct.pack("<I", 2) + room(0, 0) + room(width, 1)
+    plans += struct.pack("<I2I2fIf", 1, 0, 1, width, 12, 0, base) + PALETTES
+    patrol = (6, base, 1.5), (9, base, 1.5)
+    stacks = 6
+    jobs = [struct.pack("<6I6f", 0, stacks, 0, loaded, 0, 1, *patrol[0], *patrol[1]) for loaded in (1, 0)]
+    jobs.append(struct.pack("<6I", 1, 0, 0, 1, 0, 0))
+    request = furnish(plans, 1, jobs)
+    for refusal in ask([request[:-4], request + bytes(4)]):
+        assert refusal[:4] == b"\1\0\0\0", "accepted a malformed request"
+    hall, distant, stairs = ask_rooms(request, 3)
+    assert distant == [part for part in hall if part[0] not in VISIBLE], "a room has other obstacles until it's loaded"
+    assert ask_rooms(furnish(plans, 2, jobs), 3)[0] != hall, "the seed doesn't matter"
+
+    # Three walls, and four pieces around the door.
+    count = lambda parts, kind: sum(part[0] == kind for part in parts)
+    assert count(hall, 12) == 7, "wrong walls"
+    # The steps of both flights, the slabs around the opening and the half landing.
+    assert count(stairs, 3) >= 52 + 4 + 1 and count(stairs, 11) == 3, "incomplete stairs"
+
+    furniture = []
+    for part in hall:
+        if part[0] in (3, 4):
+            numbers = struct.unpack("<6f", struct.pack("<6I", *part[-6:]))
+            a, b = numbers[:3], numbers[3:]
+            if part[0] == 3:
+                a, b = [p - s / 2 for p, s in zip(a, b)], [p + s / 2 for p, s in zip(a, b)]
+            if base < (a[1] + b[1]) / 2 < 19:
+                furniture.append([sorted(pair) for pair in zip(a, b)])
+    assert len(furniture) >= 8, "an empty hall"
+    for (x0, x1), _, (z0, z1) in furniture:
+        assert 0 < x0 and x1 < width and 0 < z0 and z1 < depth, "furniture outside the hall"
+        assert not (x1 > width - 2 and z0 < 14 and z1 > 10), "furniture in front of the door"
+        assert not any(x0 < x < x1 and z0 < z < z1 for x, _, z in patrol), "furniture in the way of a patrol"
+
+    decorated = struct.pack("<2I", protocol, 5) + plans + struct.pack("<9I", 2, 0, 0, 1, 1, 0, 0, 0, 1)
+    near, far = ask_rooms(decorated, 2)
+    assert {part[0] for part in near} <= VISIBLE | {9} and count(near, 9) == 2, "a relief with obstacles or no lamps"
+    assert [part[0] for part in far] == [9, 9], "geometry in a room that isn't loaded"
+
+
+def check_furniture(campaigns):
+    """Furnish all rooms of some campaigns. No level is loaded, since sines in the geometry may round differently."""
+    starts = [struct.unpack_from("<I", REQUEST, 4 * (ENTRANCES + 6 * level))[0] for level in range(LEVELS)]
+    digest = hashlib.sha256()
+    for seed, campaign in enumerate(campaigns):
+        reply = Reply(campaign)
+        plans = struct.pack("<I", len(reply.rooms))
+        for room in reply.rooms:
+            # The level, the outline, the roof, the floor, the bay, the main hall, whether it's a stairwell, the plots.
+            words = room[7], *room[2:7], room[37], *room[8:12], *room[13:17], room[39], room[12], *room[17:37]
+            plans += struct.pack("<37I", *words)
+        plans += struct.pack("<I", len(reply.doors)) + b"".join(struct.pack("<6I", *door) for door in reply.doors)
+        jobs = [struct.pack("<6I", i, room[1], i in starts, 0, 0, 0) for i, room in enumerate(reply.rooms)]
+        digest.update(ask([furnish(plans + PALETTES, seed, jobs)])[0])
+    digest = digest.hexdigest()
+    assert digest == ROOMS_DIGEST, f"furniture differs from the build that was compared with C++: {digest}"
+
+
 def main():
     malformed = [b"", REQUEST[:-4], REQUEST + bytes(4), struct.pack("<I", 1) + REQUEST[4:],
                  REQUEST[:4] + struct.pack("<I", 9) + REQUEST[8:],
@@ -224,6 +322,8 @@ def main():
     assert digest == DIGEST, f"campaigns differ from the C++ generator's: {digest}"
     routes = check_routes()
     check_survey()
+    check_rooms()
+    check_furniture(campaigns[:20])
     print(f"Passed: {len(SEEDS)} campaigns equal the C++ generator's, {routes} routes are the shortest, "
           f"{len(malformed)} bad requests refused")
 

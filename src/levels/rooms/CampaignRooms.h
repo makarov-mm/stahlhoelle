@@ -11,6 +11,8 @@ struct Palette {
 
 bool fitsChamberFeature(int room, const Vec3 &centre, float halfX, float halfZ);
 void entranceShell(Builder &, int room, Finish floor, bool pilasters, Trim trim);
+// A platform that goes up, or `slide` metres along X.
+void freightLift(Builder &, const Vec3 &base, float slide = 0);
 void buildChamber(Builder &, int room, const Chamber &, const Palette &);
 void furnishChamber(Builder &, int room, Chamber, const Palette &, std::size_t firstCollider);
 void foundryFixture(Builder &, const Frame &, unsigned variant);

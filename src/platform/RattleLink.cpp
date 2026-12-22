@@ -10,13 +10,13 @@ namespace rattle {
     namespace {
         Exchange worker;
         bool compareOnly{};
-        std::size_t campaigns{}, grids{}, routes{};
+        std::size_t campaigns{}, grids{}, rooms{}, routes{};
     } // namespace
 
     void enable(Exchange exchange, bool check) {
         worker = std::move(exchange);
         compareOnly = check;
-        campaigns = grids = routes = 0;
+        campaigns = grids = rooms = routes = 0;
     }
 
     bool enabled() { return static_cast<bool>(worker); }
@@ -25,13 +25,14 @@ namespace rattle {
 
     void campaignAgreed() { ++campaigns; }
     void gridAgreed() { ++grids; }
+    void roomAgreed() { ++rooms; }
     void routeAgreed() { ++routes; }
 
     void report() {
-        if (!campaigns || !grids || !routes)
+        if (!campaigns || !grids || !rooms || !routes)
             throw std::logic_error("The check never exercised the Rattle worker");
-        std::println("Rattle matched the native code on {} campaigns, {} navigation grids and {} routes.", campaigns, grids,
-                     routes);
+        std::println("Rattle matched the native code on {} campaigns, {} navigation grids, {} room plans and {} routes.",
+                     campaigns, grids, rooms, routes);
     }
 
     Writer::Writer(Request kind) {

@@ -13,8 +13,8 @@ namespace rattle {
     using Bytes = std::vector<std::uint8_t>;
     using Exchange = std::function<Bytes(std::span<const std::uint8_t> request)>;
 
-    inline constexpr std::uint32_t kProtocol = 4; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
-    enum class Request : std::uint32_t { Campaign = 1, Grid, Route, Survey };
+    inline constexpr std::uint32_t kProtocol = 6; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
+    enum class Request : std::uint32_t { Campaign = 1, Grid, Route, Survey, Dress, Furnish };
 
     // Hands work to the worker from now on. With `check`, the native code stays in charge and any
     // difference from it is an error.
@@ -26,6 +26,7 @@ namespace rattle {
     // Counts a result that agreed with the native code.
     void campaignAgreed();
     void gridAgreed();
+    void roomAgreed();
     void routeAgreed();
     // Prints the counts. Throws if there was nothing to compare.
     void report();

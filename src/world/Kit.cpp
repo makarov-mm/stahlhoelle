@@ -375,12 +375,13 @@ void deck(Builder &b, float x0, float x1, float z0, float z1, float top, float g
     // Posts around the edge, at most five metres apart.
     const int nx = std::max(2, static_cast<int>(std::ceil((x1 - x0) / 5.f)) + 1);
     const int nz = std::max(2, static_cast<int>(std::ceil((z1 - z0) / 5.f)) + 1);
+    // std::lerp would round differently from the Rattle worker in some standard libraries.
+    const auto between = [](float a, float c, int i, int count) { return a + (c - a) * (float(i) / float(count - 1)); };
     for (int i = 0; i < nx; ++i)
         for (int j = 0; j < nz; ++j) {
             if (i > 0 && i < nx - 1 && j > 0 && j < nz - 1)
                 continue;
-            const Vec3 p{std::lerp(x0 + .3f, x1 - .3f, float(i) / float(nx - 1)), ground,
-                         std::lerp(z0 + .3f, z1 - .3f, float(j) / float(nz - 1))};
+            const Vec3 p{between(x0 + .3f, x1 - .3f, i, nx), ground, between(z0 + .3f, z1 - .3f, j, nz)};
             b.box(Iron, p + Vec3{0, (top - .3f - ground) * .5f, 0}, {.2f, top - .3f - ground, .2f}, true);
         }
 }
