@@ -16,7 +16,7 @@ constexpr int kMaxExpansions = 600000;
 
 } // namespace
 
-Navigation::Navigation(const Scene &scene) {
+void Navigation::build(const Scene &scene) {
     float x1 = sectors[0].x1, z1 = sectors[0].z1;
     x0_ = sectors[0].x0;
     z0_ = sectors[0].z0;
@@ -108,9 +108,6 @@ Navigation::Navigation(const Scene &scene) {
                     heights_[cell][layers++] = h;
                 }
         }
-    cost_.resize(cells * kLayers);
-    parent_.resize(cells * kLayers);
-    mark_.assign(cells * kLayers, 0);
 }
 
 int Navigation::cellAt(float x, float z) const {

@@ -4,7 +4,7 @@
 use crate::geometry::{Vec3, vec3};
 use crate::model::Step;
 
-const CELL: f32 = 0.4;
+pub const CELL: f32 = 0.4;
 const STEP: f32 = 0.45; // The height that can be climbed from one cell to the next.
 const REACH: f32 = 1.5; // How far the ends of a way may be from a floor.
 const MOST_EXPANSIONS: usize = 600000;
@@ -169,7 +169,7 @@ impl Open {
 }
 
 pub struct Navigator {
-    grid: Grid,
+    pub grid: Grid,
     cost: Vec<f32>,
     parent: Vec<usize>,
     /// The last search that reached each node. The costs and parents of older ones don't count.

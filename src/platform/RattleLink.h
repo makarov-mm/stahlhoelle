@@ -13,8 +13,8 @@ namespace rattle {
     using Bytes = std::vector<std::uint8_t>;
     using Exchange = std::function<Bytes(std::span<const std::uint8_t> request)>;
 
-    inline constexpr std::uint32_t kProtocol = 3; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
-    enum class Request : std::uint32_t { Campaign = 1, Grid, Route };
+    inline constexpr std::uint32_t kProtocol = 4; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
+    enum class Request : std::uint32_t { Campaign = 1, Grid, Route, Survey };
 
     // Hands work to the worker from now on. With `check`, the native code stays in charge and any
     // difference from it is an error.
@@ -25,8 +25,9 @@ namespace rattle {
 
     // Counts a result that agreed with the native code.
     void campaignAgreed();
+    void gridAgreed();
     void routeAgreed();
-    // Prints the counts. Throws if no campaign or no route was compared.
+    // Prints the counts. Throws if there was nothing to compare.
     void report();
 
     class Writer {
@@ -47,6 +48,7 @@ namespace rattle {
     public:
         // Throws the worker's own message if it refused the request.
         explicit Reader(std::span<const std::uint8_t> reply);
+        std::uint8_t byte();
         std::uint32_t word();
         std::uint32_t below(std::size_t limit);
         // The length of a list whose entries take this many words each.

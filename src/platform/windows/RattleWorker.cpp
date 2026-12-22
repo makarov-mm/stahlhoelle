@@ -33,8 +33,8 @@ namespace rattle {
 
         // One request at a time. Closing the input sends EOF to the worker.
         class Worker {
-            static constexpr DWORD kPipeSize = 1 << 18; // more than a usual request or reply
-            static constexpr std::uint32_t kLargestReply = 1 << 22;
+            static constexpr DWORD kPipeSize = 1 << 18; // larger messages take turns with the worker
+            static constexpr std::uint32_t kLargestReply = 1 << 28;
             Handle process, output, input;
             std::mutex pipe;
             bool usable = true;

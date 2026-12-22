@@ -3,7 +3,8 @@
 With `--rattle`, the Windows game leaves part of its work to a [Rattle](https://github.com/anthropics/rattle) process in WSL 2:
 
 - **Campaigns**: rooms, merged halls, doors, locks, keys, enemies and supplies. Layouts before version 21 keep the C++ generator.
-- **Routes** of enemies and deathmatch bots. The worker gets a level's navigation grid when the level loads. The shorter checks, `walkable` and `ground`, stay in C++, since one tick makes many of them.
+- **Navigation grids**, which tell where somebody can stand. The worker builds a level's grid from its rooms and obstacles when the level loads, and the game gets a copy.
+- **Routes** of enemies and deathmatch bots across that grid. The shorter checks, `walkable` and `ground`, stay in C++, since one tick makes many of them.
 
 The default game and the macOS build use only C++. The Windows executable needs no extra files unless you pass `--rattle`.
 
@@ -30,16 +31,16 @@ if ($LASTEXITCODE -ne 0) { throw "Campaign comparison failed" }
 if ($LASTEXITCODE -ne 0) { throw "Deathmatch comparison failed" }
 ```
 
-In both checks, C++ computes every campaign and route as well, and both results have to agree bit by bit. For campaigns this matters because a saved game stores only the seed and the random draws. A mismatch names the seed and the table entry, or the ends of the route.
+In both checks, C++ computes every campaign, grid and route as well, and both results have to agree bit by bit. For campaigns this matters because a saved game stores only the seed and the random draws. A mismatch names the seed and the table entry, the level of the grid or the ends of the route.
 
-`test_campaign.py` runs without the game. It compares 200 campaigns with a digest of the C++ generator's results, recomputes the key's room with Floyd–Warshall, replays a campaign from its draws, compares routes on random grids with Dijkstra’s algorithm and sends malformed requests. Its `request.bin` holds the authored tables. After changing those tables or the C++ generator, update the Rattle code, save a new request for seed 0, and replace the digest once `--check-campaign --rattle` passes.
+`test_campaign.py` runs without the game. It compares 200 campaigns with a digest of the C++ generator's results, recomputes the key's room with Floyd–Warshall, replays a campaign from its draws, compares routes on random grids with Dijkstra’s algorithm, surveys a small hall and sends malformed requests. Its `request.bin` holds the authored tables. After changing those tables or the C++ generator, update the Rattle code, save a new request for seed 0, and replace the digest once `--check-campaign --rattle` passes.
 
 ## Code
 
 | File in `stahl/src` | Contents | C++ counterpart |
 |---|---|---|
 | `main.rs`, `wire.rs`, `model.rs` | The worker, its messages and the data | `RattleCampaign.cpp` |
-| `navigation.rs` | Routes | `Navigation.cpp`, `RattleRoute.cpp` |
+| `survey.rs`, `navigation.rs` | Navigation grids and routes | `Navigation.cpp`, `RattleNavigation.cpp` |
 | `random.rs` | Mersenne Twister and replayed draws | `CampaignPlan.h` |
 | `geometry.rs` | Rooms, walls and doors | `Level.h`, `Level.cpp` |
 | `level.rs`, `storeys.rs`, `cells.rs`, `halls.rs` | The floor plan | `WholeCampaign.cpp`, `BranchedCampaign.cpp` |
@@ -66,7 +67,8 @@ A message is a 32-bit length in bytes and that many bytes. Numbers are little-en
 | Kind | Contents | Reply |
 |---|---|---|
 | 1 | The seed, the layout version, the saved draws and the authored tables | The campaign |
-| 2 | A navigation grid and its number. It replaces the last one. | Nothing |
+| 2 | A navigation grid and its number. It replaces the last one. The game sends it only to return to an earlier grid. | Nothing |
 | 3 | The grid's number, both ends of a route and the walker's radius | The points of the route, or none |
+| 4 | A number for a new grid, the loaded level, the rooms and the obstacles | The grid, in the form of kind 2 |
 
-A reply starts with 0, or with 1 and an error text. [RattleCampaign.cpp](../src/levels/generation/RattleCampaign.cpp), [RattleRoute.cpp](../src/game/ai/RattleRoute.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. Raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h) and `wire.rs` when they change. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.
+A reply starts with 0, or with 1 and an error text. [RattleCampaign.cpp](../src/levels/generation/RattleCampaign.cpp), [RattleNavigation.cpp](../src/game/ai/RattleNavigation.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. Raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h) and `wire.rs` when they change. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.

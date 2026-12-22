@@ -120,7 +120,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\game\ai\Garrison.cpp" />
     <ClCompile Include="src\game\ai\Traversal.cpp" />
     <ClCompile Include="src\game\ai\Navigation.cpp" />
-    <ClCompile Include="src\game\ai\RattleRoute.cpp" />
+    <ClCompile Include="src\game\ai\RattleNavigation.cpp" />
     <ClCompile Include="src\game\Blood.cpp" />
     <ClCompile Include="src\game\modes\Rewards.cpp" />
     <ClCompile Include="src\game\modes\FieldMissions.cpp" />

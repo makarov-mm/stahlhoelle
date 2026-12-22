@@ -17,8 +17,6 @@ class Navigation {
 
     // Way points for the feet from `from` to `to`, the start left out; empty if there is no way.
     [[nodiscard]] std::vector<Vec3> route(Vec3 from, Vec3 to, float radius = 0) const;
-    // Sends the grid to the Rattle worker, if that finds the ways, so that the first one doesn't have to wait.
-    void prepare() const;
     // True if the straight line from `a` to `b` can be walked.
     [[nodiscard]] bool walkable(Vec3 a, Vec3 b, float radius = 0) const;
     // The standing height nearest to `feet` in its cell, or `feet.y` if nobody can stand there.
@@ -32,9 +30,12 @@ class Navigation {
 
     using Node = std::int32_t; // cell * kLayers + layer, or negative for none
     static unsigned nextId();
-    [[nodiscard]] std::vector<Vec3> search(Vec3 from, Vec3 to, float radius) const; // in C++
-    [[nodiscard]] std::vector<Vec3> ask(Vec3 from, Vec3 to, float radius) const;    // in Rattle
-    void send() const;
+    // The grid and the ways, once in C++ and once by the Rattle worker.
+    void build(const Scene &scene);
+    void survey(const Scene &scene);
+    [[nodiscard]] std::vector<Vec3> search(Vec3 from, Vec3 to, float radius) const;
+    [[nodiscard]] std::vector<Vec3> ask(Vec3 from, Vec3 to, float radius) const;
+    void send() const; // gives the worker this grid again if it has another one by now
     [[nodiscard]] int cellAt(float x, float z) const;
     [[nodiscard]] Node nodeAt(Vec3 feet, float reach, float radius = 0) const;
     // The node of the cell `dx`, `dz` away that can be stepped onto from `from`.

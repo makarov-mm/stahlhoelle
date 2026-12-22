@@ -1,5 +1,5 @@
-//! Works for the game in a process of its own. It generates campaigns, and finds ways across the
-//! navigation grid that the game sent last. Each request gets one reply.
+//! Works for the game in a process of its own. It generates campaigns, builds the
+//! navigation grid of a level and finds ways across the last grid. Each request gets one reply.
 
 mod cells;
 mod geometry;
@@ -13,6 +13,7 @@ mod random;
 mod reinforce;
 mod storeys;
 mod supplies;
+mod survey;
 mod wire;
 
 use model::{Request, Step, World};
@@ -52,6 +53,12 @@ fn serve(body: &[u8], navigator: &mut Option<Navigator>) -> Step<Vec<u8>> {
         Message::Grid(grid) => {
             *navigator = Some(Navigator::new(grid));
             Ok(wire::write_done())
+        }
+        Message::Survey(site) => {
+            let grid = survey::build(&site)?;
+            let reply = wire::write_grid(&grid);
+            *navigator = Some(Navigator::new(grid));
+            Ok(reply)
         }
         Message::Route(query) => match navigator {
             Some(navigator) => Ok(wire::write_way(&navigator.route(query)?)),

@@ -10,13 +10,13 @@ namespace rattle {
     namespace {
         Exchange worker;
         bool compareOnly{};
-        std::size_t campaigns{}, routes{};
+        std::size_t campaigns{}, grids{}, routes{};
     } // namespace
 
     void enable(Exchange exchange, bool check) {
         worker = std::move(exchange);
         compareOnly = check;
-        campaigns = routes = 0;
+        campaigns = grids = routes = 0;
     }
 
     bool enabled() { return static_cast<bool>(worker); }
@@ -24,12 +24,14 @@ namespace rattle {
     Bytes exchange(std::span<const std::uint8_t> request) { return worker(request); }
 
     void campaignAgreed() { ++campaigns; }
+    void gridAgreed() { ++grids; }
     void routeAgreed() { ++routes; }
 
     void report() {
-        if (!campaigns || !routes)
+        if (!campaigns || !grids || !routes)
             throw std::logic_error("The check never exercised the Rattle worker");
-        std::println("Rattle matched the native code on {} campaigns and {} routes.", campaigns, routes);
+        std::println("Rattle matched the native code on {} campaigns, {} navigation grids and {} routes.", campaigns, grids,
+                     routes);
     }
 
     Writer::Writer(Request kind) {
@@ -53,6 +55,14 @@ namespace rattle {
     Reader::Reader(std::span<const std::uint8_t> reply) : bytes_(reply) {
         if (word() != 0)
             throw std::runtime_error("Rattle worker: " + std::string(bytes_.begin(), bytes_.end()));
+    }
+
+    std::uint8_t Reader::byte() {
+        if (bytes_.empty())
+            throw std::runtime_error("Truncated reply from the Rattle worker");
+        const auto value = bytes_.front();
+        bytes_ = bytes_.subspan(1);
+        return value;
     }
 
     std::uint32_t Reader::word() {

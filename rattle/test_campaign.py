@@ -165,6 +165,42 @@ def check_routes():
     return found
 
 
+def check_survey():
+    """Survey a hall of 8 by 8 m with a wall across it, a gap, a step, a table and a shelf."""
+    protocol, = struct.unpack_from("<I", REQUEST)
+    base, roof = 1.2, 8.0
+    boxes = [
+        (0, base - .5, 0, 8, base, 8),
+        (0, base, 3.6, 6, base + 3, 4.4),        # the wall, with a gap to the east
+        (0, base, 0, 1.6, base + .4, 1.6),       # the step, which can be climbed
+        (4, base, 0, 5.6, base + 1, 1.6),        # the table, too high to climb
+        (0, base + 1, 6.4, 1.6, base + 1.2, 8),  # the shelf, too low to walk under
+        (0, roof, 0, 8, roof + .5, 8),           # the ceiling, whose top is outside
+    ]
+    sector = struct.pack("<I14f", 0, 0, 8, 0, 8, roof, base, *[0] * 8)
+    site = struct.pack("<3If3I", protocol, 4, 7, math.hypot(.4, .4), 1, 1, 1) + sector
+    site += struct.pack("<I", len(boxes)) + b"".join(struct.pack("<6f", *box) for box in boxes)
+    route = struct.pack("<3I7f", protocol, 3, 7, 1, base, 2.6, 1, base, 5.4, .3)
+    grid, way = ask([site, route])
+
+    status, number, _, _, columns, rows, _, count = struct.unpack_from("<2I2f2IfI", grid)
+    assert (status, number, columns, rows) == (0, 7, 20, 20), "wrong grid"
+    layers = grid[32:32 + columns * rows]
+    heights = iter(struct.unpack_from(f"<{count}f", grid, 32 + columns * rows))
+    floors = [[next(heights) for _ in range(n)] for n in layers]
+    spaces = grid[32 + columns * rows + 4 * count:]
+    assert len(spaces) == count == sum(layers)
+
+    def at(x, z):
+        return [round(h - base, 2) for h in floors[int(z / .4) * columns + int(x / .4)]]
+
+    assert at(7, 2) == [0] and at(1, 1) == [.4] and at(4.8, .8) == [1], "wrong floors"
+    assert at(1, 7) == [1.2] and at(3, 4) == [3], "found a floor below an obstacle"
+    points = list(struct.iter_unpack("<3f", way[8:]))
+    assert points and max(x for x, _, _ in points) > 6.2, "walked through the wall"
+    assert all(abs(y - base) < .01 for _, y, _ in points)
+
+
 def main():
     malformed = [b"", REQUEST[:-4], REQUEST + bytes(4), struct.pack("<I", 1) + REQUEST[4:],
                  REQUEST[:4] + struct.pack("<I", 9) + REQUEST[8:],
@@ -187,6 +223,7 @@ def main():
     digest = hashlib.sha256(b"".join(campaigns)).hexdigest()
     assert digest == DIGEST, f"campaigns differ from the C++ generator's: {digest}"
     routes = check_routes()
+    check_survey()
     print(f"Passed: {len(SEEDS)} campaigns equal the C++ generator's, {routes} routes are the shortest, "
           f"{len(malformed)} bad requests refused")
 

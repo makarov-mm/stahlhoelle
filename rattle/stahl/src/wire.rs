@@ -4,14 +4,16 @@
 use crate::geometry::{Rect, Sector, Vec3, vec3};
 use crate::model::{AUTHORED, Entrance, LEVELS, Recruit, Request, Room, STAIR_PATROLS, STOREYS, Spawn, Step, World, kind};
 use crate::navigation::{Grid, Query};
+use crate::survey::{Obstacle, Site};
 
 /// Raise this with `kProtocol` in `RattleLink.h`.
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 
 pub enum Message {
     Campaign(Request),
     Grid(Grid),
     Route(Query),
+    Survey(Site),
 }
 
 struct Reader<'a> {
@@ -109,6 +111,7 @@ pub fn read_message(bytes: &[u8]) -> Step<Message> {
         1 => Message::Campaign(read_request(&mut from)?),
         2 => Message::Grid(read_grid(&mut from)?),
         3 => Message::Route(read_query(&mut from)?),
+        4 => Message::Survey(read_site(&mut from)?),
         _ => return Err("Unknown kind of request"),
     };
     if from.at != bytes.len() {
@@ -150,6 +153,33 @@ fn read_grid(from: &mut Reader<'_>) -> Step<Grid> {
         clearance.push(from.byte()?);
     }
     Ok(Grid { id, x, z, columns: columns as i32, rows: rows as i32, diagonal, first, cell, height, clearance })
+}
+
+/// Only what the grid depends on: a room's label, style and plots don't matter.
+fn read_site(from: &mut Reader<'_>) -> Step<Site> {
+    let id = from.word()?;
+    let diagonal = from.float()?;
+    let storeys = from.flag()?;
+    let loaded = from.below(LEVELS + 1)?;
+    let level = if loaded == 0 { None } else { Some(loaded - 1) };
+    let mut sectors = Vec::new();
+    for _ in 0..from.count(15)? {
+        let level = from.below(LEVELS)?;
+        let outline = from.rect()?;
+        let roof = from.float()?;
+        let mut sector = Sector::new(0, 0, outline, roof, level);
+        sector.base = from.float()?;
+        sector.bay = from.rect()?;
+        sector.main = from.rect()?;
+        sectors.push(sector);
+    }
+    let mut obstacles = Vec::new();
+    for _ in 0..from.count(6)? {
+        let lo = from.vector()?;
+        let hi = from.vector()?;
+        obstacles.push(Obstacle { lo, hi });
+    }
+    Ok(Site { id, diagonal, storeys, level, sectors, obstacles })
 }
 
 fn read_query(from: &mut Reader<'_>) -> Step<Query> {
@@ -249,6 +279,27 @@ pub fn write_error(why: &str) -> Vec<u8> {
 pub fn write_done() -> Vec<u8> {
     let mut to = Writer(Vec::new());
     to.word(0);
+    to.0
+}
+
+/// The grid in the form that `read_grid` takes.
+pub fn write_grid(grid: &Grid) -> Vec<u8> {
+    let mut to = Writer(Vec::new());
+    to.word(0);
+    to.word(grid.id);
+    to.float(grid.x);
+    to.float(grid.z);
+    to.word(grid.columns as u32);
+    to.word(grid.rows as u32);
+    to.float(grid.diagonal);
+    to.count(grid.height.len());
+    for i in 1..grid.first.len() {
+        to.0.push((grid.first[i] - grid.first[i - 1]) as u8);
+    }
+    for height in &grid.height {
+        to.float(*height);
+    }
+    to.0.extend_from_slice(&grid.clearance);
     to.0
 }
 

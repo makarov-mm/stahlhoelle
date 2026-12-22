@@ -330,7 +330,6 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
     addActors(scene, assets, smoothCharacters, cache, [&](float done) { report(.06f + .84f * done); });
     report(.9f);
     scene.navigation = std::make_shared<const Navigation>(scene);
-    scene.navigation->prepare();
     report(1);
     return scene;
 }
