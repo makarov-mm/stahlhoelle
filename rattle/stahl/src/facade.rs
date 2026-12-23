@@ -1,14 +1,14 @@
 //! Wall reliefs, ceiling beams and floor insets. They have no obstacles. Coordinates are local to a
 //! frame on the finished floor, wall or ceiling.
 
-use crate::canvas::{Brush, Canvas, Frame, finish};
-use crate::dress::{Relief, Room};
+use crate::canvas::{Brush, Canvas, Frame, finish, motion};
 use crate::geometry::{DOOR_HALF_WIDTH, Rect, Sector, TAU, Vec3, WALL, Wall, cos, low, magnitude, sin, vec3};
+use crate::kit::SIDES;
 use crate::model::{masonry, stage};
+use crate::room::Room;
 
 const BAY_WIDTH: f32 = 6.0;
 const JAMB_MARGIN: f32 = 1.1;
-const SIDES: [f32; 2] = [-1.0, 1.0];
 
 /// The light of each level's reliefs.
 const ACCENTS: [Vec3; 9] = [
@@ -143,7 +143,7 @@ fn ice_shelf(b: &mut Brush<'_>, h: f32, variant: usize) {
 fn viewport(b: &mut Brush<'_>, h: f32, variant: usize) {
     let centre = vec3(0.0, h * 0.54, 0.041);
     let sky = if variant % 3 == 0 { finish::PLANET } else { finish::DAWN };
-    b.to.group(b.f.point(centre));
+    b.to.group(motion::FIXED, 0, b.f.point(centre));
     b.cube(sky, centre, vec3(5.55, h * 0.79, 0.039));
     b.to.still();
     for s in SIDES {
@@ -389,7 +389,7 @@ struct Lights {
     previous: Vec3,
 }
 
-fn dress_wall(to: &mut Canvas, room: &Room<'_>, visible: bool, wall: &Wall, index: &mut usize, lights: &mut Lights) {
+fn dress_wall(to: &mut Canvas, room: &Room<'_>, wall: &Wall, index: &mut usize, lights: &mut Lights) {
     let s = room.s;
     let face = wall.plane + WALL * wall.inward;
     let height = s.roof - s.base - 1.85;
@@ -403,7 +403,7 @@ fn dress_wall(to: &mut Canvas, room: &Room<'_>, visible: bool, wall: &Wall, inde
         }
         let at = if wall.along_x { vec3(u, s.base, face) } else { vec3(face, s.base, u) };
         let mut b = Brush { to: &mut *to, f: Frame::facing(at, wall.normal()) };
-        if visible {
+        if b.to.visible {
             wall_bay(&mut b, h, s.level, *index);
         }
         let apart = lights.count == 0 || at.sub(lights.previous).length() > 12.0;
@@ -416,7 +416,9 @@ fn dress_wall(to: &mut Canvas, room: &Room<'_>, visible: bool, wall: &Wall, inde
     }
 }
 
-pub fn dress(to: &mut Canvas, room: &Room<'_>, relief: &Relief) {
+/// Decorates a finished room. `insets` tells whether its floor has room for them, with no pool or
+/// casting bed.
+pub fn dress(to: &mut Canvas, room: &Room<'_>, insets: bool) {
     let s = room.s;
     if s.roof - s.base < 4.65 {
         return;
@@ -429,15 +431,15 @@ pub fn dress(to: &mut Canvas, room: &Room<'_>, relief: &Relief) {
         if room.entrance() && wall.along_x != west && wall.inward > 0.0 {
             continue;
         }
-        dress_wall(to, room, relief.visible, &wall, &mut index, &mut lights);
+        dress_wall(to, room, &wall, &mut index, &mut lights);
     }
-    if !relief.visible {
+    if !to.visible {
         return;
     }
     for i in 0..s.plots {
         let plot = if s.plots > 1 { s.hall_plots[i] } else { s.hall() };
         ceiling_beams(to, s, plot);
-        if relief.insets && !room.entrance() && s.plots == 1 {
+        if insets && !room.entrance() && s.plots == 1 {
             floor_insets(to, room.id, s, plot);
         }
     }

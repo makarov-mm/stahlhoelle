@@ -1,28 +1,17 @@
 //! The furniture of single levels. Each piece stands around the middle of its frame or on its base.
-//! The game's `Entrances.cpp` has some of it for the first rooms of the levels.
 
-use crate::canvas::{Brush, Canvas, Frame, Statue, finish};
-use crate::dress::Room;
+use crate::canvas::{Brush, Canvas, Frame, finish, motion};
 use crate::geometry::{Sector, TAU, Vec3, cos, high, magnitude, sin, vec3};
-use crate::kit::{NORTH, pipes, rack, wall_frame};
+use crate::kit::{SIDES, block_around, desk, pipes, rack, upright};
 use crate::model::stage;
-
-const SIDES: [f32; 2] = [-1.0, 1.0];
+use crate::room::Room;
+use crate::shell::{NORTH, wall_frame};
 
 // The light of lamps and fires.
 const FURNACE: Vec3 = vec3(26.0, 8.0, 1.5);
 const CANDLE: Vec3 = vec3(24.0, 10.0, 2.5);
 const TORCH: Vec3 = vec3(26.0, 9.0, 2.0);
 const WORK_LAMP: Vec3 = vec3(26.0, 27.0, 30.0);
-
-/// A tube from one height above a point to another.
-fn upright(to: &mut Canvas, finish: u32, base: Vec3, from: f32, top: f32, radius: f32, sides: u32) {
-    to.tube(finish, base.plus(0.0, from, 0.0), base.plus(0.0, top, 0.0), radius, sides);
-}
-
-fn block_around(to: &mut Canvas, base: Vec3, half: f32, height: f32) {
-    to.block(base.sub(vec3(half, 0.0, half)), base.plus(half, height, half));
-}
 
 // The foundry.
 
@@ -40,7 +29,7 @@ fn workbench(b: &mut Brush<'_>, length: f32) {
 }
 
 /// A cask on a cradle, lying along an axis.
-fn cask(to: &mut Canvas, base: Vec3, axis: Vec3, r: f32, length: f32) {
+pub fn cask(to: &mut Canvas, base: Vec3, axis: Vec3, r: f32, length: f32) {
     let middle = base.plus(0.0, r + 0.25, 0.0);
     let half = axis.scale(length * 0.5);
     to.tube(finish::PLANKS, middle.sub(half), middle.add(half), r, 18);
@@ -62,7 +51,7 @@ fn cask(to: &mut Canvas, base: Vec3, axis: Vec3, r: f32, length: f32) {
 }
 
 /// Wooden crates on one another, nailed together with battens.
-fn stack(to: &mut Canvas, base: Vec3, side: f32, count: u32) {
+pub fn stack(to: &mut Canvas, base: Vec3, side: f32, count: u32) {
     for k in 0..count {
         let k = k as f32;
         let (s, h) = (side * (1.0 - 0.12 * k), side * 0.86);
@@ -131,7 +120,7 @@ fn column(to: &mut Canvas, base: Vec3, r: f32, top: f32) {
     to.block(base.sub(vec3(r, 0.0, r)), vec3(base.x + r, top, base.z + r));
 }
 
-fn brazier(to: &mut Canvas, base: Vec3) {
+pub fn brazier(to: &mut Canvas, base: Vec3) {
     upright(to, finish::IRON, base, 0.0, 1.05, 0.09, 8);
     upright(to, finish::IRON, base, 0.0, 0.08, 0.34, 12);
     upright(to, finish::GOLD, base, 1.05, 1.3, 0.42, 14);
@@ -142,15 +131,15 @@ fn brazier(to: &mut Canvas, base: Vec3) {
 }
 
 /// A seated guardian on a plinth.
-fn guardian(b: &mut Brush<'_>) {
+pub fn guardian(b: &mut Brush<'_>) {
     b.solid(finish::SANDSTONE, vec3(0.0, 0.5, 0.0), vec3(2.4, 1.0, 2.8));
-    b.to.statue(Statue::Guardian, &b.f);
+    b.to.statue("temple_guardian", &b.f);
 }
 
-fn urn(to: &mut Canvas, base: Vec3) {
-    upright(to, finish::MARBLE, base, 0.0, 0.25, 0.2, 12);
-    upright(to, finish::MARBLE, base, 0.25, 0.95, 0.36, 14);
-    upright(to, finish::MARBLE, base, 0.95, 1.2, 0.2, 12);
+pub fn urn(to: &mut Canvas, base: Vec3, stone: u32) {
+    upright(to, stone, base, 0.0, 0.25, 0.2, 12);
+    upright(to, stone, base, 0.25, 0.95, 0.36, 14);
+    upright(to, stone, base, 0.95, 1.2, 0.2, 12);
     upright(to, finish::GOLD, base, 1.2, 1.26, 0.26, 12);
     block_around(to, base, 0.3, 1.2);
 }
@@ -218,7 +207,7 @@ pub fn monument(b: &mut Brush<'_>, variant: usize) {
         brazier(b.to, b.f.point(vec3(1.95, 0.0, 1.45)));
     } else {
         sarcophagus(b.to, b.f.point(vec3(0.0, 0.0, 1.3)), b.f.along_x(), 3.65);
-        urn(b.to, b.f.point(vec3(-2.55, 0.0, 1.3)));
+        urn(b.to, b.f.point(vec3(-2.55, 0.0, 1.3)), finish::MARBLE);
     }
 }
 
@@ -234,7 +223,7 @@ pub fn temple(b: &mut Brush<'_>, variant: usize) {
         1 => guardian(&mut b.moved(vec3(0.0, 0.0, 1.48))),
         _ => {
             chest(b.to, b.f.point(vec3(-1.1, 0.0, 0.95)), along_x);
-            urn(b.to, b.f.point(vec3(1.25, 0.0, 0.84)));
+            urn(b.to, b.f.point(vec3(1.25, 0.0, 0.84)), finish::MARBLE);
         }
     }
 }
@@ -262,7 +251,7 @@ pub fn reading_room(to: &mut Canvas, room: &Room<'_>, centre: Vec3) {
 
 // The glacier.
 
-fn work_lamp(b: &mut Brush<'_>) {
+pub fn work_lamp(b: &mut Brush<'_>) {
     let base = b.f.origin;
     upright(b.to, finish::IRON, base, 0.0, 1.9, 0.04, 6);
     b.to.box_(finish::IRON, base.plus(0.0, 0.04, 0.0), vec3(0.5, 0.08, 0.5));
@@ -284,7 +273,7 @@ fn bunk(b: &mut Brush<'_>) {
 }
 
 /// A spike of ice that hangs from the ceiling.
-fn icicle(to: &mut Canvas, at: Vec3, r: f32, length: f32) {
+pub fn icicle(to: &mut Canvas, at: Vec3, r: f32, length: f32) {
     let tip = at.plus(r * 0.4, -length, r * 0.25);
     let rim = |k: i32| {
         let a = TAU * k as f32 / 6.0;
@@ -304,7 +293,7 @@ pub fn glacier(b: &mut Brush<'_>, variant: usize) {
         }
         1 => work_lamp(&mut b.moved(vec3(2.15, 0.0, 1.3))),
         _ => {
-            b.to.desk(&b.f.moved(vec3(-0.8, 0.0, 0.58)), finish::JADE);
+            desk(&mut b.moved(vec3(-0.8, 0.0, 0.58)), finish::JADE);
             rack(&mut b.moved(vec3(1.15, 0.0, 0.46)));
             pipes(b, -2.6, 2.6, 3.0, 2);
         }
@@ -316,7 +305,7 @@ pub fn glacier(b: &mut Brush<'_>, variant: usize) {
 /// A window onto the stars, whose pivot is just in front of the pane.
 fn window(b: &mut Brush<'_>, y: f32, width: f32, height: f32) {
     b.cube(finish::BLACK, vec3(0.0, y, 0.06), vec3(width + 0.6, height + 0.6, 0.12));
-    b.to.group(b.f.point(vec3(0.0, y, 0.14)));
+    b.to.group(motion::FIXED, 0, b.f.point(vec3(0.0, y, 0.14)));
     b.cube(finish::STARFIELD, vec3(0.0, y, 0.13), vec3(width, height, 0.04));
     b.to.still();
     let panes = high(1.0, (width / 4.5).floor()) as i32;
@@ -326,7 +315,7 @@ fn window(b: &mut Brush<'_>, y: f32, width: f32, height: f32) {
     }
 }
 
-fn seat(to: &mut Canvas, base: Vec3, along_x: bool, length: f32) {
+pub fn seat(to: &mut Canvas, base: Vec3, along_x: bool, length: f32) {
     let size = oriented(along_x, length, 0.12, 0.7);
     to.box_(finish::PANEL, base.plus(0.0, 0.5, 0.0), size);
     to.box_(finish::GUNMETAL, base.plus(0.0, 0.22, 0.0), vec3(size.x * 0.8, 0.44, size.z * 0.5));
@@ -355,20 +344,20 @@ pub fn orbital(b: &mut Brush<'_>, variant: usize) {
     if variant % 3 == 1 {
         seat(b.to, b.f.point(vec3(0.0, 0.0, 0.6)), b.f.along_x(), 4.6);
     } else {
-        b.to.desk(&b.f.moved(vec3(0.0, 0.0, 1.0)), finish::JADE);
+        desk(&mut b.moved(vec3(0.0, 0.0, 1.0)), finish::JADE);
     }
 }
 
 // The inferno.
 
 /// A six-sided column of basalt, wider at the foot.
-fn spire(to: &mut Canvas, base: Vec3, r: f32, top: f32) {
+pub fn spire(to: &mut Canvas, base: Vec3, r: f32, top: f32) {
     upright(to, finish::BASALT, base, 0.0, 0.8, r * 1.35, 6);
     to.tube(finish::BASALT, base.plus(0.0, 0.8, 0.0), vec3(base.x, top, base.z), r, 6);
     to.block(base.sub(vec3(r, 0.0, r)), vec3(base.x + r, top, base.z + r));
 }
 
-fn fire_pot(to: &mut Canvas, base: Vec3) {
+pub fn fire_pot(to: &mut Canvas, base: Vec3) {
     upright(to, finish::IRON, base, 0.0, 1.1, 0.1, 6);
     upright(to, finish::SOOT, base, 1.1, 1.4, 0.45, 8);
     upright(to, finish::EMBER, base, 1.4, 1.43, 0.38, 8);
@@ -378,7 +367,7 @@ fn fire_pot(to: &mut Canvas, base: Vec3) {
 }
 
 /// An arch of two great ribs.
-fn ribs(to: &mut Canvas, middle: Vec3, across: Vec3, half: f32, height: f32) {
+pub fn ribs(to: &mut Canvas, middle: Vec3, across: Vec3, half: f32, height: f32) {
     for side in SIDES {
         let foot = middle.add(across.scale(side * half));
         let bend = middle.add(across.scale(side * half * 0.8)).plus(0.0, height * 0.6, 0.0);
@@ -390,7 +379,7 @@ fn ribs(to: &mut Canvas, middle: Vec3, across: Vec3, half: f32, height: f32) {
 }
 
 /// A heap of skulls that look into all four directions.
-fn skulls(to: &mut Canvas, base: Vec3, count: u32) {
+pub fn skulls(to: &mut Canvas, base: Vec3, count: u32) {
     for k in 0..count {
         let (a, r) = (k as f32 * 2.4, 0.24 * (k as f32).sqrt());
         let at = base.plus(r * cos(a), 0.2 + 0.06 * (k % 3) as f32, r * sin(a));
@@ -400,7 +389,7 @@ fn skulls(to: &mut Canvas, base: Vec3, count: u32) {
             2 => vec3(0.0, 0.0, -1.0),
             _ => vec3(-1.0, 0.0, 0.0),
         };
-        to.statue(Statue::Skull, &Frame::facing(at, normal));
+        to.statue("inferno_skull", &Frame::facing(at, normal));
     }
 }
 
@@ -425,7 +414,7 @@ pub fn inferno(b: &mut Brush<'_>, s: &Sector, variant: usize) {
     }
     b.solid(finish::BASALT, vec3(0.0, 0.58, 0.76), vec3(3.6, 1.16, 1.48));
     for i in -2..3 {
-        b.to.statue(Statue::Skull, &b.f.moved(vec3(i as f32 * 0.6, 1.37, 0.92)));
+        b.to.statue("inferno_skull", &b.f.moved(vec3(i as f32 * 0.6, 1.37, 0.92)));
     }
     if variant % 3 == 1 {
         fire_pot(b.to, b.f.point(vec3(-2.2, 0.0, 1.55)));
@@ -435,7 +424,7 @@ pub fn inferno(b: &mut Brush<'_>, s: &Sector, variant: usize) {
 // What the levels add to their fighting floors, portals and machine rooms.
 
 /// Settling tanks, whose return pipes stay above the door heads.
-fn settling_tanks(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
+pub fn settling_tanks(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     for side in SIDES {
         let foot = c.plus(9.0 * side, 0.0, 5.0);
         if !room.fits(foot, 1.6, 1.6) {

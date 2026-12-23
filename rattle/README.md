@@ -3,16 +3,13 @@
 The game leaves part of its work to `stahl_plan`, a [Rattle](https://github.com/anthropics/rattle) process in WSL 2:
 
 - **Campaigns**: rooms, merged halls, doors, locks, keys, enemies and supplies.
-- **Navigation grids**, which tell where somebody can stand. The worker builds a level's grid from its rooms and obstacles when the level loads, and the game gets a copy.
-- **Routes** of enemies and deathmatch bots across that grid. The shorter checks, `walkable` and `ground`, are C++, since one tick makes many of them.
-- **Rooms**: shells with doorways, decks, furniture, stairs, wall reliefs, ceiling beams and floor insets. The worker plans the parts, and the game's `Builder` makes meshes and obstacles of them.
+- **Levels**: everything that stands in the rooms and between them, such as walls, doors, furniture, machines, lifts, portals, exhibits and lamps. The worker sends a list of parts, and the game's `Builder` makes meshes and obstacles of them.
+- **Places** among all that for enemies, supplies, loose crates and pictures, and the rooms and supplies of a deathmatch.
+- **Navigation grids**, which tell where somebody can stand. The worker builds one with each level, and the game gets a copy.
+- **Enemies**: what they notice, where they go, how they attack and how they react to shots, with their bolts and grenades, the mutants from the incubators and the waves of the challenges. In each tick, the game tells what has happened and gets back the new state of the level's enemies. It never waits for a long search for a way, which goes on in the next ticks.
+- **Routes** of the deathmatch bots. They make the shorter checks, `walkable` and `ground`, in C++, since one tick takes many of them.
 
-Some rooms and parts of rooms are C++:
-
-- **Set pieces** that move, make sounds or have a text. The worker only says where they go. These are portals, incubators, lifts, desks, wall fans, spiked machines, and the entrances of the last three levels with their exhibits.
-- **The other six entrances, the foundry's casting floor and the reservoir's pump halls.** The worker still plans their reliefs, except in the first entrance.
-
-Combat, enemy behaviour, physics, rendering and sound are C++ too. Rattle targets only x86-64 Linux, so the Windows game itself can't be ported.
+The game adds the models, the characters, the pixels of the pictures and the texts of the desks' screens, and it moves the parts that can move. The player, the weapons, the bots, physics, rendering and sound are C++ too. Rattle targets only x86-64 Linux, so the Windows game itself can't be ported.
 
 The game starts the worker once per session. A missing worker, a refused request or a timeout ends the game with an error, also during play.
 
@@ -31,11 +28,11 @@ The build exposes this directory to Bazel through its package path, checks the e
 
 ## Check
 
-`test_campaign.py` runs without the game. It compares 200 campaigns and the furniture of 20 of them with digests, recomputes the key's room with Floyd–Warshall, compares routes on random grids with Dijkstra's algorithm, surveys a small hall, furnishes two rooms and sends malformed requests. The [game's checks](../README.md#checking-a-build) play through the campaign and a deathmatch with the worker.
+`test_campaign.py` runs without the game. It compares 200 campaigns, 11 levels and two scripted fights with digests, recomputes the key's room with Floyd–Warshall and compares routes across a level with Dijkstra's algorithm. In two campaigns, it surveys parts of the navigation grid again and checks that the patrols stand on solid ground and that nothing but the loaded geometry depends on the level. In the fights, it checks that nobody walks through the furniture and that waves come up around the player. It also sends malformed requests. The [game's checks](../README.md#checking-a-build) play through the campaign and a deathmatch with the worker, and they print how long it takes for a tick.
 
-The digests come from builds that gave the same results as the C++ code that the worker has replaced. That code is in the history up to commit `3c55f28`.
+The digests come from builds that gave the same results as the C++ code that the worker has replaced. The generator's code is in the history up to commit `3c55f28`, and that of the rooms and enemies up to `ee73dcc`. For the waves, that code used the worker's shuffle, since each C++ library has another one. After the comparison, long searches for ways were spread over several ticks, so the digest of the fights is a newer one.
 
-After a change to the campaigns or rooms, replace the digests and raise `kVersion` in [Checkpoint.cpp](../src/storage/Checkpoint.cpp). A saved game stores only the seed, so it would load into other rooms.
+After a change to the campaigns or rooms, replace the digests and raise `kVersion` in [Checkpoint.cpp](../src/storage/Checkpoint.cpp). A saved game stores only the seed, so it would load into other rooms. After a change to what the enemies do, replace only the digest of the fights.
 
 ## Code
 
@@ -46,12 +43,20 @@ After a change to the campaigns or rooms, replace the digests and raise `kVersio
 | `graph.rs` | Connections, locks and the key |
 | `populate.rs`, `supplies.rs`, `reinforce.rs` | Enemies and pickups |
 | `random.rs` | The random draws |
-| `survey.rs`, `navigation.rs` | Navigation grids and routes |
-| `dress.rs`, `canvas.rs` | The lists of rooms, and the parts of a room |
-| `kit.rs`, `chamber.rs`, `stairwell.rs` | Shells, common equipment, and what a room's use calls for |
-| `interior.rs`, `furniture.rs`, `authored.rs` | Free places for furniture, and the pieces |
+| `scene.rs`, `canvas.rs` | The building of a level, and the list of its parts |
+| `geometry.rs`, `room.rs` | Vectors, rooms and walls |
+| `shell.rs`, `doors.rs`, `stairwell.rs`, `rift.rs` | Walls with doorways, doors, stairwells and portals |
+| `chamber.rs`, `interior.rs` | What a room's use calls for, and free places for furniture |
+| `kit.rs`, `furniture.rs`, `authored.rs`, `pod.rs` | Common equipment, furniture and incubators |
 | `architecture.rs`, `facade.rs` | Vaults, sloping walls and cornices, then reliefs, beams and insets |
-| `geometry.rs` | Vectors, rooms and walls |
+| `intake.rs`, `laboratory.rs`, `entrances.rs`, `exhibits.rs` | The first room of each level |
+| `works.rs` | The foundry's casting floor and the reservoir's pump halls |
+| `fit.rs`, `pictures.rs` | Places for enemies, supplies, loose things and pictures |
+| `survey.rs`, `navigation.rs`, `landmarks.rs` | Navigation grids and routes |
+| `place.rs`, `raster.rs` | A built level for a fight: rooms, obstacles and rays |
+| `breeds.rs`, `enemies.rs`, `dispatch.rs` | Kinds of enemies, their state and the messages about them |
+| `battle.rs`, `conduct.rs`, `wounds.rs` | A tick of the enemies, their steps and attacks, and what shots do to them |
+| `crawler.rs`, `capsule.rs`, `wave.rs` | Climbing mutants, incubators that break, and waves |
 
 These files use Rattle's Rust dialect, so rustc also accepts them once the contracts are stripped from `rules/src/lib.rt`.
 
@@ -73,10 +78,9 @@ A message is a 32-bit length in bytes and that many bytes. Numbers are little-en
 | Kind | Contents | Reply |
 |---|---|---|
 | 1 | The seed | The campaign |
-| 2 | A navigation grid and its number. It replaces the last one. The game sends it only to return to an earlier grid. | Nothing |
-| 3 | The grid's number, both ends of a route and the walker's radius | The points of the route, or none |
-| 4 | A number for a new grid, the loaded level, the rooms and the obstacles | The grid, in the form of kind 2 |
-| 5 | The rooms, the doors and a list of rooms | The reliefs, beams and insets of each listed room, as parts |
-| 6 | The rooms, the doors, the seed, the number of incubators, the arrivals and a list of rooms with their supplies and patrols | The shell and the furniture of each listed room, as parts |
+| 2 | The number of a built level that the game no longer needs | Nothing |
+| 3 | A built level's number, both ends of a route and the walker's radius | The points of the route, or none |
+| 4 | The seed, the loaded level, the level of a deathmatch, a number for what is built, the player's arrival on each level, and the key frames, health and sizes of the enemies | The parts of all levels, the rooms of the deathmatch, the places of pictures, loose things, supplies and patrols, and the navigation grid |
+| 5 | What happens to the enemies of a level, a built level's number, where its doors and machines are, the difficulty, and the state of the enemies if it isn't that of the last reply | What the enemies have done, their new state, and how they and their shots are drawn |
 
-A reply starts with 0, or with 1 and an error text. [Campaign.cpp](../src/levels/Campaign.cpp), [Navigation.cpp](../src/game/ai/Navigation.cpp), [RoomPlans.cpp](../src/levels/rooms/RoomPlans.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. When the fields or the replies change, raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h), `wire.rs` and `test_campaign.py`. The game then refuses an outdated worker. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.
+The worker keeps what it has built until the game no longer needs it. A reply starts with 0, or with 1 and an error text. A part is the number of its kind, followed by what the game needs to build it. Parts that can only be seen are left out for levels that aren't loaded. [canvas.rs](stahl/src/canvas.rs) and [ScenePlan.cpp](../src/levels/ScenePlan.cpp) list the kinds. Together with [Campaign.cpp](../src/levels/Campaign.cpp), [Navigation.cpp](../src/game/ai/Navigation.cpp), [Garrison.cpp](../src/game/ai/Garrison.cpp), [wire.rs](stahl/src/wire.rs) and [dispatch.rs](stahl/src/dispatch.rs), they define the fields. When the fields or the replies change, raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h), `wire.rs` and `test_campaign.py`. The game then refuses an outdated worker. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.

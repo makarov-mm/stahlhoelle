@@ -1,9 +1,10 @@
 //! A stairwell between two storeys.
 
-use crate::canvas::{Canvas, Text, finish};
-use crate::dress::{Palette, Room};
+use crate::canvas::{Canvas, Frame, finish};
 use crate::geometry::{STOREY, Sector, Vec3, high, magnitude, vec3};
-use crate::kit::{NORTH, SOUTH, shell, wall_frame};
+use crate::kit::hanging_lamp;
+use crate::room::{Palette, Room};
+use crate::shell::{NORTH, SOUTH, Trim, shell, wall_frame};
 
 const WELL_X: f32 = 4.6;
 const WELL_Z0: f32 = -4.6;
@@ -155,8 +156,20 @@ fn balustrades(to: &mut Canvas, p: &Palette, w: Well) {
     balustrade(to, vec3(west, y1, north), vec3(c.x + 0.55, y1, north), p.lamp);
 }
 
+/// The number of a storey, from -1 for the cellar up to 3.
+fn storey_plaque(to: &mut Canvas, storey: i32, wall: &Frame, y: f32) {
+    let mut text = Vec::new();
+    text.extend_from_slice("FLOOR ".as_bytes());
+    if storey < 0 {
+        text.push(b'-');
+    }
+    let digit = if storey < 0 { -storey } else { storey };
+    text.push(b'0' + digit as u8);
+    to.plaque(&text, wall, y, 0.12);
+}
+
 pub fn build(to: &mut Canvas, room: &Room<'_>) {
-    shell(to, room);
+    shell(to, room, &Trim::of(&room.p));
     let (s, p, c) = (room.s, room.p, room.s.centre());
     let y0 = s.base;
     let w = Well { y0, middle: y0 + STOREY * 0.5, y1: y0 + STOREY, c, turn: c.z + WELL_Z0 + RUN };
@@ -166,11 +179,11 @@ pub fn build(to: &mut Canvas, room: &Room<'_>) {
     balustrades(to, &p, w);
 
     let (south, north) = (wall_frame(s, SOUTH), wall_frame(s, NORTH));
-    to.plaque(Text::LowerFloor, &south, y0 + 4.8, 0.12);
-    to.plaque(Text::UpperFloor, &south, w.y1 + 4.8, 0.12);
-    to.plaque(Text::Name, &north, w.y1 + 5.2, 0.095);
+    storey_plaque(to, s.storey, &south, y0 + 4.8);
+    storey_plaque(to, s.storey + 1, &south, w.y1 + 4.8);
+    to.name_plaque(&north, w.y1 + 5.2, 0.095);
 
     to.light(vec3(c.x, y0 + 4.1, c.z - 7.5), p.light.scale(0.95), 0.48);
     to.light(vec3(c.x, w.middle + 3.4, c.z + 4.8), p.light.scale(0.85), 0.45);
-    to.hanging_lamp(p.lamp, vec3(c.x, w.y1 + 4.6, c.z + 1.0), s.roof, true, p.light.scale(1.15));
+    hanging_lamp(to, p.lamp, vec3(c.x, w.y1 + 4.6, c.z + 1.0), s.roof, true, p.light.scale(1.15));
 }

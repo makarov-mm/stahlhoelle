@@ -1,11 +1,13 @@
-#include "levels/authored/SceneryMotion.h"
-#include "world/Builder.h"
+// How the parts of the exhibits move around their places. The renderer samples these motions.
+#include "world/SceneryMotion.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <numbers>
 
-namespace scenery {
 namespace {
+constexpr float tau = 2 * std::numbers::pi_v<float>;
 // Periods divide the game's 7200-second clock. Phase is measured in turns.
 float cycle(float t, float period, float phase = 0) {
     const float u = t / period + phase;
@@ -35,7 +37,8 @@ Placement rise(float t, float phase, float height, float sway) {
     const float u = cycle(t, std::sin(phase * 91) < 0 ? 3.f : 3.6f, phase);
     return particle({sway * wave(t, 1.2f, phase * 7), height * u, sway * wave(t, 1.6f, phase * 5)}, u);
 }
-} // namespace
+
+Placement rest(float, Vec3, float) { return {}; }
 
 Placement specimen(float t, Vec3, float phase) {
     auto p = roll(.036f * wave(t, 6, phase));
@@ -46,6 +49,10 @@ Placement specimen(float t, Vec3, float phase) {
 }
 
 Placement bubble(float t, Vec3, float phase) { return rise(t, phase, 2.82f, .022f); }
+
+// The line of the pulse on a monitor. laboratory.rs draws it with the same points.
+constexpr Vec3 signal[]{{-.69f, 2.07f, -1}, {-.43f, 2.07f, -1}, {-.36f, 2.23f, -1},
+                        {-.29f, 1.97f, -1}, {-.22f, 2.07f, -1}, {1.4f, 2.07f, -1}};
 
 Placement trace(float t, Vec3, float) {
     const float u = cycle(t, 2);
@@ -66,7 +73,7 @@ Placement watch(float, Vec3 viewer, float) {
 }
 
 Placement spark(float t, Vec3, float phase) {
-    const float a = phase * 17 * sparkCount;
+    const float a = phase * 17 * scenery::kSparks;
     const Vec3 d{std::sin(a), 0, std::cos(a)};
     const float h = .49f + .93f * std::abs(d.z);
     const float u = cycle(t, h > 1 ? 1.f : .8f, phase);
@@ -85,7 +92,7 @@ Placement balance(float t, Vec3, float) { return roll(.061f * wave(t, 5) + .012f
 
 Placement pan(float t, Vec3, float side) {
     // Follow the end of the beam, keeping the suspension vertical.
-    const Vec3 hook = panHook * side;
+    const Vec3 hook = Vec3{2.36f, .308f, 0} * side;
     return {.origin = balance(t, {}, 0).toWorld(hook) - hook};
 }
 
@@ -137,4 +144,10 @@ Placement crown(float t, Vec3, float) {
     p.origin.y = .09f * wave(t, 4);
     return p;
 }
-} // namespace scenery
+
+constexpr Decoration::Sample motions[]{rest,  specimen, bubble, trace,    watch, spark, balance, pan,  snow,
+                                       drift, beat,     cinder, tentacle, foam,  skull, flame,   crown};
+static_assert(std::size(motions) == scenery::kMotions);
+} // namespace
+
+Decoration::Sample scenery::motion(std::size_t number) { return motions[number]; }

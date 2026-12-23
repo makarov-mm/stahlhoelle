@@ -3,30 +3,22 @@
 use crate::architecture::{cornice, slope, trench, vault};
 use crate::authored;
 use crate::canvas::{Brush, Canvas, Frame};
-use crate::chamber::{self, MOST_PODS};
-use crate::dress::{Plans, Room};
+use crate::chamber;
 use crate::furniture::{Choice, Piece, hall_kit, hall_wall, incubator_bay, install, island, service, wall_piece};
 use crate::geometry::{DOOR_HALF_WIDTH, STOREY, Vec3, Wall, insert, low, magnitude, vec3};
-use crate::kit::{EAST, WEST, face, wall_frame};
+use crate::kit::{hanging_lamp, spike_rotor};
 use crate::model::{chamber as style, masonry, stage};
+use crate::pod::MOST_PODS;
 use crate::random::Random;
+use crate::room::Room;
+use crate::shell::{EAST, WEST, face, wall_frame};
 use crate::stairwell;
 
-/// A room to build, with the places that have to stay free for supplies and patrols.
-pub struct Job {
-    pub room: usize,
-    pub visible: bool,
+/// The places in a room that have to stay free.
+pub struct Claims {
     pub supplies: Vec<Vec3>,
+    /// Both ends of each patrol's way.
     pub patrols: Vec<(Vec3, Vec3)>,
-}
-
-pub struct Order {
-    pub seed: u32,
-    /// The incubators that stand already.
-    pub pods: usize,
-    /// Where the player arrives on each level.
-    pub arrivals: Vec<Vec3>,
-    pub jobs: Vec<Job>,
 }
 
 /// Whether nothing stands in the strip in front of a frame.
@@ -35,7 +27,7 @@ fn available(to: &Canvas, room: &Room<'_>, f: &Frame, reserved: &[Vec3]) -> bool
     let half = f.size(vec3(3.2, 0.0, 1.49));
     let (lo, hi) = (middle.sub(half), middle.add(half));
     let floor = f.origin.y;
-    for it in &to.obstacles {
+    for it in to.here() {
         if it.lo.y < floor + 2.85
             && it.hi.y > floor + 0.15
             && it.hi.x > lo.x
@@ -73,7 +65,7 @@ fn available(to: &Canvas, room: &Room<'_>, f: &Frame, reserved: &[Vec3]) -> bool
 }
 
 /// The places in a room that furniture has to leave free.
-fn reserve(to: &Canvas, room: &Room<'_>, job: &Job) -> Vec<Vec3> {
+fn reserve(to: &Canvas, room: &Room<'_>, claims: &Claims) -> Vec<Vec3> {
     let s = room.s;
     let mut places = Vec::new();
     if s.compound() {
@@ -92,8 +84,8 @@ fn reserve(to: &Canvas, room: &Room<'_>, job: &Job) -> Vec<Vec3> {
             }
         }
     }
-    places.extend_from_slice(&job.supplies);
-    for patrol in &job.patrols {
+    places.extend_from_slice(&claims.supplies);
+    for patrol in &claims.patrols {
         let (post, beat) = *patrol;
         places.push(post);
         places.push(beat);
@@ -101,9 +93,9 @@ fn reserve(to: &Canvas, room: &Room<'_>, job: &Job) -> Vec<Vec3> {
             places.push(post.add(beat).scale(0.5));
         }
     }
-    for at in &to.props {
-        if s.contains(at.x, at.z, 0.0) {
-            places.push(*at);
+    for prop in to.loose() {
+        if s.contains(prop.base.x, prop.base.z, 0.0) {
+            places.push(prop.base);
         }
     }
     if room.s.style == style::FERRY || room.s.style == style::LOFT {
@@ -142,7 +134,7 @@ fn furnish_plots(to: &mut Canvas, room: &Room<'_>, reserved: &mut Vec<Vec3>, ran
                 continue;
             }
             if placed == 1 {
-                to.rotor(focus, masonry(s.level));
+                spike_rotor(to, focus, masonry(s.level));
             } else {
                 let (piece, variant) = if placed == 0 { kit[i] } else { kit[(s.plots + i + 1) % kit.len()] };
                 install(&mut Brush { to: &mut *to, f }, room, piece, variant);
@@ -150,7 +142,7 @@ fn furnish_plots(to: &mut Canvas, room: &Room<'_>, reserved: &mut Vec<Vec3>, ran
             reserved.push(focus);
             if placed == 0 {
                 let lamp = vec3(focus.x, s.roof - 1.15, focus.z);
-                to.hanging_lamp(room.p.lamp, lamp, s.roof, normal.z != 0.0, room.p.light.scale(0.68));
+                hanging_lamp(to, room.p.lamp, lamp, s.roof, normal.z != 0.0, room.p.light.scale(0.68));
             }
             placed += 1;
             if placed == 3 {
@@ -301,7 +293,7 @@ fn furnish_walls(
             && s.contains(landing.x, landing.z, -0.85);
         let mut b = Brush { to: &mut *to, f: *f };
         if incubator {
-            incubator_bay(&mut b, (room.id + variant) % 2 == 0);
+            incubator_bay(&mut b, s.roof, (room.id + variant) % 2 == 0);
         } else if hall && placed % 3 == 1 {
             install(&mut b, room, wall_piece(s.level), variant % 2);
         } else if hall {
@@ -347,7 +339,7 @@ fn furnish_floor(
             continue;
         }
         if kind == style::MACHINERY && islands == 1 {
-            to.rotor(centre, masonry(s.level));
+            spike_rotor(to, centre, masonry(s.level));
         } else {
             let first = if islands == 0 { first_island(s.level, kind) } else { None };
             let (piece, variant) = match first {
@@ -364,11 +356,11 @@ fn furnish_floor(
     }
 }
 
-fn furnish_room(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
+fn furnish(to: &mut Canvas, room: &Room<'_>, seed: u32, arrival: Vec3, claims: &Claims) {
     let (s, kind) = (room.s, room.s.style);
     let salt = 0x9e37_79b9u32.wrapping_mul(room.id as u32 + 1);
-    let mut random = Random::new(order.seed ^ salt);
-    let mut reserved = reserve(to, room, job);
+    let mut random = Random::new(seed ^ salt);
+    let mut reserved = reserve(to, room, claims);
     let hall = s.plots > 1;
     let core = s.hall();
     if hall {
@@ -387,7 +379,7 @@ fn furnish_room(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
     }
     furnish_walls(to, room, kind, &places, &reserved, limit, sequence);
     if kind != style::PORTAL && !hall {
-        reserved.push(order.arrivals[s.level]);
+        reserved.push(arrival);
         furnish_floor(to, room, kind, &mut reserved, sequence, &mut random);
     }
 }
@@ -418,11 +410,12 @@ fn furnish_stairs(to: &mut Canvas, room: &Room<'_>, seed: u32) {
     }
 }
 
-fn build(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
+/// Builds and furnishes a room. `arrival` is where the player comes to its level.
+pub fn build(to: &mut Canvas, room: &Room<'_>, seed: u32, arrival: Vec3, claims: &Claims) {
     let s = room.s;
     if s.stairwell {
         stairwell::build(to, room);
-        furnish_stairs(to, room, order.seed);
+        furnish_stairs(to, room, seed);
         return;
     }
     chamber::build(to, room);
@@ -432,18 +425,5 @@ fn build(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
         authored::dress(to, room);
     }
     to.still();
-    furnish_room(to, room, order, job);
-}
-
-/// The parts of each room, in the order of the jobs.
-pub fn furnish(plans: &Plans, order: &Order) -> Vec<Canvas> {
-    let mut pods = order.pods;
-    let mut rooms = Vec::new();
-    for job in &order.jobs {
-        let mut canvas = Canvas::new(job.visible, pods);
-        build(&mut canvas, &plans.room(job.room), order, job);
-        pods = canvas.pods;
-        rooms.push(canvas);
-    }
-    rooms
+    furnish(to, room, seed, arrival, claims);
 }

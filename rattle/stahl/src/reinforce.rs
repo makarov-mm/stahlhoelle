@@ -1,5 +1,6 @@
 //! Doubles the garrison. Some of the reinforcements hold the stairwells.
 
+use crate::breeds::manner;
 use crate::geometry::{STOREY, sector_at};
 use crate::model::{LEVELS, STAIRS, STAIRS_PER_LEVEL, Spawn, Step, World, kind};
 
@@ -22,7 +23,7 @@ fn rosters(world: &World) -> Step<Rosters> {
         }
         let level = world.sectors[sector_at(&world.sectors, spawn.post)].level;
         rosters.patrols[level].push(i);
-        if !spawn.bites() {
+        if !manner(spawn.kind).bites() {
             rosters.shooters[level].push(i);
         }
     }

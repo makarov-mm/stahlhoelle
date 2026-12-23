@@ -5,6 +5,7 @@ pub const FLOOR: f32 = 1.2;
 pub const STOREY: f32 = 10.4;
 pub const WALL: f32 = 0.275; // The thickness on each side of a boundary between rooms.
 pub const DOOR_HALF_WIDTH: f32 = 1.9;
+pub const DOOR_HEIGHT: f32 = 3.5;
 pub const TAU: f32 = 2.0 * 3.141592653589793;
 
 pub fn low(a: f32, b: f32) -> f32 {
@@ -42,6 +43,23 @@ pub fn cos(a: f32) -> f32 {
     (a as f64).cos() as f32
 }
 
+/// The direction from the origin to (x, y).
+pub fn atan2(y: f32, x: f32) -> f32 {
+    (y as f64).atan2(x as f64) as f32
+}
+
+/// The same angle between half a turn to one side and half a turn to the other.
+pub fn turned(angle: f32) -> f32 {
+    let turns = (angle as f64 / TAU as f64).round_ties_even();
+    (angle as f64 - turns * TAU as f64) as f32
+}
+
+/// The length of a hypotenuse.
+pub fn hypot(a: f32, b: f32) -> f32 {
+    let (a, b) = (a as f64, b as f64);
+    (a * a + b * b).sqrt() as f32
+}
+
 #[derive(Clone, Copy)]
 pub struct Vec3 {
     pub x: f32,
@@ -74,9 +92,28 @@ impl Vec3 {
         self.x * other.x + self.y * other.y + self.z * other.z
     }
 
+    pub fn cross(self, other: Vec3) -> Vec3 {
+        vec3(
+            self.y * other.z - self.z * other.y,
+            self.z * other.x - self.x * other.z,
+            self.x * other.y - self.y * other.x,
+        )
+    }
+
     pub fn length(self) -> f32 {
         self.dot(self).sqrt()
     }
+
+    /// The same direction with a length of 1. A zero vector stays zero.
+    pub fn unit(self) -> Vec3 {
+        let length = self.length();
+        if length > 0.0 { self.scale(1.0 / length) } else { self }
+    }
+}
+
+/// The horizontal length of a vector.
+pub fn flat(v: Vec3) -> f32 {
+    hypot(v.x, v.z)
 }
 
 /// A box that blocks the way.
@@ -320,6 +357,14 @@ pub struct Door {
     pub z: f32,
     pub along_x: bool,
     pub base: f32,
+}
+
+impl Door {
+    /// The horizontal distance to the opening.
+    pub fn distance(&self, p: Vec3) -> f32 {
+        let (across, along) = if self.along_x { (p.z - self.z, p.x - self.x) } else { (p.x - self.x, p.z - self.z) };
+        hypot(across, high(0.0, magnitude(along) - DOOR_HALF_WIDTH))
+    }
 }
 
 /// The floor that a door between two rooms stands on, if any is common to them.

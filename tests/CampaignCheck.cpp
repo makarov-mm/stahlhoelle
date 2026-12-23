@@ -17,6 +17,7 @@
 #include "levels/BuildLevel.h"
 #include "levels/Campaign.h"
 #include "levels/Objectives.h"
+#include "platform/RattleLink.h"
 #include "render/Bvh.h"
 #include "render/Hud.h"
 #include "storage/Checkpoint.h"
@@ -248,6 +249,20 @@ auto checkPlan() {
     }
     return connections;
 }
+// The open edge between the two sections of a room with a bay.
+struct Join {
+    bool alongX;
+    Vec3 middle, normal;
+};
+Join joinOf(const Sector &s) {
+    const RoomRect hall = s.hall(), bay = s.bay;
+    if (hall.z1 == bay.z0 || hall.z0 == bay.z1) {
+        const float x = (std::max(hall.x0, bay.x0) + std::min(hall.x1, bay.x1)) * .5f;
+        return {true, {x, 0, std::min(hall.z1, bay.z1)}, {0, 0, 1}};
+    }
+    const float z = (std::max(hall.z0, bay.z0) + std::min(hall.z1, bay.z1)) * .5f;
+    return {false, {std::min(hall.x1, bay.x1), 0, z}, {1, 0, 0}};
+}
 void checkCompoundRooms(const Scene &scene) {
     std::array<int, kLevels> merged{};
     for (int id = 0; id < std::ssize(sectors); ++id) {
@@ -262,9 +277,9 @@ void checkCompoundRooms(const Scene &scene) {
                     "Compound footprint outside compact room budget");
         const auto hall = s.hall();
         const auto middle = s.bay.centre() + Vec3{0, s.base, 0};
-        const auto join = s.join();
-        const auto seam = join.centre() + Vec3{0, s.base, 0};
-        const auto normal = join.normal();
+        const auto join = joinOf(s);
+        const auto seam = join.middle + Vec3{0, s.base, 0};
+        const auto normal = join.normal;
         require(sectorAt(middle) == id && sectorAt(s.centre() + Vec3{0, s.base, 0}) == id &&
                     s.contains(seam.x, seam.z, -.4f),
                 "A bay changed the logical room at its join");
@@ -272,14 +287,23 @@ void checkCompoundRooms(const Scene &scene) {
             for (float z : {s.z0 + .5f, s.z1 - .5f})
                 require(s.contains(x, z) == (hall.contains(x, z) || s.bay.contains(x, z)), "Incorrect room corner");
         require(scene.navigation->walkable(seam - normal, seam + normal), "Solid wall or missing floor at the join");
-        // Walls and doors close the whole outline.
-        s.perimeter([&](bool alongX, float plane, float lo, float hi, float inward) {
-            const Vec3 out = alongX ? Vec3{0, 0, -inward} : Vec3{-inward, 0, 0};
-            for (float along = lo + .5f; along < hi - .4f; along += .5f) {
-                const Vec3 edge = alongX ? Vec3{along, s.base + 1.5f, plane} : Vec3{plane, s.base + 1.5f, along};
-                require(scene.castRay(edge - out, out, 1.f) < 1.f, "Gap in the outline of a room with a bay");
+        // Walls and doors close the outline wherever a step out of one section doesn't lead into the other.
+        const auto closed = [&](Vec3 edge, Vec3 out) {
+            const Vec3 beyond = edge + out * .5f;
+            require(s.contains(beyond.x, beyond.z) || scene.castRay(edge - out, out, 1.f) < 1.f,
+                    "Gap in the outline of a room with a bay");
+        };
+        const float eye = s.base + 1.5f;
+        for (const RoomRect &part : {hall, s.bay}) {
+            for (float x = part.x0 + .5f; x < part.x1 - .4f; x += .5f) {
+                closed({x, eye, part.z0}, {0, 0, -1});
+                closed({x, eye, part.z1}, {0, 0, 1});
             }
-        });
+            for (float z = part.z0 + .5f; z < part.z1 - .4f; z += .5f) {
+                closed({part.x0, eye, z}, {-1, 0, 0});
+                closed({part.x1, eye, z}, {1, 0, 0});
+            }
+        }
         if (s.plots > 1) {
             // Cross the demolished wall on both sides of its midpoint, well beyond a doorway's width.
             for (float dz : {-5.f, 5.f}) {
@@ -470,12 +494,13 @@ void checkVerticalPlay(Scene &scene) {
     scene.collision = oldBoxes;
     scene.placements = oldPoses;
     bool climbed = false, inverted = false, landed = false;
-    for (const auto &pod : scene.pods) {
+    for (unsigned id = 0; id < scene.pods.size(); ++id) {
+        const auto &pod = scene.pods[id];
         if (pod.room == sector::intake || pod.mature)
             continue;
         Garrison patrol;
         Combat combat;
-        if (!patrol.releaseSpecimen(scene, pod.room, pod.centre, pod.forward, pod.landing, false, combat))
+        if (!patrol.releaseSpecimen(scene, id, combat))
             continue;
         const auto sp = patrol.activeSpecimens().front();
         require(sp.variant == kCrawler, "Expected a four-legged specimen");
@@ -522,7 +547,7 @@ void checkNearMiss(Scene &scene) {
             Garrison garrison;
             Combat combat;
             garrison.tick(scene, kArrivals[sectors[room].level].feet, 0, combat);
-            garrison.reactToShot(scene, eye, direction, 6);
+            garrison.reactToShot(scene, eye, direction, 6, combat);
             const auto &pose = scene.placements[scene.slots.enemies + i];
             for (int tick = 0; tick < 5; ++tick)
                 garrison.tick(scene, player, 1.f / 60, combat);
@@ -891,6 +916,10 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
             "A damaged save kept blocking the slot or was lost");
     std::println("Weapon introductions, repeat caches, ammunition, ward and checkpoint recovery: PASS");
 }
+double millisecondsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
 void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCache &cache, unsigned seed) {
     scene = {};
     generateCampaign(seed, Difficulty::Normal);
@@ -913,7 +942,7 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
         const auto started = std::chrono::steady_clock::now();
         loadLevelView(scene, assets, {}, true, {level, &cache});
         checkTerminals(scene);
-        const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
+        const double elapsed = millisecondsSince(started);
         require(scene.loadedLevel == level && doorPlaces() == originalLayout && scene.placements == placements,
                 "Loading another floor overwrote the running campaign");
         require(std::ranges::all_of(scene.instances,
@@ -927,13 +956,64 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
         FrameState state{};
         state.room = sectorAt(player.position());
         require(station.level() == level && !RenderScene(scene).visibleInstances(state).empty(), "Empty arrival hall");
-        std::println("Level {} view: {:.1f} ms, {} instances", level + 1, elapsed.count(), scene.instances.size());
+        std::println("Level {} view: {:.1f} ms, {} instances", level + 1, elapsed, scene.instances.size());
     }
     loadLevelView(scene, assets, {}, true, {0, &cache});
     require(scene.meshes.size() == originalMeshCount && scene.instances.size() == originalInstances &&
                 std::ranges::find(scene.meshes, sharedFrame) != scene.meshes.end(),
             "Revisiting the first level did not reuse the original meshes");
     std::println("All campaign views and shared animation cache: PASS");
+}
+
+// Notes how long the worker takes for each turn of the enemies.
+class TurnTimes {
+    rattle::Exchange worker_ = rattle::connect({});
+
+  public:
+    std::vector<double> times; // milliseconds
+    TurnTimes() {
+        rattle::connect([this](std::span<const std::uint8_t> request) {
+            const auto start = std::chrono::steady_clock::now();
+            auto reply = worker_(request);
+            if (request[4] == static_cast<int>(rattle::Request::Dispatch))
+                times.push_back(millisecondsSince(start));
+            return reply;
+        });
+    }
+    ~TurnTimes() { rattle::connect(std::move(worker_)); }
+    TurnTimes(const TurnTimes &) = delete;
+    TurnTimes &operator=(const TurnTimes &) = delete;
+};
+
+// Runs to the key and to the portal without a shot, so whoever notices the player hunts him through the level.
+void checkPursuit(Scene &scene) {
+    const int level = scene.loadedLevel;
+    const auto summary = [](std::vector<double> times) {
+        std::ranges::sort(times);
+        return std::format("{:.2f} ms, 99% within {:.2f} ms, longest {:.2f} ms", times[times.size() / 2],
+                           times[times.size() * 99 / 100], times.back());
+    };
+    std::size_t key = 0;
+    while (pickups[key].item != Item::Keycard || sectors[pickupRooms[key]].level != level)
+        ++key;
+    TurnTimes turns;
+    std::vector<double> ticks;
+    Station game;
+    Vec3 feet = kArrivals[level].feet;
+    for (const Vec3 goal : {pickups[key].at, objectives[level].portal})
+        for (const Vec3 point : scene.navigation->route(feet, goal))
+            while (feet != point) {
+                const Vec3 left = point - feet;
+                constexpr float stride = 7.f * kPhysicsStep;
+                feet = length(left) > stride ? feet + normalize(left) * stride : point;
+                game.loadout.health = kMaxHealth;
+                const auto start = std::chrono::steady_clock::now();
+                game.tick(scene, feet, kPhysicsStep);
+                ticks.push_back(millisecondsSince(start));
+            }
+    require(game.score.wounds > 0 && game.visited.test(objectives[level].portalRoom), "Nobody hunted a running player");
+    std::println("Pursuit through level {}: {} ticks of {}; the worker's part {}: PASS", level + 1, ticks.size(),
+                 summary(ticks), summary(turns.times));
 }
 
 // Resumes on the fifth level from the first level of another campaign, as the game does.
@@ -1131,7 +1211,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     ++count[room.level];
                     hallSizes[room.level].set(room.plots);
                     const auto h = room.hall(), b = room.bay;
-                    const auto join = room.join();
+                    const auto join = joinOf(room);
                     const auto stepped = [](float a0, float a1, float b0, float b1) {
                         return (a0 < b0 && a1 < b1) || (a0 > b0 && a1 > b1);
                     };
@@ -1198,15 +1278,18 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         // Every arrival hall keeps its exterior collision plane, with fixed scenery visible beyond it.
         for (int level = levels::Foundry; level < kLevels; ++level) {
             const int room = objectives[level].start;
-            const auto face =
-                wallFrame(room, level == levels::Foundry || level == levels::Citadel ? Side::xLo : Side::zLo);
-            const Vec3 eye = face.at(0, floorY + kEyeHeight, .5f);
-            require(std::abs(scene.castRay(eye, -face.n, 2) - .5f) < .001f, "Opening in arrival hall collision");
+            const Sector &hall = sectors[room];
+            const bool west = level == levels::Foundry || level == levels::Citadel;
+            constexpr float kWall = .275f; // on each side of a boundary
+            const Vec3 middle = hall.centre(), inward = west ? Vec3{1, 0, 0} : Vec3{0, 0, 1};
+            const Vec3 face = west ? Vec3{hall.x0 + kWall, 0, middle.z} : Vec3{middle.x, 0, hall.z0 + kWall};
+            const Vec3 eye = face + inward * .5f + Vec3{0, floorY + kEyeHeight, 0};
+            require(std::abs(scene.castRay(eye, -inward, 2) - .5f) < .001f, "Opening in arrival hall collision");
             require(std::ranges::any_of(scene.instances, [&](const Instance &part) {
                         if (part.firstRoom != room || part.motion != Motion::Fixed)
                             return false;
                         return std::ranges::any_of(scene.meshes[part.mesh]->vertices, [&](const Vertex &v) {
-                            return dot(v.position - face.origin, face.n) < -1.f;
+                            return dot(v.position - face, inward) < -1.f;
                         });
                     }),
                     "Missing scenery beyond arrival hall wall");
@@ -1359,12 +1442,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                                         }),
                     "Empty interior in a merged hall plot");
     }
-    const auto panelIds = scene.doorColliders;
-    // The enemy grid normally ignores every door. Leave locked panels in the geometry for the first leg.
-    for (const Objective &level : objectives)
-        scene.doorColliders[level.lock] = ~std::size_t{};
-    const Navigation beforeKey(scene);
-    scene.doorColliders = panelIds;
     bool passed = true;
     for (int stage = 0; stage < kLevels; ++stage) {
         const auto key = std::ranges::find_if(pickups, [&](const Pickup &p) {
@@ -1372,7 +1449,12 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         });
         if (key == pickups.end())
             throw std::runtime_error("Missing campaign key");
-        const auto in = beforeKey.route(kArrivals[stage].feet, key->at);
+        // The grid ignores every door, so the way to the key must not lead through the locked rooms.
+        const auto in = scene.navigation->route(kArrivals[stage].feet, key->at);
+        const bool beforeLock = std::ranges::none_of(in, [&](Vec3 p) {
+            const int room = sectorAt(p);
+            return room == objectives[stage].guardHall || room == objectives[stage].portalRoom;
+        });
         const Vec3 portal = objectives[stage].portal;
         const auto out = scene.navigation->route(key->at, portal);
         Station game;
@@ -1393,11 +1475,12 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         for (const auto i : guardIds) {
             heldUntilLast &= !portalOpen(stage, 1u << stage, defenders);
             const auto &spawn = spawns[i];
-            defenders.blast(spawn.post + Vec3{0, breedOf(spawn.kind).height * .5f, 0}, .2f, 10000, combat);
+            defenders.blast(scene, spawn.post + Vec3{0, breedOf(spawn.kind).height * .5f, 0}, .2f, 10000, combat);
         }
         const bool opens =
             heldUntilLast && portalOpen(stage, 1u << stage, defenders) && !portalOpen(stage, 0, defenders);
-        const bool ok = opens && !in.empty() && !out.empty() && blocksWithoutKey && blocksWithLivingGuards;
+        const bool ok =
+            opens && !in.empty() && beforeLock && !out.empty() && blocksWithoutKey && blocksWithLivingGuards;
         std::println("Level {}: {} cells to key, {} to exit, {} guards, last kill {}: {}", stage + 1, in.size(),
                      out.size(), guardIds.size(), opens ? "unlocks" : "FAILED", ok ? "PASS" : "FAIL");
         passed &= ok;
@@ -1902,7 +1985,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
         Builder shapeBuilder;
         shapeBuilder.tube(Iron, {0, 0, 0}, {0, 1, 0}, .25f, 20);
-        ball(shapeBuilder, Crimson, {2, 0, 0}, .4f);
+        shapeBuilder.ball(Crimson, {2, 0, 0}, .4f);
         const Scene shapeScene = shapeBuilder.finish();
         bool foundSmoothTubeQuad = false, foundSmoothSphereTri = false;
         for (const auto &mesh : shapeScene.meshes) {
@@ -1953,19 +2036,18 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     checkChallenges(scene);
     require(scene.pods.size() >= 2, "Missing specimens for wound test");
-    for (const auto &pod : std::span(scene.pods).first(2)) {
+    for (unsigned id = 0; id < 2; ++id) {
         Garrison patrol;
         Combat combat;
         const auto previousBoxes = scene.collision;
         const auto previousPoses = scene.placements;
-        require(patrol.releaseSpecimen(scene, pod.room, pod.centre, pod.forward, pod.landing, pod.mature, combat),
-                "Cannot release specimen for wound test");
+        require(patrol.releaseSpecimen(scene, id, combat), "Cannot release specimen for wound test");
         const auto slot = patrol.activeSpecimens().front().slot;
         const auto &box = scene.collision[scene.firstMovingBox + slot];
         const Vec3 centre = (box.lo + box.hi) * .5f;
         require(patrol.shoot(scene, centre + Vec3{1, 0, 0}, {-1, 0, 0}, 2, 1, combat) == WoundFluid::Acid,
                 "Specimen hit produced blood");
-        patrol.blast(pod.landing, 4.f, 10000.f, combat);
+        patrol.blast(scene, scene.pods[id].landing, 4.f, 10000.f, combat);
         require(combat.blastWounds.size() == 1 && combat.blastWounds.front().fluid == WoundFluid::Acid,
                 "Lethal blast produced blood for a specimen");
         scene.collision = previousBoxes;
@@ -2053,6 +2135,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     AssetCache cache;
     checkLevelViews(scene, assets, cache, seed);
+    checkPursuit(scene);
     checkResume(scene, assets, seed, cache);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");

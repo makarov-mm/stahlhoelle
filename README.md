@@ -22,13 +22,13 @@ Each run starts at familiar entrances but changes the routes between them. Switc
 
 ## Building and running
 
-The game is written in C++. It leaves the campaigns, the layout and the furniture of the rooms, and the ways of the enemies to a worker in [Rattle](https://github.com/anthropics/rattle), a verified Rust-like language. Rattle targets only x86-64 Linux, so the worker runs in WSL 2. The game starts it and can't run without it.
+The game is written in C++. It leaves the campaigns, the construction of the levels and the behaviour of the enemies to a worker in [Rattle](https://github.com/anthropics/rattle), a verified Rust-like language. Rattle targets only x86-64 Linux, so the worker runs in WSL 2. The game starts it and can't run without it.
 
 ### Game
 
 Install Visual Studio 2026 with Desktop development with C++, the v145 toolset and the Windows SDK. Install the Vulkan SDK and set `VULKAN_SDK` to its root. The project selects the latest C++ language mode supported by the installed compiler.
 
-Open `Stahlhoelle.slnx` and select **Release | x64**, or use Developer PowerShell:
+Open `Stahlhoelle.slnx` and select **Release | x64**, or run this in Developer PowerShell for VS. An ordinary PowerShell doesn't find `msbuild`:
 
 ```powershell
 msbuild .\Stahlhoelle.slnx /m /p:Configuration=Release /p:Platform=x64
@@ -135,7 +135,7 @@ To inspect the menu at a given resolution, repeat `--menu` to capture several pa
 .\bin\Release\Stahlhoelle.exe --capture menu.bmp --size 800 600 --menu main --menu pause --menu records --menu modes --frames 2
 ```
 
-Check the campaign and a deathmatch without opening a window, or capture a level:
+Check the campaign and a deathmatch without opening a window, or capture a level. PowerShell doesn't wait for a Windows program, so append `| Out-Host` to get the whole output before the next prompt:
 
 ```powershell
 .\bin\Release\Stahlhoelle.exe --check-campaign --seed 173
@@ -147,9 +147,9 @@ Check the campaign and a deathmatch without opening a window, or capture a level
 
 The west gallery of the first hall has three observation bays. From the starting bridge, turn left for the incubators, then follow the gallery towards the turbine to see the autopsy room and the Observer.
 
-Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [EntranceScenes.cpp](src/levels/authored/EntranceScenes.cpp).
+Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [exhibits.rs](rattle/stahl/src/exhibits.rs).
 
-[SceneryMotion.cpp](src/levels/authored/SceneryMotion.cpp) animates the exhibits on the renderer's clock. The Observer tracks the player's eye position. Photo mode freezes the exhibits, so moving the free camera leaves the gaze and the poses unchanged. The moving parts have no collision shapes or gameplay triggers.
+[SceneryMotion.cpp](src/world/SceneryMotion.cpp) animates the exhibits on the renderer's clock. The Observer tracks the player's eye position. Photo mode freezes the exhibits, so moving the free camera leaves the gaze and the poses unchanged. The moving parts have no collision shapes or gameplay triggers.
 
 The exhibits have [original synthesized sound loops](assets/sounds/scenery/) mixed with the sound effects. Follow the stereo cues to find each source. Each capsule bubbles independently, and the heartbeat follows the two contractions of the model. Distance, walls and closed doors attenuate the sound. Pausing or entering photo mode fades out these loops.
 
@@ -172,9 +172,9 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 ## Code and assets
 
 - [src/main.cpp](src/main.cpp) handles platform startup. [src/app/](src/app/) contains the session, fixed-step loop, command line, settings, movement, feedback and photo mode. [src/ui/](src/ui/) prepares the menu pages and gameplay HUD. [src/storage/](src/storage/) handles campaign checkpoints.
-- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [Campaign.cpp](src/levels/Campaign.cpp) reads the campaign that the worker has generated. [rooms/](src/levels/rooms/) builds the rooms that it has planned, together with their portals and lifts. [authored/](src/levels/authored/) contains the first room of each level, the exhibits, the casting floor and the pump halls. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
-- [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, geometry builder and reusable construction pieces. [src/physics/](src/physics/) resolves collisions for crates and barrels.
-- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) contains enemy behaviour and navigation. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
+- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [Campaign.cpp](src/levels/Campaign.cpp) reads the campaign that the worker has generated, and [ScenePlan.cpp](src/levels/ScenePlan.cpp) the parts of its levels. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
+- [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, the geometry builder and the motion of machines and exhibits. [src/physics/](src/physics/) resolves collisions for crates and barrels.
+- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) keeps the state of the enemies, whom the worker moves, and the navigation grid. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
 - [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling and the connection to the worker.
 - [rattle/](rattle/) contains the worker. [Its README](rattle/README.md) describes the code, the messages and what is proved.
 - [src/render/](src/render/) prepares the scene, the software BVH and the HUD for the [Vulkan renderer](src/render/vulkan/). It uses [shaders/](shaders/) for Live RT and accumulating Path Trace. Animation frames share meshes across actors. Weapons and pickups blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).

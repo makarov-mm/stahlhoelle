@@ -225,13 +225,12 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
       s.packHead_, s.sinceShot_, s.spin_, s.speed_, s.scald_, s.spare_, s.briefed_, s.placed_, s.messageLife_, s.recoil,
       s.message, s.fade, s.dead, s.complete);
     for (auto &e : s.garrison_.enemies_) {
-        v(e.mode, e.position, e.yaw, e.picture, e.placed, e.outbound, e.moving, e.aware, e.clock, e.rest, e.cooldown,
-          e.replan, e.health, e.struck, e.strikes, e.specimen, e.leap, e.leapFrom);
-        if (e.mode > Garrison::Mode::Traverse || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
+        e.fields(v);
+        if (e.mode >= Garrison::Mode::Count || !sequence(v, e.way, 16000, [&](Vec3 &at) { v(at); }))
             return false;
     }
     for (auto &b : s.garrison_.projectiles_) {
-        v(b.position, b.velocity, b.life, b.damage, b.grenade, b.owner);
+        b.fields(v);
         if (b.owner >= Kind::Count)
             return false;
     }
@@ -281,8 +280,8 @@ template <class Visit> bool Checkpoint::simulation(Visit &v, Player &p, Station 
         v(d.at, d.velocity, d.age, d.life, d.size, d.growth, d.from, d.to);
     for (auto &d : e.chunks_)
         v(d.at, d.velocity, d.life, d.turn, d.spin, d.frame);
-    const auto known = [](const auto &spill) { return spill.fluid <= WoundFluid::Acid; };
-    return e.treadFluid_ <= WoundFluid::Acid && std::ranges::all_of(e.stains_, known) &&
+    const auto known = [](const auto &spill) { return spill.fluid < WoundFluid::Count; };
+    return e.treadFluid_ < WoundFluid::Count && std::ranges::all_of(e.stains_, known) &&
            std::ranges::all_of(e.drops_, known);
 }
 

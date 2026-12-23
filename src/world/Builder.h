@@ -1,16 +1,16 @@
 #pragma once
-// Procedural level construction: geometry batched by surface finish, and the kit of parts the sectors share.
+// Builds meshes, batched by surface finish, obstacles and lamps. The Rattle worker decides what a level consists of.
 
 #include "world/Scene.h"
 
 #include <algorithm>
 #include <array>
 #include <numbers>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-inline constexpr float wallThickness = .275f; // Thickness built on each side of a sector boundary.
 inline constexpr float tau = 2 * std::numbers::pi_v<float>;
 
 // Surface finishes, in the order of Builder::finishes.
@@ -70,12 +70,25 @@ enum Finish {
     Count
 };
 
+// A local frame on a wall or in front of a thing: `u` runs to the right of somebody facing it, `n` points at them.
+struct Frame {
+    Vec3 origin, u, n;
+
+    [[nodiscard]] Vec3 at(Vec3 p) const { return origin + u * p.x + n * p.z + Vec3{0, p.y, 0}; }
+    [[nodiscard]] Vec3 direction(Vec3 v) const { return u * v.x + Vec3{0, v.y, 0} + n * v.z; }
+    // Extents of an axis-aligned box from its extents in this frame.
+    [[nodiscard]] Vec3 size(Vec3 s) const {
+        return {std::abs(u.x) * s.x + std::abs(n.x) * s.z, s.y, std::abs(u.z) * s.x + std::abs(n.z) * s.z};
+    }
+};
+// Frame of something at `origin` that faces along the axis `n`.
+[[nodiscard]] constexpr Frame facing(Vec3 origin, Vec3 n) { return {origin, {n.z, 0, -n.x}, n}; }
+
 // Collects geometry into one mesh per finish. group() closes the current set of meshes and starts
 // the next, so that everything added between two calls shares a sector range and a motion.
 class Builder {
   public:
     Scene scene;
-    std::array<unsigned, sector::count> terminalCounts{};
     int room = 0;
 
     // `other` is the far sector of geometry that two sectors share; `slot` and `centre` feed the motion.
@@ -95,12 +108,24 @@ class Builder {
     // Closed cylinder between two end points with smooth radial wall normals; also used for truss members.
     // The minimum segment count increases with the radius of horizontal pipes.
     void tube(Finish f, Vec3 a, Vec3 b, float radius, int sides = 16);
-    // Engraves `text` in the 5 x 7 font shared with the HUD shader; `pixel` is the size of one dot.
-    void sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right = {1, 0, 0});
+    // Flat annulus parallel to the frame, with an open centre.
+    void ring(Finish f, const Frame &frame, Vec3 centre, float radius, float width, int sides);
+    // Smooth ellipsoid with its radii along the axes of the frame.
+    void oval(Finish f, const Frame &frame, Vec3 centre, Vec3 radii, int sides);
+    void ball(Finish f, Vec3 centre, float radius);
+    // One continuous skin along a quadratic bend, which tapers from `radius` to `tip` for claws and horns.
+    void bend(Finish f, const Frame &frame, Vec3 a, Vec3 control, Vec3 end, float radius, float tip);
+    // Text centred on `centre` and facing `n`, in the 5 x 7 font shared with the HUD shader; `pixel` is the size of
+    // one dot.
+    void label(Finish f, std::string_view text, Vec3 centre, Vec3 n, float pixel);
+    // The same on a black board that stands clear of a wall.
+    void plaque(std::string_view text, const Frame &wall, float y, float pixel);
+    // The screen of a desk, with a report on what the current sector is for.
+    void terminal(const Frame &desk);
     // Spherical lamp of the current sector; `rgb` is its linear intensity. A flickering lamp has a failing ballast.
     void light(Vec3 p, Vec3 rgb, float radius, bool flicker = false);
-    // Mounts a pre-baked `.smdl` scenery model in the current group or fixed `frame`.
-    void model(std::string_view name, Vec3 offset = {}, Vec3 albedo = {1, 1, 1}, const Placement &frame = {});
+    // Mounts a pre-baked `.smdl` scenery model in the current group.
+    void model(std::string name, const Frame &frame, float brightness);
     [[nodiscard]] Scene finish();
 
   private:
@@ -113,81 +138,9 @@ class Builder {
 
     std::array<Mesh, Count> batches_;
     std::vector<Placed> lamps_;
+    std::array<unsigned, sector::count> terminals_{}; // in each sector so far
     int lastRoom_ = 0;
     Motion motion_ = Motion::Fixed;
     unsigned index_ = 0;
     Vec3 pivot_{};
 };
-
-// A local frame on a wall or in front of a prop: `u` runs to the right of somebody facing it, `n` points at them.
-struct Frame {
-    Vec3 origin, u, n;
-
-    [[nodiscard]] Vec3 at(float along, float y, float out) const {
-        return origin + u * along + n * out + Vec3{0, y, 0};
-    }
-    // Extents of an axis-aligned box that is `along` wide, `height` tall and `depth` deep in this frame.
-    [[nodiscard]] Vec3 size(float along, float height, float depth) const {
-        return {std::abs(u.x) * along + std::abs(n.x) * depth, height, std::abs(u.z) * along + std::abs(n.z) * depth};
-    }
-};
-// Frame of something at `origin` that faces along the axis `n`.
-[[nodiscard]] constexpr Frame facing(Vec3 origin, Vec3 n) { return {origin, {n.z, 0, -n.x}, n}; }
-
-enum class Side { xLo, xHi, zLo, zHi };
-// Frame at the middle of the inner face of a wall of sector `room`, at height zero.
-[[nodiscard]] Frame wallFrame(int room, Side side);
-
-// A centred opening on an exterior wall. Its collision plane stays closed.
-struct WallRecess {
-    Side side = Side::zLo;
-    float width = 0, height = 0;
-};
-
-// What a room is made of.
-struct Trim {
-    Finish wall = Wall, ceiling = Gunmetal, beam = Iron;
-    bool beams = true;
-    WallRecess recess{};
-};
-// Ceiling with beams and the four walls with their door openings; the beams may rest on pilasters.
-// In a room with a bay, the walls follow its outline and there are no beams.
-void enclosure(Builder &, int room, bool pilasters = true, const Trim &trim = {});
-// The enclosure on a plain floor slab.
-void shell(Builder &, int room, Finish floor, bool pilasters = true, const Trim &trim = {});
-// Floor slab of `room` around a rectangular pit in its hall.
-void floorAround(Builder &, int room, Finish floor, float x0, float x1, float z0, float z1);
-// The inner half of one wall of `room` from `base` up to the ceiling, with door openings.
-void wall(Builder &, int room, Side side, float base, Finish finish = Wall);
-// Frame, status lamps, labels and the sliding panel of door `id`.
-void portal(Builder &, int id);
-void buildExhibit(Builder &, Exhibit);
-
-// Text centred on `centre`, facing `n`.
-void label(Builder &, std::string_view text, Vec3 centre, Vec3 n, float pixel, Finish f = Mark);
-// The same on a black board that stands clear of the pilasters of a wall.
-void plaque(Builder &, std::string_view text, const Frame &face, float along, float y, float pixel);
-
-// `base` is the centre of the underside of a prop.
-void crate(Builder &, Vec3 base, Vec3 size, Finish body = Copper);
-// A loose barrel; a crimson one holds fuel and blows up when shot.
-void barrel(Builder &, Vec3 base, Finish body = Crimson);
-// A loose crate that can be pushed about.
-void looseCrate(Builder &, Vec3 base, float side, float height);
-void ball(Builder &, Finish f, Vec3 centre, float radius);
-// Solid steps climbing along the axis `dir` from `foot`, the middle of the lowest edge.
-void steps(Builder &, Vec3 foot, Vec3 dir, int count, float width, Finish f = Walkway);
-// Handrail between two points of a deck, along X or Z.
-void railing(Builder &, Vec3 a, Vec3 b);
-// Climbs towards -Z onto a deck 3.15 m above `foot`; the edge of that deck lies 0.48 m behind the foot.
-void ladder(Builder &, Vec3 foot);
-// A platform that goes up, or `slide` metres along X.
-void freightLift(Builder &, Vec3 base, float slide);
-// Strip light hung at `p` from a ceiling at `roof`.
-void hangingLamp(Builder &, Vec3 p, float roof, bool alongX, Finish tube, Vec3 rgb, bool flicker = false);
-// Equipment cabinet 1 m wide and 2.3 m tall with indicator strips; the frame stands at the middle of its footprint.
-void rack(Builder &, const Frame &front);
-// Desk 2.2 m wide with a display; the operator stands in front of it.
-void desk(Builder &, const Frame &front, Finish display);
-// Wall fan facing -Z.
-void blower(Builder &, Vec3 hub, float radius);

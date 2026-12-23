@@ -257,7 +257,7 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
                 match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f), centre);
         }
     } else
-        garrison_.blast(centre, radius, damage, combat);
+        garrison_.blast(scene, centre, radius, damage, combat);
     for (const auto &[at, fluid] : combat.blastWounds)
         effects_.bleed(at, normalize(at - centre), fluid);
     combat.blastWounds.clear();
@@ -491,8 +491,8 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         combat.heard.append_range(round.heard);
         if (round.damage > 0)
             hurt(round.damage, round.damageFrom);
-        for (const Vec3 at : round.grenades)
-            explode(scene, at, kGrenadeRadius, breedOf(Kind::Ogre).damage);
+        for (const auto &[at, damage] : round.grenades)
+            explode(scene, at, kGrenadeRadius, damage);
         fly(scene, dt);
         while (!detonations_.empty()) {
             const Vec3 at = detonations_.back();
@@ -624,6 +624,14 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         panel.lo.y = doors[i].base + lift[i];
         panel.hi.y = panel.lo.y + doorHeight;
     }
+}
+
+unsigned Station::startWave(Scene &scene, Vec3 player, int stage, unsigned number, bool rush) {
+    waves = true;
+    missiles_ = {};
+    protection = 2.f;
+    message.clear();
+    return garrison_.wave(scene, player, stage, number, rush);
 }
 
 bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
@@ -822,7 +830,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
         }
     }
     if (!match && reach > 2.f)
-        garrison_.reactToShot(scene, eye, direction, enemy);
+        garrison_.reactToShot(scene, eye, direction, enemy, combat);
     if (enemy < limit) {
         WoundFluid fluid = WoundFluid::Blood;
         if (match)

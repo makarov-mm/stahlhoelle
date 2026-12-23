@@ -1,49 +1,19 @@
-// The Rattle worker builds the grid and keeps it to find the ways. The game gets a copy for the short checks along
-// a straight line.
+// The Rattle worker builds the grid and finds the ways. The game has a copy for the short checks along a straight line.
 #include "game/ai/Navigation.h"
-#include "levels/Campaign.h"
-#include "world/Scene.h"
+#include "platform/RattleLink.h"
 
-#include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <mutex>
+#include <cstdint>
 #include <stdexcept>
-
-namespace {
-std::mutex gridAccess;
-unsigned sentGrid{}; // the one that the worker has, or 0
-} // namespace
 
 unsigned Navigation::nextId() {
     static std::atomic<unsigned> last{};
     return ++last;
 }
 
-Navigation::Navigation(const Scene &scene) {
-    const std::scoped_lock lock(gridAccess);
-    rattle::Writer to(rattle::Request::Survey);
-    to.word(id_);
-    to.number(scene.loadedLevel + 1);
-    writeSectors(to);
-    std::vector<bool> open(scene.firstMovingBox); // the panels of doors
-    for (const std::size_t door : scene.doorColliders)
-        if (door < open.size())
-            open[door] = true;
-    to.number(std::ranges::count(open, false));
-    for (std::size_t i = 0; i < open.size(); ++i)
-        if (!open[i]) {
-            to.vector(scene.collision[i].lo);
-            to.vector(scene.collision[i].hi);
-        }
-
-    sentGrid = 0;
-    const auto reply = rattle::exchange(to.bytes);
-    rattle::Reader from(reply);
-    if (from.word() != id_)
-        throw std::runtime_error("The Rattle worker built another grid");
-    x0_ = from.real();
-    z0_ = from.real();
+Navigation::Navigation(unsigned id, rattle::Reader &from) : id_(id) {
+    from(x0_, z0_);
     nx_ = static_cast<int>(from.below(1 << 15));
     nz_ = static_cast<int>(from.below(1 << 15));
     const std::size_t floors = from.count();
@@ -68,18 +38,21 @@ Navigation::Navigation(const Scene &scene) {
     for (std::size_t cell = 0; cell < cells; ++cell)
         for (int layer = 0; layer < layers[cell]; ++layer)
             clearance_[cell][layer] = from.byte();
-    from.finish();
-    sentGrid = id_;
+}
+
+Navigation::~Navigation() {
+    try {
+        rattle::Writer request(rattle::Request::Forget);
+        request(id_);
+        rattle::Reader(rattle::exchange(request.bytes)).finish();
+    } catch (const std::exception &) {
+        // The worker has stopped, and the level is gone anyway.
+    }
 }
 
 std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to, float radius) const {
-    const std::scoped_lock lock(gridAccess);
-    send();
     rattle::Writer query(rattle::Request::Route);
-    query.word(id_);
-    query.vector(from);
-    query.vector(to);
-    query.real(radius);
+    query(id_, from, to, radius);
     const auto reply = rattle::exchange(query.bytes);
     rattle::Reader answer(reply);
     std::vector<Vec3> way(answer.count(3));
@@ -87,36 +60,6 @@ std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to, float radius) const {
         point = answer.vector();
     answer.finish();
     return way;
-}
-
-// Gives the worker this grid again if it has another one by now.
-void Navigation::send() const {
-    if (sentGrid == id_)
-        return;
-    rattle::Writer to(rattle::Request::Grid);
-    std::size_t floors{};
-    for (const auto &cell : heights_)
-        floors += static_cast<std::size_t>(std::ranges::count_if(cell, [](float h) { return h != kNone; }));
-    to.bytes.reserve(64 + heights_.size() + 5 * floors);
-    to.word(id_);
-    to.real(x0_);
-    to.real(z0_);
-    to.number(nx_);
-    to.number(nz_);
-    to.number(floors);
-    for (const auto &cell : heights_)
-        to.byte(static_cast<std::uint8_t>(std::ranges::count_if(cell, [](float h) { return h != kNone; })));
-    for (const auto &cell : heights_)
-        for (const float h : cell)
-            if (h != kNone)
-                to.real(h);
-    for (std::size_t cell = 0; cell < heights_.size(); ++cell)
-        for (int layer = 0; layer < kLayers; ++layer)
-            if (heights_[cell][layer] != kNone)
-                to.byte(clearance_[cell][layer]);
-    sentGrid = 0;
-    rattle::Reader(rattle::exchange(to.bytes)).finish();
-    sentGrid = id_;
 }
 
 int Navigation::cellAt(float x, float z) const {

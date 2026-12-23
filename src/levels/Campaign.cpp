@@ -2,6 +2,7 @@
 #include "game/Items.h"
 #include "game/ai/Garrison.h"
 #include "levels/Objectives.h"
+#include "platform/RattleLink.h"
 #include "world/Scene.h"
 
 #include <algorithm>
@@ -27,17 +28,6 @@ static_assert(int(Item::Shotgun) == 0 && int(Item::Health) == 1 && int(Item::She
               int(Item::SuperShotgun) == 7 && int(Item::Nailgun) == 8 && int(Item::SuperNailgun) == 9 &&
               int(Item::GrenadeLauncher) == 10 && int(Item::RocketLauncher) == 11 && int(Item::Thunderbolt) == 12 &&
               int(Item::Ward) == 13 && int(Item::Keycard) == 14 && int(Item::Count) == 15);
-// It also knows who can only bite.
-constexpr bool bites(Kind kind) {
-    return kind == Kind::Dog || kind == Kind::Knight || kind == Kind::Fiend || kind == Kind::Tarspawn ||
-           kind == Kind::Rotfish;
-}
-static_assert([] {
-    for (std::size_t i = 0; i < breeds.size(); ++i)
-        if (bites(static_cast<Kind>(i)) != (breeds[i].strike == Strike::Bite))
-            return false;
-    return true;
-}());
 
 // The first room of a level, the guard hall and the room with the portal have names of their own.
 struct Landmarks {
@@ -155,12 +145,6 @@ void indexCampaign() {
     for (std::size_t i = 0; i < spawns.size(); ++i)
         levelPatrols[sectors[spawnRooms[i]].level].push_back(i);
     std::ranges::transform(pickups, pickupRooms.begin(), [](const Pickup &p) { return sectorAt(p.at); });
-
-    plannedPatrols = spawns;
-    for (auto &sites : plannedPickupSites)
-        sites.clear();
-    for (std::size_t i = 0; i < pickups.size(); ++i)
-        plannedPickupSites[pickupRooms[i]].push_back(pickups[i].at);
 }
 } // namespace
 
@@ -214,27 +198,5 @@ void setDifficulty(Difficulty skill, const Scene *scene) {
                     health += std::ceil(specimenProfile(pod.room, pod.mature).health / kShellDamage) * kShellDamage;
         const float needed = kSupplyMargin * health / (kShellDamage * float(std::max(boxes, 1)));
         shellBox[stage] = std::max(kMinimumShells, static_cast<int>(std::ceil(needed)));
-    }
-}
-
-void writeSectors(rattle::Writer &to) {
-    const auto rect = [&](const RoomRect &r) {
-        for (const float value : {r.x0, r.x1, r.z0, r.z1})
-            to.real(value);
-    };
-    to.number(sectors.size());
-    for (const Sector &room : sectors) {
-        to.number(room.style);
-        rect({room.x0, room.x1, room.z0, room.z1});
-        to.real(room.roof);
-        to.number(room.level);
-        rect(room.bay);
-        to.number(room.plots);
-        rect(room.mainSection);
-        for (const RoomRect &plot : room.hallPlots)
-            rect(plot);
-        to.real(room.base);
-        to.number(room.storey);
-        to.number(room.stairwell);
     }
 }

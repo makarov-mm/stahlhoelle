@@ -2,9 +2,9 @@
 //! floor. None of it is an obstacle.
 
 use crate::canvas::{Brush, Canvas, Frame, finish};
-use crate::dress::Room;
 use crate::geometry::{Rect, TAU, Vec3, cos, high, low, sin, vec3};
 use crate::model::{masonry, stage};
+use crate::room::Room;
 
 /// A solid rib between matching sections of an arch.
 fn rib(to: &mut Canvas, finish: u32, f: &Frame, from: Vec3, end: Vec3, width: f32) {

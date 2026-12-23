@@ -10,7 +10,7 @@ namespace rattle {
         Exchange worker;
     }
 
-    void connect(Exchange exchange) { worker = std::move(exchange); }
+    Exchange connect(Exchange exchange) { return std::exchange(worker, std::move(exchange)); }
     Bytes exchange(std::span<const std::uint8_t> request) { return worker(request); }
 
     Writer::Writer(Request kind) {

@@ -1,8 +1,9 @@
 #include "world/Builder.h"
-
+#include "levels/Terminal.h"
 #include "shaders/lettering.h"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 namespace {
@@ -150,10 +151,90 @@ void Builder::tube(Finish f, Vec3 a, Vec3 b, float radius, int sides) {
     }
 }
 
-void Builder::sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, Vec3 right) {
+void Builder::ring(Finish f, const Frame &frame, Vec3 centre, float radius, float width, int sides) {
+    for (int i = 0; i < sides; ++i) {
+        const float a = tau * float(i) / float(sides), c = tau * float(i + 1) / float(sides);
+        const Vec3 u{std::cos(a), std::sin(a), 0}, v{std::cos(c), std::sin(c), 0};
+        quad(f, frame.at(centre + u * radius), frame.at(centre + v * radius), frame.at(centre + v * (radius - width)),
+             frame.at(centre + u * (radius - width)));
+    }
+}
+
+void Builder::oval(Finish f, const Frame &frame, Vec3 centre, Vec3 radii, int sides) {
+    const int rings = sides / 2;
+    // Inverse scale on the normals keeps very flat lenses and stains smooth, too.
+    const auto vertex = [&](int i, int j) {
+        const float a = tau * float(i % sides) / float(sides), t = tau * (.5f * float(j) / float(rings) - .25f);
+        const Vec3 v{std::cos(a) * std::cos(t), std::sin(t), std::sin(a) * std::cos(t)};
+        return Vertex{frame.at(centre + Vec3{v.x * radii.x, v.y * radii.y, v.z * radii.z}),
+                      normalize(frame.direction({v.x / radii.x, v.y / radii.y, v.z / radii.z}))};
+    };
+    for (int j = 0; j < rings; ++j) {
+        auto a = vertex(0, j), d = vertex(0, j + 1);
+        for (int i = 1; i <= sides; ++i) {
+            const auto c = vertex(i, j + 1), e = vertex(i, j);
+            if (j > 0)
+                triangle(f, a.position, c.position, e.position, a.normal, c.normal, e.normal);
+            if (j + 1 < rings)
+                triangle(f, a.position, d.position, c.position, a.normal, d.normal, c.normal);
+            a = e;
+            d = c;
+        }
+    }
+}
+
+void Builder::ball(Finish f, Vec3 centre, float r) {
+    constexpr int rings = 18, sides = 28;
+    const auto dirAt = [&](int j, int k) -> Vec3 {
+        const float p = std::numbers::pi_v<float> * (float(j) / rings - .5f), a = tau * float(k % sides) / sides;
+        return {std::cos(p) * std::cos(a), std::sin(p), std::cos(p) * std::sin(a)};
+    };
+    for (int j = 0; j < rings; ++j)
+        for (int k = 0; k < sides; ++k) {
+            const Vec3 na = dirAt(j, k), nb = dirAt(j, k + 1), nc = dirAt(j + 1, k + 1), nd = dirAt(j + 1, k);
+            const Vec3 a = centre + na * r, c = centre + nc * r;
+            if (j > 0)
+                triangle(f, a, c, centre + nb * r, na, nc, nb);
+            if (j + 1 < rings)
+                triangle(f, a, centre + nd * r, c, na, nd, nc);
+        }
+}
+
+void Builder::bend(Finish f, const Frame &frame, Vec3 a, Vec3 control, Vec3 end, float radius, float tip) {
+    constexpr int sides = 7, steps = 8;
+    const Vec3 axis = normalize(cross(control - a, end - a));
+    std::array<Vec3, sides> last{}, previousNormals{};
+    for (int i = 0; i <= steps; ++i) {
+        const float t = float(i) / steps, s = 1 - t;
+        const Vec3 p = a * (s * s) + control * (2 * s * t) + end * (t * t);
+        const Vec3 tangent = normalize((control - a) * s + (end - control) * t);
+        const Vec3 across = cross(tangent, axis);
+        std::array<Vec3, sides> rim, normals;
+        const float speed = 2 * length((control - a) * s + (end - control) * t);
+        const float taper = (radius - tip) / std::max(.0001f, speed);
+        for (int j = 0; j < sides; ++j) {
+            const float angle = tau * float(j) / sides;
+            const Vec3 radial = axis * std::cos(angle) + across * std::sin(angle);
+            rim[j] = frame.at(p + radial * (s * radius + t * tip));
+            normals[j] = normalize(frame.direction(radial + tangent * taper));
+        }
+        if (i)
+            for (int j = 0; j < sides; ++j) {
+                const int k = (j + 1) % sides;
+                triangle(f, last[j], last[k], rim[k], previousNormals[j], previousNormals[k], normals[k]);
+                triangle(f, last[j], rim[k], rim[j], previousNormals[j], normals[k], normals[j]);
+            }
+        last = rim;
+        previousNormals = normals;
+    }
+}
+
+void Builder::label(Finish f, std::string_view text, Vec3 centre, Vec3 n, float pixel) {
     if (!drawGroup_)
         return;
-    const Vec3 down{0, -pixel, 0}, step = right * pixel;
+    const Vec3 right{n.z, 0, -n.x}, down{0, -pixel, 0}, step = right * pixel;
+    const float width = pixel * float(text.size() * 6 - 1);
+    Vec3 topLeft = centre - right * (width * .5f) + Vec3{0, pixel * 3.5f, 0};
     for (const char c : text) {
         // The font starts at the space character; anything outside it is left blank.
         const auto glyph = static_cast<std::size_t>(static_cast<unsigned char>(c)) - ' ';
@@ -179,16 +260,52 @@ void Builder::sign(Finish f, std::string_view text, Vec3 topLeft, float pixel, V
     }
 }
 
+void Builder::plaque(std::string_view text, const Frame &wall, float y, float pixel) {
+    const float width = pixel * float(text.size() * 6 - 1), height = pixel * 7;
+    box(Black, wall.at({0, y, .36f}), wall.size({width + pixel * 6, height + pixel * 5, .06f}));
+    label(Mark, text, wall.at({0, y, .40f}), wall.n, pixel);
+}
+
+void Builder::terminal(const Frame &desk) {
+    const Vec3 screen = desk.at({0, 1.24f, -.25f});
+    scene.terminals.push_back(screen);
+    // Fixed monitors use the group slot for their text offset. Store both pages with the level's
+    // immutable textures, so switching pages needs only the selected screen in the HUD packet.
+    const auto offset = static_cast<unsigned>(scene.texels.size());
+    if (scene.includes(room)) {
+        const auto report = terminal::report(room, terminals_[room]++);
+        const std::array lines{sectors[room].name, report.status, report.detail,
+                               report.heading,     report.note,   report.end};
+        static_assert(lines.size() == 2 * gpu::kTerminalRows && gpu::kTerminalColumns % 4 == 0);
+        for (auto line : lines) {
+            for (unsigned x = 0; x < gpu::kTerminalColumns; x += 4) {
+                unsigned word = 0;
+                for (unsigned i = 0; i < 4; ++i) {
+                    const unsigned ch = x + i < line.size() ? line[x + i] : ' ';
+                    word |= ch << (8 * i);
+                }
+                scene.texels.push_back(word);
+            }
+        }
+    }
+    group(room, Motion::Fixed, -1, offset, screen);
+    const Vec3 right = desk.u * .85f, up{0, .24f, 0};
+    quad(Terminal, screen - right - up, screen + right - up, screen + right + up, screen - right + up);
+    group(room);
+}
+
 void Builder::light(Vec3 p, Vec3 rgb, float radius, bool flicker) {
     // The flicker seed only has to differ from lamp to lamp.
     lamps_.push_back(
         {room, {{p.x, p.y, p.z, radius}, {rgb.x, rgb.y, rgb.z, flicker ? 1.f + float(lamps_.size()) : 0.f}, {}}});
 }
 
-void Builder::model(std::string_view name, Vec3 offset, Vec3 albedo, const Placement &frame) {
+void Builder::model(std::string name, const Frame &frame, float brightness) {
     if (!drawGroup_)
         return;
-    scene.sceneryMounts.push_back({std::string(name), offset, albedo, motion_, room, lastRoom_, index_, frame});
+    const Placement place{.origin = frame.origin, .x = frame.u, .z = frame.n};
+    const Vec3 albedo{brightness, brightness, brightness};
+    scene.sceneryMounts.push_back({std::move(name), albedo, motion_, room, lastRoom_, index_, place});
 }
 
 void Builder::flush() {

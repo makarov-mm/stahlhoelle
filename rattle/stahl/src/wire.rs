@@ -1,34 +1,42 @@
 //! The bytes of requests and replies: 32-bit little-endian words, with floats as their bits. Only a
 //! grid has lists of single bytes.
 
-use crate::canvas::Canvas;
-use crate::dress::{Plans, Relief};
-use crate::geometry::{Door, Obstacle, Rect, Sector, Vec3, vec3};
-use crate::interior::{Job, Order};
+use crate::breeds::{Breeds, Build, act};
+use crate::dispatch::{self, Dispatch};
+use crate::geometry::{Rect, Sector, Vec3, vec3};
 use crate::levels::ENTRANCES;
-use crate::model::{LEVELS, Step, World, chamber};
-use crate::navigation::{Grid, Query};
-use crate::survey::Site;
+use crate::model::{LEVELS, MUTANTS, Pickup, Step, World, kind};
+use crate::navigation::Grid;
+use crate::scene::{Arrival, Order, Scene};
 
 /// Raise this with `kProtocol` in `RattleLink.h`.
-const PROTOCOL: u32 = 8;
+const PROTOCOL: u32 = 10;
 
 pub enum Message {
     Campaign(u32),
-    Grid(Grid),
+    /// The number of a level that the game doesn't need any longer.
+    Forget(u32),
     Route(Query),
-    Survey(Site),
-    Dress(Plans, Vec<Relief>),
-    Furnish(Plans, Order),
+    Build(Order),
+    Dispatch(Dispatch),
 }
 
-struct Reader<'a> {
+/// Somebody who looks for a way across a level.
+#[derive(Clone, Copy)]
+pub struct Query {
+    pub place: u32,
+    pub from: Vec3,
+    pub to: Vec3,
+    pub radius: f32,
+}
+
+pub struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn word(&mut self) -> Step<u32> {
+    pub fn word(&mut self) -> Step<u32> {
         let at = self.at;
         if self.bytes.len() - at < 4 {
             return Err("Truncated request");
@@ -37,48 +45,31 @@ impl<'a> Reader<'a> {
         Ok(u32::from_le_bytes([self.bytes[at], self.bytes[at + 1], self.bytes[at + 2], self.bytes[at + 3]]))
     }
 
-    fn byte(&mut self) -> Step<u8> {
-        if self.at >= self.bytes.len() {
-            return Err("Truncated request");
-        }
-        let value = self.bytes[self.at];
-        self.at += 1;
-        Ok(value)
-    }
-
-    fn below(&mut self, limit: usize) -> Step<usize> {
+    pub fn below(&mut self, limit: usize) -> Step<usize> {
         let value = self.word()? as usize;
         if value < limit { Ok(value) } else { Err("Number out of range in a request") }
     }
 
+    pub fn flag(&mut self) -> Step<bool> {
+        Ok(self.below(2)? == 1)
+    }
+
     /// The length of a list, each of whose entries takes some words.
-    fn count(&mut self, words: usize) -> Step<usize> {
+    pub fn count(&mut self, words: usize) -> Step<usize> {
         let count = self.word()? as usize;
         if count <= (self.bytes.len() - self.at) / (4 * words) { Ok(count) } else { Err("Truncated request") }
     }
 
-    fn flag(&mut self) -> Step<bool> {
-        Ok(self.below(2)? == 1)
-    }
-
-    fn float(&mut self) -> Step<f32> {
+    pub fn float(&mut self) -> Step<f32> {
         let value = f32::from_bits(self.word()?);
         if value > -1.0e6 && value < 1.0e6 { Ok(value) } else { Err("Coordinate out of range in a request") }
     }
 
-    fn vector(&mut self) -> Step<Vec3> {
+    pub fn vector(&mut self) -> Step<Vec3> {
         let x = self.float()?;
         let y = self.float()?;
         let z = self.float()?;
         Ok(vec3(x, y, z))
-    }
-
-    fn rect(&mut self) -> Step<Rect> {
-        let x0 = self.float()?;
-        let x1 = self.float()?;
-        let z0 = self.float()?;
-        let z1 = self.float()?;
-        Ok(Rect { x0, x1, z0, z1 })
     }
 }
 
@@ -89,19 +80,10 @@ pub fn read_message(bytes: &[u8]) -> Step<Message> {
     }
     let message = match from.word()? {
         1 => Message::Campaign(from.word()?),
-        2 => Message::Grid(read_grid(&mut from)?),
+        2 => Message::Forget(from.word()?),
         3 => Message::Route(read_query(&mut from)?),
-        4 => Message::Survey(read_site(&mut from)?),
-        5 => {
-            let plans = read_plans(&mut from)?;
-            let reliefs = read_reliefs(&mut from, plans.sectors.len())?;
-            Message::Dress(plans, reliefs)
-        }
-        6 => {
-            let plans = read_plans(&mut from)?;
-            let order = read_order(&mut from, plans.sectors.len())?;
-            Message::Furnish(plans, order)
-        }
+        4 => Message::Build(read_order(&mut from)?),
+        5 => Message::Dispatch(dispatch::read(&mut from)?),
         _ => return Err("Unknown kind of request"),
     };
     if from.at != bytes.len() {
@@ -110,167 +92,83 @@ pub fn read_message(bytes: &[u8]) -> Step<Message> {
     Ok(message)
 }
 
-/// Each cell has the number of its floors as a byte. The floors' heights follow, and then their
-/// clearances as bytes.
-fn read_grid(from: &mut Reader<'_>) -> Step<Grid> {
-    let id = from.word()?;
-    let x = from.float()?;
-    let z = from.float()?;
-    let columns = from.below(1 << 15)?;
-    let rows = from.below(1 << 15)?;
-    let nodes = from.count(1)?;
-    if columns == 0 {
-        return Err("Empty grid");
-    }
-    let mut first = vec![0];
-    let mut cell = Vec::new();
-    for i in 0..columns * rows {
-        for _ in 0..from.byte()? {
-            cell.push(i as i32);
-        }
-        first.push(cell.len());
-    }
-    if cell.len() != nodes {
-        return Err("Wrong number of floors in a grid");
-    }
-    let mut height = Vec::new();
-    for _ in 0..nodes {
-        height.push(from.float()?);
-    }
-    let mut clearance = Vec::new();
-    for _ in 0..nodes {
-        clearance.push(from.byte()?);
-    }
-    Ok(Grid { id, x, z, columns: columns as i32, rows: rows as i32, first, cell, height, clearance })
+/// The number of a level counted from 1, or 0 for none.
+fn read_level(from: &mut Reader<'_>) -> Step<Option<usize>> {
+    let number = from.below(LEVELS + 1)?;
+    Ok(if number == 0 { None } else { Some(number - 1) })
 }
 
-fn read_sector(from: &mut Reader<'_>) -> Step<Sector> {
-    let style = from.below(chamber::COUNT)? as u32;
-    let outline = from.rect()?;
-    let roof = from.float()?;
-    let level = from.below(LEVELS)?;
-    let mut sector = Sector::new(style, outline, roof, level);
-    sector.bay = from.rect()?;
-    sector.plots = from.below(sector.hall_plots.len() + 1)?;
-    if sector.plots == 0 {
-        return Err("Room without a plot");
-    }
-    sector.main = from.rect()?;
-    for i in 0..sector.hall_plots.len() {
-        sector.hall_plots[i] = from.rect()?;
-    }
-    sector.base = from.float()?;
-    sector.storey = from.word()? as i32;
-    sector.stairwell = from.flag()?;
-    Ok(sector)
-}
-
-fn read_sectors(from: &mut Reader<'_>) -> Step<Vec<Sector>> {
-    let mut sectors = Vec::new();
-    for _ in 0..from.count(39)? {
-        sectors.push(read_sector(from)?);
-    }
-    Ok(sectors)
-}
-
-fn read_site(from: &mut Reader<'_>) -> Step<Site> {
-    let id = from.word()?;
-    let loaded = from.below(LEVELS + 1)?;
-    let level = if loaded == 0 { None } else { Some(loaded - 1) };
-    let sectors = read_sectors(from)?;
-    let mut obstacles = Vec::new();
-    for _ in 0..from.count(6)? {
-        let lo = from.vector()?;
-        let hi = from.vector()?;
-        obstacles.push(Obstacle { lo, hi });
-    }
-    Ok(Site { id, level, sectors, obstacles })
-}
-
-fn read_door(from: &mut Reader<'_>, rooms: usize) -> Step<Door> {
-    let a = from.below(rooms)?;
-    let b = from.below(rooms)?;
-    let x = from.float()?;
-    let z = from.float()?;
-    let along_x = from.flag()?;
-    let base = from.float()?;
-    Ok(Door { a, b, x, z, along_x, base })
-}
-
-fn read_plans(from: &mut Reader<'_>) -> Step<Plans> {
-    let sectors = read_sectors(from)?;
-    let mut doors = Vec::new();
-    for _ in 0..from.count(6)? {
-        doors.push(read_door(from, sectors.len())?);
-    }
-    Ok(Plans { sectors, doors })
-}
-
-fn read_reliefs(from: &mut Reader<'_>, rooms: usize) -> Step<Vec<Relief>> {
-    let mut reliefs = Vec::new();
-    for _ in 0..from.count(3)? {
-        let room = from.below(rooms)?;
-        let visible = from.flag()?;
-        let insets = from.flag()?;
-        reliefs.push(Relief { room, visible, insets });
-    }
-    Ok(reliefs)
-}
-
-fn read_job(from: &mut Reader<'_>, rooms: usize) -> Step<Job> {
-    let room = from.below(rooms)?;
-    let visible = from.flag()?;
-    let mut supplies = Vec::new();
-    for _ in 0..from.count(3)? {
-        supplies.push(from.vector()?);
-    }
-    let mut patrols = Vec::new();
-    for _ in 0..from.count(6)? {
-        let post = from.vector()?;
-        let beat = from.vector()?;
-        patrols.push((post, beat));
-    }
-    Ok(Job { room, visible, supplies, patrols })
-}
-
-fn read_order(from: &mut Reader<'_>, rooms: usize) -> Step<Order> {
+fn read_order(from: &mut Reader<'_>) -> Step<Order> {
     let seed = from.word()?;
-    let pods = from.below(1 << 16)?;
+    let loaded = read_level(from)?;
+    let arena = read_level(from)?;
+    let place = from.word()?;
     let mut arrivals = Vec::new();
     for _ in 0..LEVELS {
-        arrivals.push(from.vector()?);
+        let feet = from.vector()?;
+        let yaw = from.float()?;
+        arrivals.push(Arrival { feet, yaw });
     }
-    let mut jobs = Vec::new();
-    for _ in 0..from.count(4)? {
-        jobs.push(read_job(from, rooms)?);
+    let mut builds = Vec::new();
+    for _ in 0..kind::COUNT + MUTANTS {
+        builds.push(read_build(from)?);
     }
-    Ok(Order { seed, pods, arrivals, jobs })
+    Ok(Order { seed, loaded, arena, place, arrivals, breeds: Breeds::new(&builds) })
+}
+
+fn read_build(from: &mut Reader<'_>) -> Step<Build> {
+    let mut keys = [0; act::COUNT];
+    for i in 0..keys.len() {
+        keys[i] = from.below(256)? as u32;
+        if keys[i] == 0 {
+            return Err("A model without pictures of an act");
+        }
+    }
+    let health = from.float()?;
+    let half = from.float()?;
+    let height = from.float()?;
+    Ok(Build { keys, health, half, height })
 }
 
 fn read_query(from: &mut Reader<'_>) -> Step<Query> {
-    let grid = from.word()?;
+    let place = from.word()?;
     let start = from.vector()?;
     let to = from.vector()?;
     let radius = from.float()?;
-    Ok(Query { grid, from: start, to, radius })
+    Ok(Query { place, from: start, to, radius })
 }
 
-struct Writer(Vec<u8>);
+pub struct Writer(Vec<u8>);
 
 impl Writer {
-    fn word(&mut self, value: u32) {
+    /// A reply to a request that the worker could fulfil.
+    pub fn new() -> Writer {
+        let mut to = Writer(Vec::new());
+        to.word(0);
+        to
+    }
+
+    pub fn bytes(self) -> Vec<u8> {
+        self.0
+    }
+
+    pub fn word(&mut self, value: u32) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
-    fn count(&mut self, value: usize) {
+    pub fn count(&mut self, value: usize) {
         self.word(value as u32);
     }
 
-    fn float(&mut self, value: f32) {
+    pub fn flag(&mut self, value: bool) {
+        self.word(value as u32);
+    }
+
+    pub fn float(&mut self, value: f32) {
         self.word(value.to_bits());
     }
 
-    fn vector(&mut self, it: Vec3) {
+    pub fn vector(&mut self, it: Vec3) {
         self.float(it.x);
         self.float(it.y);
         self.float(it.z);
@@ -308,30 +206,12 @@ pub fn write_error(why: &str) -> Vec<u8> {
 }
 
 pub fn write_done() -> Vec<u8> {
-    let mut to = Writer(Vec::new());
-    to.word(0);
-    to.0
+    Writer::new().bytes()
 }
 
-/// The number of words of each room's parts, and then those.
-pub fn write_rooms(rooms: &[Canvas]) -> Vec<u8> {
-    let mut to = Writer(Vec::new());
-    to.word(0);
-    to.count(rooms.len());
-    for room in rooms {
-        to.count(room.words.len());
-        for word in &room.words {
-            to.word(*word);
-        }
-    }
-    to.0
-}
-
-/// The grid in the form that `read_grid` takes.
-pub fn write_grid(grid: &Grid) -> Vec<u8> {
-    let mut to = Writer(Vec::new());
-    to.word(0);
-    to.word(grid.id);
+/// Each cell has the number of its floors as a byte. The floors' heights follow, and then their
+/// clearances as bytes.
+fn write_grid(to: &mut Writer, grid: &Grid) {
     to.float(grid.x);
     to.float(grid.z);
     to.word(grid.columns as u32);
@@ -344,12 +224,52 @@ pub fn write_grid(grid: &Grid) -> Vec<u8> {
         to.float(*height);
     }
     to.0.extend_from_slice(&grid.clearance);
+}
+
+fn write_pickups(to: &mut Writer, pickups: &[Pickup]) {
+    to.count(pickups.len());
+    for pickup in pickups {
+        to.word(pickup.item);
+        to.vector(pickup.at);
+    }
+}
+
+/// The parts of the scene, what has found its place there, and the navigation grid.
+pub fn write_scene(scene: &Scene) -> Vec<u8> {
+    let mut to = Writer::new();
+    to.count(scene.canvas.words.len());
+    for word in &scene.canvas.words {
+        to.word(*word);
+    }
+    to.count(scene.open.len());
+    for open in &scene.open {
+        to.word(*open as u32);
+    }
+    to.count(scene.pictures.len());
+    for picture in &scene.pictures {
+        to.count(picture.room);
+        to.vector(picture.at);
+        to.vector(picture.normal);
+    }
+    to.count(scene.canvas.props.len());
+    for prop in &scene.canvas.props {
+        to.word(prop.kind);
+        to.vector(prop.base);
+        to.float(prop.half);
+        to.float(prop.height);
+    }
+    write_pickups(&mut to, &scene.pickups);
+    to.count(scene.spawns.len());
+    for spawn in &scene.spawns {
+        to.vector(spawn.post);
+        to.vector(spawn.beat);
+    }
+    write_grid(&mut to, &scene.grid);
     to.0
 }
 
 pub fn write_way(way: &[Vec3]) -> Vec<u8> {
-    let mut to = Writer(Vec::new());
-    to.word(0);
+    let mut to = Writer::new();
     to.count(way.len());
     for point in way {
         to.vector(*point);
@@ -358,8 +278,7 @@ pub fn write_way(way: &[Vec3]) -> Vec<u8> {
 }
 
 pub fn write_world(world: &World) -> Vec<u8> {
-    let mut to = Writer(Vec::new());
-    to.word(0);
+    let mut to = Writer::new();
     to.count(world.sectors.len());
     for sector in &world.sectors {
         to.sector(sector);
@@ -388,10 +307,6 @@ pub fn write_world(world: &World) -> Vec<u8> {
         to.word(spawn.guard as u32);
         to.word(spawn.crawler as u32);
     }
-    to.count(world.pickups.len());
-    for pickup in &world.pickups {
-        to.word(pickup.item);
-        to.vector(pickup.at);
-    }
+    write_pickups(&mut to, &world.pickups);
     to.0
 }

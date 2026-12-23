@@ -161,9 +161,7 @@ void addSceneryModels(Scene &scene, const std::filesystem::path &assets, bool li
         }
 
         std::uint32_t meshId{};
-        const bool directDecoration =
-            mount.motion == Motion::Decoration && dot(mount.offset, mount.offset) == 0.f;
-        if (directDecoration) {
+        if (mount.motion == Motion::Decoration) {
             if (auto mit = boundDirectMeshes.find(mount.model); mit != boundDirectMeshes.end()) {
                 meshId = mit->second;
             } else {
@@ -173,14 +171,9 @@ void addSceneryModels(Scene &scene, const std::filesystem::path &assets, bool li
             }
         } else {
             auto transformed = std::make_shared<Mesh>(*entry.mesh);
-            if (mount.motion == Motion::Decoration) {
-                for (auto &v : transformed->vertices)
-                    v.position = v.position + mount.offset;
-            } else {
-                for (auto &v : transformed->vertices) {
-                    v.position = mount.frame.origin + mount.frame.toWorld(v.position + mount.offset);
-                    v.normal = normalize(mount.frame.toWorld(v.normal));
-                }
+            for (auto &v : transformed->vertices) {
+                v.position = mount.frame.origin + mount.frame.toWorld(v.position);
+                v.normal = normalize(mount.frame.toWorld(v.normal));
             }
             meshId = static_cast<std::uint32_t>(scene.meshes.size());
             scene.meshes.push_back(std::move(transformed));

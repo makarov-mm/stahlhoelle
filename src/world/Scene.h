@@ -244,12 +244,11 @@ struct Scene {
     std::vector<SpikeRotor> rotors;
     struct SceneryMount {
         std::string model;
-        Vec3 offset{};
         Vec3 albedo{1, 1, 1};
         Motion motion = Motion::Fixed;
         int firstRoom = 0, lastRoom = 0;
         unsigned motionIndex{};
-        Placement frame{};
+        Placement frame{}; // not used by decorations, which have a moving frame of their own
     };
     std::vector<Decoration> decorations;
     std::vector<SceneryMount> sceneryMounts;

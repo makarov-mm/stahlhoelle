@@ -3,10 +3,11 @@
 
 use crate::authored;
 use crate::canvas::{Brush, finish};
-use crate::dress::Room;
 use crate::geometry::vec3;
-use crate::kit::{container, pipes, rack};
+use crate::kit::{container, desk, pipes, rack};
 use crate::model::{masonry, stage};
+use crate::pod;
+use crate::room::Room;
 
 #[derive(Clone, Copy)]
 pub enum Piece {
@@ -160,7 +161,7 @@ pub fn service(b: &mut Brush<'_>, variant: usize) {
 }
 
 fn cleanroom(b: &mut Brush<'_>) {
-    b.to.desk(&b.f.moved(vec3(-0.65, 0.0, 0.56)), finish::JADE);
+    desk(&mut b.moved(vec3(-0.65, 0.0, 0.56)), finish::JADE);
     rack(&mut b.moved(vec3(1.38, 0.0, 0.45)));
     // A mirror at eye level under a strip of instruments.
     b.cube(finish::IRON, vec3(-0.65, 1.62, 0.08), vec3(2.46, 1.48, 0.14));
@@ -290,13 +291,13 @@ fn portico(b: &mut Brush<'_>, variant: usize) {
 }
 
 /// An incubator in an armoured cradle on the wall.
-pub fn incubator_bay(b: &mut Brush<'_>, mature: bool) {
+pub fn incubator_bay(b: &mut Brush<'_>, roof: f32, mature: bool) {
     b.cube(finish::GUNMETAL, vec3(0.0, 2.05, 0.14), vec3(2.48, 4.1, 0.24));
     for side in [-1.16, 1.16] {
         b.cube(finish::IRON, vec3(side, 2.05, 0.34), vec3(0.18, 4.1, 0.44));
         b.cube(finish::STRIPE, vec3(side, 0.24, 0.57), vec3(0.18, 0.32, 0.04));
     }
-    b.to.pod(&b.f.moved(vec3(0.0, 0.0, 1.12)), false, mature, 2.18);
+    pod::standing(&mut b.moved(vec3(0.0, 0.0, 1.12)), roof, b'X', mature, 2.18);
 }
 
 /// The walls of a hall only support what stands on its floor. So they don't repeat its silhouettes.

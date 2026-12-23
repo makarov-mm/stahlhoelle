@@ -2,13 +2,13 @@
 //! finishes and their garrisons.
 
 use crate::canvas::finish;
-use crate::dress::Palette;
 use crate::geometry::{FLOOR, Rect, Vec3, vec3};
 use crate::model::kind::{
     CHTHON, DOG, ENFORCER, FIEND, GRUNT, HELL_KNIGHT, KNIGHT, OGRE, OLD_ONE, SCRAG, SHALRATH, SHAMBLER, TARSPAWN,
     ZOMBIE,
 };
 use crate::model::{LEVELS, chamber};
+use crate::room::Palette;
 
 /// Where a level starts and ends. The first room and the door out of it never change.
 #[derive(Clone, Copy)]
@@ -40,7 +40,7 @@ const fn rect(x0: f32, x1: f32, z0: f32, z1: f32) -> Rect {
     Rect { x0, x1, z0, z1 }
 }
 
-/// The game builds the first six of these rooms itself, so their style doesn't matter.
+/// The first six rooms are furnished on their own, so their style doesn't matter.
 pub const ENTRANCES: [Entrance; LEVELS] = [
     entrance((0, 8, 11), rect(-11.15, 11.15, -18.65, 18.65), 12.0, 0, (11.15, -7.0, false)),
     entrance((12, 21, 18), rect(20.0, 44.0, 100.0, 124.0), 6.0, 0, (44.0, 112.0, false)),

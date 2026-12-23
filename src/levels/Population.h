@@ -55,9 +55,6 @@ struct Pickup {
 inline constexpr std::size_t enemyCount = 1020, pickupCount = 362;
 inline std::vector<Spawn> spawns(enemyCount);
 inline std::vector<Pickup> pickups(pickupCount);
-// The same before the furniture was in place, so that a scene can be built again.
-inline std::vector<Spawn> plannedPatrols;
-inline std::array<std::vector<Vec3>, sector::count> plannedPickupSites;
 
 inline std::vector<int> spawnRooms(enemyCount);
 inline std::array<int, pickupCount> pickupRooms{};

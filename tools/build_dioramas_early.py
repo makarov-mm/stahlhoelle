@@ -121,7 +121,7 @@ def build_foundry_ladle() -> bpy.types.Object:
             py_b = 3.12 + 0.25 * math.sin(ang)
             add_ellipsoid_mesh(bm, mat_layer, (px_b, py_b, sz * 1.135), (0.035, 0.035, 0.025), FM_GUNMETAL, segments=8, rings=6)
 
-    # 4 heavy 3D-link iron chains matching EntranceScenes.cpp anchor positions
+    # 4 heavy 3D-link iron chains
     add_chain_3d(bm, mat_layer, (-1.34, 3.24, 1.06), (-1.76, 4.65, 0.89), 11, 0.095, 0.028, FM_GUNMETAL)
     add_chain_3d(bm, mat_layer, (-0.81, 3.38, -0.75), (-0.12, 4.65, -0.79), 9, 0.095, 0.028, FM_GUNMETAL)
     add_chain_3d(bm, mat_layer, (-3.07, 0.52, 1.27), (-2.93, 4.57, 1.22), 24, 0.105, 0.031, FM_GUNMETAL)
@@ -568,7 +568,7 @@ def build_adrift_astronaut() -> bpy.types.Object:
     add_meta_capsule(mb, (-0.18, 0.40, 0.0), (0.42, -0.35, 0.0), 0.29, stiffness=2.0)
     add_meta_ellipsoid(mb, (0.05, 0.12, 0.02), (0.32, 0.30, 0.26), rot_euler=(0.0, 0.0, -0.68), stiffness=2.0)
 
-    # 4 weightless limbs (matching EntranceScenes.cpp silhouette with realistic wrinkled pressure-suit volume!)
+    # 4 weightless limbs (with realistic wrinkled pressure-suit volume!)
     limbs = [
         # Left (lower-left reaching) arm
         ([(-0.26, 0.08, 0.02), (-0.85, -0.19, 0.19), (-1.18, 0.24, 0.32)], 0.135, 0.105),

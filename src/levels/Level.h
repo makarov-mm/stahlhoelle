@@ -4,7 +4,6 @@
 #include "core/Vec3.h"
 #include "levels/LevelId.h"
 
-#include <algorithm>
 #include <array>
 #include <bitset>
 #include <string_view>
@@ -26,20 +25,6 @@ struct RoomRect {
     }
 };
 
-struct RoomJoin {
-    bool alongX;
-    float plane, lo, hi;
-
-    [[nodiscard]] constexpr Vec3 centre() const {
-        const float mid = (lo + hi) * .5f;
-        return alongX ? Vec3{mid, 0, plane} : Vec3{plane, 0, mid};
-    }
-
-    [[nodiscard]] constexpr Vec3 normal() const {
-        return alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
-    }
-};
-
 inline constexpr float floorY = 1.2f;
 inline constexpr float storeyPitch = 10.4f;
 
@@ -55,12 +40,12 @@ struct Sector {
     int level{}; // index into the campaign's arrivals and objectives
 
     RoomRect bay{};
-    int plots = 1; // Number of complete building plots united behind this room's perimeter.
-    RoomRect mainSection{}; // Explicit bounds for halls assembled from variable runs of plots.
-    std::array<RoomRect, 5> hallPlots{}; // Footprints for staging patrols and furniture.
-    float base = floorY; // walkable floor of this sector
-    int storey = 0; // building floor layer (-1, 0, 1, 2)
-    bool stairwell = false; // vertical stairwell core connecting storey and storey + 1
+    int plots = 1;                       // how many building plots the room takes up
+    RoomRect mainSection{};              // its hall, if there are several plots
+    std::array<RoomRect, 5> hallPlots{}; // these plots
+    float base = floorY;                 // walkable floor of this sector
+    int storey = 0;                      // building floor layer (-1, 0, 1, 2)
+    bool stairwell = false;              // vertical stairwell core connecting storey and storey + 1
     [[nodiscard]] constexpr bool compound() const { return bay.x1 > bay.x0; }
     [[nodiscard]] constexpr RoomRect hall() const {
         if (mainSection.x0 < mainSection.x1)
@@ -68,56 +53,6 @@ struct Sector {
         if (!compound())
             return {x0, x1, z0, z1};
         return bay.x0 == x0 ? RoomRect{bay.x1, x1, z0, z1} : RoomRect{x0, bay.x0, z0, z1};
-    }
-    // The full open edge shared by the two sections of a compound room.
-    [[nodiscard]] RoomJoin join() const {
-        const auto core = hall();
-        if (core.z1 == bay.z0 || core.z0 == bay.z1)
-            return {true, std::min(core.z1, bay.z1), std::max(core.x0, bay.x0), std::min(core.x1, bay.x1)};
-        return {false, std::min(core.x1, bay.x1), std::max(core.z0, bay.z0), std::min(core.z1, bay.z1)};
-    }
-    // Each run is a boundary plane, its two endpoints and the sign of its inward normal.
-    template <class Visitor> void perimeter(Visitor visit) const {
-        const auto core = hall();
-        if (mainSection.x0 < mainSection.x1) {
-            const auto open = join();
-            const auto edge = [&](bool alongX, float plane, float lo, float hi, float inward) {
-                if (alongX != open.alongX || plane != open.plane)
-                    visit(alongX, plane, lo, hi, inward);
-                else {
-                    if (lo < open.lo)
-                        visit(alongX, plane, lo, open.lo, inward);
-                    if (hi > open.hi)
-                        visit(alongX, plane, open.hi, hi, inward);
-                }
-            };
-            for (auto part : {core, bay}) {
-                edge(true, part.z0, part.x0, part.x1, 1.f);
-                edge(true, part.z1, part.x0, part.x1, -1.f);
-                edge(false, part.x0, part.z0, part.z1, 1.f);
-                edge(false, part.x1, part.z0, part.z1, -1.f);
-            }
-            return;
-        }
-        const auto ends = [&](const RoomRect &part) {
-            visit(true, part.z0, part.x0, part.x1, 1.f);
-            visit(true, part.z1, part.x0, part.x1, -1.f);
-        };
-        ends(core);
-        if (!compound()) {
-            visit(false, x0, z0, z1, 1.f);
-            visit(false, x1, z0, z1, -1.f);
-            return;
-        }
-        ends(bay);
-        const bool west = bay.x0 == x0;
-        visit(false, x0, west ? bay.z0 : z0, west ? bay.z1 : z1, 1.f);
-        visit(false, x1, west ? z0 : bay.z0, west ? z1 : bay.z1, -1.f);
-        const float seam = west ? core.x0 : core.x1, inward = west ? 1.f : -1.f;
-        if (bay.z0 > z0)
-            visit(false, seam, z0, bay.z0, inward);
-        if (bay.z1 < z1)
-            visit(false, seam, bay.z1, z1, inward);
     }
     [[nodiscard]] constexpr Vec3 centre() const { return hall().centre(); }
     [[nodiscard]] constexpr bool contains(float x, float z, float margin = 0) const {

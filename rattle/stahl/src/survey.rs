@@ -13,11 +13,10 @@ const HIGHEST: f32 = FLOOR + 2.0 * STOREY + 9.5;
 const LAYERS: usize = 10; // Floors above one another in one cell.
 const MOST_CELLS: usize = 1 << 24;
 
-pub struct Site {
-    pub id: u32,
+pub struct Site<'a> {
     /// The only level that is loaded, if not all are.
     pub level: Option<usize>,
-    pub sectors: Vec<Sector>,
+    pub sectors: &'a [Sector],
     pub obstacles: Vec<Obstacle>,
 }
 
@@ -38,10 +37,10 @@ fn bounds(sectors: &[Sector], level: Option<usize>) -> Option<Rect> {
 }
 
 /// The area of the loaded level, on the cell lattice of the whole campaign.
-fn area(site: &Site) -> Option<Rect> {
-    let mut all = bounds(&site.sectors, None)?;
+fn area(site: &Site<'_>) -> Option<Rect> {
+    let mut all = bounds(site.sectors, None)?;
     if site.level.is_some() {
-        let part = bounds(&site.sectors, site.level)?;
+        let part = bounds(site.sectors, site.level)?;
         let margin = 2.0;
         let west = CELL * (high(0.0, part.x0 - margin - all.x0) / CELL).floor();
         let north = CELL * (high(0.0, part.z0 - margin - all.z0) / CELL).floor();
@@ -136,7 +135,7 @@ fn in_the_way(obstacle: &Obstacle, h: f32) -> bool {
     obstacle.lo.y < h + HEADROOM && obstacle.hi.y > h + KNEE
 }
 
-fn blocked(site: &Site, near: &[u32], x: f32, z: f32, h: f32) -> bool {
+fn blocked(site: &Site<'_>, near: &[u32], x: f32, z: f32, h: f32) -> bool {
     for id in near {
         let o = &site.obstacles[*id as usize];
         if o.lo.x < x + RADIUS
@@ -152,7 +151,7 @@ fn blocked(site: &Site, near: &[u32], x: f32, z: f32, h: f32) -> bool {
 }
 
 /// The rooms over or under a point, in their own order.
-fn rooms_at(site: &Site, candidates: &[usize], x: f32, z: f32) -> Vec<usize> {
+fn rooms_at(site: &Site<'_>, candidates: &[usize], x: f32, z: f32) -> Vec<usize> {
     let mut found = Vec::new();
     for id in candidates {
         if site.sectors[*id].contains(x, z, 0.0) {
@@ -165,7 +164,7 @@ fn rooms_at(site: &Site, candidates: &[usize], x: f32, z: f32) -> Vec<usize> {
 /// Whether a height belongs to the room there, and not to its roof or foundation. The game asks
 /// `sectorAt` for that room. It falls back to the nearest room if none that contains the point is
 /// within 2.5 m, but then the height lies outside every one of them, and the answer is no anyway.
-fn indoors(site: &Site, rooms: &[usize], h: f32) -> bool {
+fn indoors(site: &Site<'_>, rooms: &[usize], h: f32) -> bool {
     let y = h + 0.25;
     let (mut found, mut least) = (None, 2.5);
     for id in rooms {
@@ -197,7 +196,7 @@ fn known(floors: &[f32], h: f32) -> bool {
 }
 
 /// The tops of boxes under the middle of a cell on which nothing stands, from the lowest up.
-fn floors(site: &Site, candidates: &[usize], near: &[u32], x: f32, z: f32) -> Vec<f32> {
+fn floors(site: &Site<'_>, candidates: &[usize], near: &[u32], x: f32, z: f32) -> Vec<f32> {
     let mut found = Vec::new();
     let mut rooms: Option<Vec<usize>> = None;
     for id in near {
@@ -222,7 +221,7 @@ fn floors(site: &Site, candidates: &[usize], near: &[u32], x: f32, z: f32) -> Ve
     found
 }
 
-fn free_space(site: &Site, near: &[u32], x: f32, z: f32, h: f32) -> u8 {
+fn free_space(site: &Site<'_>, near: &[u32], x: f32, z: f32, h: f32) -> u8 {
     let mut space = CLEARANCE;
     for id in near {
         let b = &site.obstacles[*id as usize];
@@ -234,7 +233,7 @@ fn free_space(site: &Site, near: &[u32], x: f32, z: f32, h: f32) -> u8 {
     (space * 100.0) as u8
 }
 
-pub fn build(site: &Site) -> Step<Grid> {
+pub fn build(site: &Site<'_>) -> Step<Grid> {
     let area = match area(site) {
         Some(area) => area,
         None => return Err("Navigation grid without rooms"),
@@ -257,7 +256,6 @@ pub fn build(site: &Site) -> Step<Grid> {
         }
     }
     let mut grid = Grid {
-        id: site.id,
         x: area.x0,
         z: area.z0,
         columns,
@@ -275,7 +273,7 @@ pub fn build(site: &Site) -> Step<Grid> {
     Ok(grid)
 }
 
-fn survey_cell(site: &Site, candidates: &[usize], near: &Near, grid: &mut Grid, column: i32, row: i32) {
+fn survey_cell(site: &Site<'_>, candidates: &[usize], near: &Near, grid: &mut Grid, column: i32, row: i32) {
     let cell = row * grid.columns + column;
     let at = cell as usize;
     let boxes = &near.list[near.first[at]..near.first[at + 1]];

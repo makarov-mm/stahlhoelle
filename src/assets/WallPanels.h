@@ -1,6 +1,9 @@
 #pragma once
-#include <filesystem>
+#include "levels/ScenePlan.h"
 
-struct Scene;
+#include <filesystem>
+#include <span>
+
 struct AssetCache;
-void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache);
+void addWallPanels(Scene &scene, const std::filesystem::path &assets, std::span<const Picture> pictures,
+                   AssetCache &cache);

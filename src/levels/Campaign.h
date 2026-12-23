@@ -1,6 +1,5 @@
 #pragma once
 #include "levels/Level.h"
-#include "platform/RattleLink.h"
 
 struct Scene;
 
@@ -9,6 +8,3 @@ struct Scene;
 void generateCampaign(unsigned seed, Difficulty skill);
 // Sets the difficulty and adapts the size of shell boxes. The specimens in the pods of a scene count, too.
 void setDifficulty(Difficulty skill, const Scene *scene = nullptr);
-
-// Tells the worker the present floor plan.
-void writeSectors(rattle::Writer &to);

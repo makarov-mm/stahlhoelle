@@ -4,35 +4,59 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
-// Requests to the Rattle worker (rattle/stahl), a process that generates campaigns, plans rooms and finds ways.
-// A message consists of 32-bit little-endian words, except for a grid's lists of bytes.
+// Requests to the Rattle worker (rattle/stahl), a process that generates campaigns, builds levels, finds ways and
+// moves the enemies. A message consists of 32-bit little-endian words, except for a grid's lists of bytes.
 namespace rattle {
     using Bytes = std::vector<std::uint8_t>;
     using Exchange = std::function<Bytes(std::span<const std::uint8_t> request)>;
 
-    inline constexpr std::uint32_t kProtocol = 8; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
-    enum class Request : std::uint32_t { Campaign = 1, Grid, Route, Survey, Dress, Furnish };
+    inline constexpr std::uint32_t kProtocol = 10; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
+    enum class Request : std::uint32_t { Campaign = 1, Forget, Route, Build, Dispatch };
 
-    // The game needs a worker before its first campaign.
-    void connect(Exchange exchange);
+    // The game needs a worker before its first campaign. Returns the previous one.
+    Exchange connect(Exchange exchange);
     [[nodiscard]] Bytes exchange(std::span<const std::uint8_t> request);
 
     class Writer {
+        template <class T> void put(const T &value) {
+            if constexpr (std::is_same_v<T, Vec3>)
+                vector(value);
+            else if constexpr (std::is_same_v<T, float>)
+                real(value);
+            else
+                number(value);
+        }
+
     public:
         Bytes bytes;
 
         explicit Writer(Request kind);
-        void byte(std::uint8_t value) { bytes.push_back(value); }
         void word(std::uint32_t value);
         void number(auto value) { word(static_cast<std::uint32_t>(value)); }
         void real(float value);
         void vector(const Vec3 &v);
+        // Writes each value in the form of its type.
+        void operator()(const auto &...values) { (put(values), ...); }
     };
 
     class Reader {
         std::span<const std::uint8_t> bytes_;
+
+        template <class T> void get(T &value) {
+            if constexpr (std::is_same_v<T, Vec3>)
+                value = vector();
+            else if constexpr (std::is_same_v<T, float>)
+                value = real();
+            else if constexpr (std::is_same_v<T, bool>)
+                value = flag();
+            else if constexpr (std::is_enum_v<T>)
+                value = static_cast<T>(below(static_cast<std::size_t>(T::Count)));
+            else
+                value = static_cast<T>(word());
+        }
 
     public:
         // Throws the worker's own message if it refused the request.
@@ -45,6 +69,8 @@ namespace rattle {
         bool flag() { return below(2) != 0; }
         float real();
         Vec3 vector();
+        // Reads each value in the form of its type. An enumeration ends with `Count`.
+        void operator()(auto &...values) { (get(values), ...); }
         void finish() const; // throws if anything is left
     };
 }

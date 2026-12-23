@@ -1,23 +1,18 @@
 //! The shell of a room and what its use calls for.
 
 use crate::authored;
-use crate::canvas::{Brush, Canvas, Frame, Prop, Text, finish};
-use crate::dress::Room;
+use crate::canvas::{Brush, Canvas, Frame, finish};
+use crate::exhibits;
 use crate::geometry::{DOOR_HALF_WIDTH, FLOOR, Rect, Vec3, high, magnitude, vec3};
-use crate::kit::{self, EAST, SOUTH, Side, WEST, wall_frame};
+use crate::kit::{self, barrel, hanging_lamp, loose_crate};
 use crate::model::{chamber, stage};
+use crate::pod::{self, MOST_PODS};
+use crate::rift;
+use crate::room::Room;
+use crate::shell::{self, EAST, SOUTH, Side, Trim, WEST, wall_frame};
 
 const DECK: f32 = 3.15; // The height that a ladder reaches.
-pub const MOST_PODS: usize = 64;
 const TANK_PODS: usize = MOST_PODS - 8;
-
-fn loose_crate(to: &mut Canvas, base: Vec3, side: f32, height: f32) {
-    to.prop(Prop::Crate, base, side * 0.5, height);
-}
-
-fn barrel(to: &mut Canvas, base: Vec3, fuel: bool) {
-    to.prop(if fuel { Prop::Fuel } else { Prop::Drum }, base, 0.42, 1.15);
-}
 
 /// A clear stretch for a mirror on a wall, inside the room and away from its doors.
 fn mirror_place(room: &Room<'_>, wall: &Frame) -> Option<f32> {
@@ -80,26 +75,25 @@ fn mirror(to: &mut Canvas, room: &Room<'_>, side: Side) {
     b.cube(finish::IVORY, vec3(along, floor + 2.59, 0.31), vec3(3.1, 0.045, 0.11));
 }
 
-fn pool(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
-    kit::enclosure(to, room);
+fn pool(to: &mut Canvas, room: &Room<'_>, trim: &Trim, c: Vec3) {
+    shell::enclosure(to, room, trim);
     let pit = Rect { x0: c.x - 7.0, x1: c.x + 2.0, z0: c.z - 7.0, z1: c.z + 1.0 };
-    kit::floor_around(to, room, pit);
-    kit::basin(to, room, pit, room.s.base - 1.05, room.s.base - 0.22);
+    shell::floor_around(to, room, trim.floor, pit);
+    shell::basin(to, room, pit, room.s.base - 1.05, room.s.base - 0.22);
     for i in 0..3 {
         let i = i as f32;
         to.solid(room.p.trim, c.plus(-5.0 + i, -0.88 + 0.31 * i, 0.37), vec3(1.0, 0.35, 1.0));
     }
 }
 
-fn shell(to: &mut Canvas, room: &Room<'_>) {
+fn enclose(to: &mut Canvas, room: &Room<'_>) {
+    let trim = Trim::of(&room.p);
     if room.s.style == chamber::POOL {
-        pool(to, room, room.s.floor());
+        pool(to, room, &trim, room.s.floor());
     } else if room.entrance() {
-        let mut plain = Canvas::new(false, 0);
-        kit::shell(&mut plain, room);
-        to.entrance(room.p.floor, room.p.wall, room.p.trim, &plain);
+        exhibits::shell(to, room, trim);
     } else {
-        kit::shell(to, room);
+        shell::shell(to, room, &trim);
     }
 }
 
@@ -119,7 +113,7 @@ fn gallery(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     }
     let area = Rect { x0: c.x - 6.5, x1: c.x + 6.5, z0: c.z - 5.0, z1: c.z - 3.0 };
     kit::deck(to, area, s.base + DECK, s.base);
-    to.ladder(c.plus(4.0, 0.0, -2.52));
+    kit::ladder(to, c.plus(4.0, 0.0, -2.52));
 }
 
 fn loft(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
@@ -128,16 +122,16 @@ fn loft(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     let c = if room.s.compound() { c.plus(2.5, 0.0, 1.5) } else { c };
     let area = Rect { x0: c.x - 8.0, x1: c.x - 3.0, z0: c.z - 8.0, z1: c.z - 4.0 };
     kit::deck(to, area, base + DECK, base);
-    to.lift(c.plus(-1.58, 0.0, -6.0), 0.0);
+    kit::lift(to, c.plus(-1.58, 0.0, -6.0), 0.0);
 }
 
 fn ferry(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     let base = room.s.base;
     let (z0, z1) = (c.z - 8.0, c.z - 4.0);
     kit::deck(to, Rect { x0: c.x - 9.0, x1: c.x - 5.0, z0, z1 }, base + DECK, base);
-    to.ladder(c.plus(-7.0, 0.0, -3.52));
+    kit::ladder(to, c.plus(-7.0, 0.0, -3.52));
     kit::deck(to, Rect { x0: c.x + 5.0, x1: c.x + 9.0, z0, z1 }, base + DECK, base);
-    to.lift(c.plus(-3.58, 2.95, -6.0), 7.16);
+    kit::lift(to, c.plus(-3.58, 2.95, -6.0), 7.16);
 }
 
 fn strongroom(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
@@ -149,7 +143,7 @@ fn strongroom(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     match room.s.level {
         stage::TEMPLE | stage::CITADEL => authored::monument(&mut Brush { to, f: front }, 0),
         stage::ARCHIVE => authored::reading(to, at, 1),
-        _ => to.desk(&front, finish::AMBER),
+        _ => kit::desk(&mut Brush { to, f: front }, finish::AMBER),
     }
 }
 
@@ -161,7 +155,8 @@ fn tanks(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
         }
         if to.pods < TANK_PODS {
             let mature = (room.id + east) % 2 == 0;
-            to.pod(&Frame::facing(foot, vec3(0.0, 0.0, -1.0)), true, mature, 2.25);
+            let f = Frame::facing(foot, vec3(0.0, 0.0, -1.0));
+            pod::standing(&mut Brush { to: &mut *to, f }, room.s.roof, b'T', mature, 2.25);
             continue;
         }
         to.tube(room.p.trim, foot, foot.plus(0.0, 3.5, 0.0), 1.45, 18);
@@ -174,10 +169,10 @@ fn lights(to: &mut Canvas, room: &Room<'_>, c: Vec3, intact: Side) {
     let (s, p) = (room.s, room.p);
     if s.compound() {
         let at = s.bay.centre().plus(0.0, s.roof - 2.0, 0.0);
-        to.hanging_lamp(p.lamp, at, s.roof, true, p.light.scale(0.55));
+        hanging_lamp(to, p.lamp, at, s.roof, true, p.light.scale(0.55));
     }
-    to.plaque(Text::Name, &wall_frame(s, SOUTH).moved(vec3(0.0, 0.0, 0.23)), s.roof - 1.0, 0.095);
-    to.hanging_lamp(p.lamp, c.plus(-3.0, 4.7, 0.0), s.roof, true, p.light);
+    to.name_plaque(&wall_frame(s, SOUTH).moved(vec3(0.0, 0.0, 0.23)), s.roof - 1.0, 0.095);
+    hanging_lamp(to, p.lamp, c.plus(-3.0, 4.7, 0.0), s.roof, true, p.light);
     let mut b = Brush { to, f: wall_frame(s, intact) };
     kit::wall_lamp(&mut b, 8.0, s.base + (4.0 - FLOOR), p.lamp, p.light.scale(0.55));
 }
@@ -185,7 +180,7 @@ fn lights(to: &mut Canvas, room: &Room<'_>, c: Vec3, intact: Side) {
 /// Builds a room in its style.
 pub fn build(to: &mut Canvas, room: &Room<'_>) {
     let (s, c, style) = (room.s, room.s.floor(), room.s.style);
-    shell(to, room);
+    enclose(to, room);
     // The bay may take the place of the western wall.
     let intact = if s.compound() && s.bay.x0 == s.outline.x0 { EAST } else { WEST };
     let across = if s.compound() { intact } else { EAST };
@@ -209,7 +204,7 @@ pub fn build(to: &mut Canvas, room: &Room<'_>) {
         chamber::FERRY => ferry(to, room, c),
         chamber::MACHINERY => {
             // The exhaust clears the head of a door even on a short wall.
-            to.blower(wall_frame(s, SOUTH).point(vec3(0.0, s.roof - 1.48, 0.4)), 1.08);
+            kit::blower(to, wall_frame(s, SOUTH).point(vec3(0.0, s.roof - 1.48, 0.4)), 1.08);
             kit::pipes(&mut Brush { to, f: wall_frame(s, intact) }, -7.0, 7.0, s.base + (5.4 - FLOOR), 3);
         }
         chamber::VAULT => {
@@ -227,7 +222,7 @@ pub fn build(to: &mut Canvas, room: &Room<'_>) {
             }
             mirror(to, room, across);
         }
-        chamber::PORTAL => to.rift(c),
+        chamber::PORTAL => rift::gateway(to, s.level, c.plus(0.0, rift::HEIGHT, 0.0)),
         _ => {}
     }
 }

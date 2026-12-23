@@ -1,9 +1,8 @@
-//! What the game wants to have planned: whole rooms, or reliefs for finished ones.
+//! A room, as those who build it see it.
 
-use crate::canvas::Canvas;
-use crate::facade;
 use crate::geometry::{DOOR_HALF_WIDTH, Door, Sector, Vec3, magnitude, vec3};
 use crate::levels::{ENTRANCES, PALETTES};
+use crate::model::World;
 
 /// The finishes and the light of a level.
 #[derive(Clone, Copy)]
@@ -15,11 +14,6 @@ pub struct Palette {
     pub light: Vec3,
 }
 
-pub struct Plans {
-    pub sectors: Vec<Sector>,
-    pub doors: Vec<Door>,
-}
-
 /// A room with the doors in its walls.
 pub struct Room<'a> {
     pub id: usize,
@@ -28,20 +22,18 @@ pub struct Room<'a> {
     pub doors: Vec<Door>,
 }
 
-impl Plans {
-    pub fn room(&self, id: usize) -> Room<'_> {
-        let s = &self.sectors[id];
+impl<'a> Room<'a> {
+    pub fn new(world: &'a World, id: usize) -> Room<'a> {
+        let s = &world.sectors[id];
         let mut doors = Vec::new();
-        for door in &self.doors {
+        for door in &world.doors {
             if door.a == id || door.b == id {
                 doors.push(*door);
             }
         }
         Room { id, s, p: PALETTES[s.level], doors }
     }
-}
 
-impl<'a> Room<'a> {
     /// Whether the level starts here.
     pub fn entrance(&self) -> bool {
         self.id == ENTRANCES[self.s.level].start
@@ -74,24 +66,4 @@ impl<'a> Room<'a> {
         let (dx, dz) = if join.along_x { (1.0, 1.65) } else { (1.65, 1.0) };
         !touches(join.middle(), dx, dz)
     }
-}
-
-/// A finished room that is to get wall reliefs, ceiling beams and floor insets.
-#[derive(Clone, Copy)]
-pub struct Relief {
-    pub room: usize,
-    pub visible: bool,
-    /// Whether the floor has room for insets, with no pool or casting channel.
-    pub insets: bool,
-}
-
-/// The parts for each room, in the order of the list.
-pub fn dress(plans: &Plans, reliefs: &[Relief]) -> Vec<Canvas> {
-    let mut rooms = Vec::new();
-    for relief in reliefs {
-        let mut canvas = Canvas::new(relief.visible, 0);
-        facade::dress(&mut canvas, &plans.room(relief.room), relief);
-        rooms.push(canvas);
-    }
-    rooms
 }

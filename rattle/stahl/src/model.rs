@@ -48,7 +48,6 @@ pub mod chamber {
     pub const PORTAL: u32 = 8;
     pub const POOL: u32 = 9;
     pub const FERRY: u32 = 10;
-    pub const COUNT: usize = 11;
 }
 
 pub mod kind {
@@ -67,7 +66,13 @@ pub mod kind {
     pub const ROTFISH: u32 = 12;
     pub const CHTHON: u32 = 13;
     pub const OLD_ONE: u32 = 14;
+    pub const COUNT: usize = 15;
 }
+
+/// The mutants from the capsules have three breeds of their own, counted from 1.
+pub const MUTANTS: usize = 3;
+/// The one that climbs walls. Some patrols are of this breed, too.
+pub const CRAWLER: u32 = 3;
 
 pub mod item {
     pub const SHOTGUN: u32 = 0;
@@ -106,12 +111,9 @@ impl Spawn {
         self.guard || self.kind == kind::ROTFISH || self.kind == kind::CHTHON || self.kind == kind::OLD_ONE
     }
 
-    /// Whether this enemy can only hurt those whom it reaches.
-    pub fn bites(&self) -> bool {
-        match self.kind {
-            kind::DOG | kind::KNIGHT | kind::FIEND | kind::TARSPAWN | kind::ROTFISH => true,
-            _ => false,
-        }
+    /// Whether this enemy has no beat.
+    pub fn waits(&self) -> bool {
+        self.post.x == self.beat.x && self.post.y == self.beat.y && self.post.z == self.beat.z
     }
 }
 

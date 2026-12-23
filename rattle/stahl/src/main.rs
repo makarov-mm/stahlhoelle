@@ -1,37 +1,62 @@
-//! Works for the game in a process of its own. It generates campaigns, builds the navigation grid
-//! of a level, finds ways across the last grid, and plans rooms with their furniture and reliefs.
-//! Each request gets one reply.
+//! Works for the game in a process of its own. It generates campaigns, builds their levels, finds ways
+//! across them and decides what the enemies there do. Each request gets one reply.
 
 mod architecture;
 mod authored;
+mod battle;
+mod breeds;
 mod canvas;
+mod capsule;
 mod cells;
 mod chamber;
-mod dress;
+mod conduct;
+mod crawler;
+mod dispatch;
+mod doors;
+mod enemies;
+mod entrances;
+mod exhibits;
 mod facade;
+mod fit;
 mod furniture;
 mod geometry;
 mod graph;
 mod halls;
+mod intake;
 mod interior;
 mod kit;
+mod laboratory;
+mod landmarks;
 mod level;
 mod levels;
 mod model;
 mod navigation;
+mod pictures;
+mod place;
+mod pod;
 mod populate;
 mod random;
+mod raster;
 mod reinforce;
+mod rift;
+mod room;
+mod scene;
+mod shell;
 mod stairwell;
 mod storeys;
 mod supplies;
 mod survey;
+mod wave;
 mod wire;
+mod works;
+mod wounds;
 
 use model::{Step, World};
 use navigation::Navigator;
+use place::{Parts, Place};
 use populate::Garrison;
 use random::Random;
+use scene::Order;
 use std::io::{self, Read, Write};
 use wire::Message;
 
@@ -60,32 +85,63 @@ fn generate(seed: u32) -> Step<World> {
     Ok(world)
 }
 
-fn serve(body: &[u8], navigator: &mut Option<Navigator>) -> Step<Vec<u8>> {
+/// Builds a level and keeps what is needed to fight there.
+fn build(order: Order) -> Step<(Vec<u8>, Place)> {
+    let world = generate(order.seed)?;
+    let built = scene::build(&world, &order)?;
+    let reply = wire::write_scene(&built);
+    let place = Place::new(Parts {
+        id: order.place,
+        seed: order.seed,
+        sectors: world.sectors,
+        doors: world.doors,
+        obstacles: built.canvas.obstacles,
+        solids: built.solids,
+        navigator: Navigator::new(built.grid),
+        spawns: built.spawns,
+        pools: built.canvas.pools,
+        breeds: order.breeds,
+    });
+    Ok((reply, place))
+}
+
+fn find(places: &[Place], id: u32) -> Step<usize> {
+    for i in 0..places.len() {
+        if places[i].id == id {
+            return Ok(i);
+        }
+    }
+    Err("A level that the worker doesn't have")
+}
+
+fn serve(body: &[u8], places: &mut Vec<Place>) -> Step<Vec<u8>> {
     match wire::read_message(body)? {
         Message::Campaign(seed) => Ok(wire::write_world(&generate(seed)?)),
-        Message::Grid(grid) => {
-            *navigator = Some(Navigator::new(grid));
+        Message::Forget(id) => {
+            let at = find(places, id)?;
+            places.remove(at);
             Ok(wire::write_done())
         }
-        Message::Survey(site) => {
-            let grid = survey::build(&site)?;
-            let reply = wire::write_grid(&grid);
-            *navigator = Some(Navigator::new(grid));
+        Message::Build(order) => {
+            let (reply, place) = build(order)?;
+            places.push(place);
             Ok(reply)
         }
-        Message::Dress(plans, reliefs) => Ok(wire::write_rooms(&dress::dress(&plans, &reliefs))),
-        Message::Furnish(plans, order) => Ok(wire::write_rooms(&interior::furnish(&plans, &order))),
-        Message::Route(query) => match navigator {
-            Some(navigator) => Ok(wire::write_way(&navigator.route(query)?)),
-            None => Err("Route without a grid"),
-        },
+        Message::Route(query) => {
+            let at = find(places, query.place)?;
+            Ok(wire::write_way(&places[at].navigator.route(query.from, query.to, query.radius)))
+        }
+        Message::Dispatch(it) => {
+            let at = find(places, it.place)?;
+            dispatch::carry_out(&mut places[at], it)
+        }
     }
 }
 
 fn main() {
     let mut input = io::stdin();
     let mut output = io::stdout();
-    let mut navigator = None;
+    let mut places = Vec::new();
     let mut header = [0u8; 4];
     while input.read_exact(&mut header).is_ok() {
         let length = u32::from_le_bytes(header) as usize;
@@ -96,7 +152,7 @@ fn main() {
         if input.read_exact(&mut body).is_err() {
             break;
         }
-        let reply = match serve(&body, &mut navigator) {
+        let reply = match serve(&body, &mut places) {
             Ok(reply) => reply,
             Err(why) => wire::write_error(why),
         };
