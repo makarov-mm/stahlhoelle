@@ -15,18 +15,11 @@
 #include "game/Station.h"
 #include "game/ai/Navigation.h"
 #include "levels/BuildLevel.h"
+#include "levels/Campaign.h"
 #include "levels/Objectives.h"
-#include "levels/authored/FloorPlan.h"
-#include "levels/rooms/RoomArchitecture.h"
-#include "levels/rooms/CampaignRooms.h"
 #include "render/Bvh.h"
 #include "render/Hud.h"
-#ifdef __APPLE__
-#include "platform/macos/Window.h"
-#include "render/metal/TraceScale.h"
-#endif
 #include "storage/Checkpoint.h"
-#include "storage/Profile.h"
 #include "storage/Records.h"
 #include "storage/SaveSlots.h"
 #include "world/Builder.h"
@@ -96,10 +89,9 @@ void checkSceneryAudio(const Scene &scene, const std::filesystem::path &assets) 
 
 void checkDecorations(const Scene &scene, RenderScene &renderer) {
     const auto revision = scene.revision;
-    for (int room : {sector::intake, sector::cellar, sector::antechamber, sector::landing, sector::airlock,
-                     sector::threshold, sector::spillway, sector::receiving, sector::breach}) {
+    for (const Objective &level : objectives) {
         FrameState state{};
-        state.room = room;
+        state.room = level.start;
         const auto start = renderer.visibleInstances(state);
         state.time = .13f;
         const auto next = renderer.visibleInstances(state);
@@ -146,32 +138,12 @@ struct TestSlot {
     }
 };
 
-void checkProfileImport() {
-    namespace fs = std::filesystem;
-    TestSlot root;
-    const auto previous = root.dir / profile::kPreviousFolder;
-    fs::create_directory(previous);
-    for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg", "base.lock"})
-        std::ofstream(previous / name) << "original";
-    const auto current = profile::directory(root.dir);
-    require(current == root.dir / "Stahlhoelle" && !fs::exists(current / "base.lock"),
-            "Imported a stale lock or used the wrong profile");
-    for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg"}) {
-        std::string value;
-        std::ifstream(current / name) >> value;
-        require(value == "original", "Profile import lost a file");
-    }
-    std::ofstream(current / "base.sav") << "new";
-    std::string value;
-    std::ifstream(profile::directory(root.dir) / "base.sav") >> value;
-    require(value == "new", "Profile import overwrote progress");
-    std::ifstream(previous / "base.sav") >> value;
-    require(value == "original", "Profile import altered its source");
-    for (const auto &folder : {previous, current}) {
-        for (const auto *name : {"base.sav", "base.sav.bak", "settings.cfg", "base.lock"})
-            fs::remove(folder / name);
-        fs::remove(folder);
-    }
+// Enough of the floor plan to tell two campaigns apart.
+std::vector<Vec3> doorPlaces() {
+    std::vector<Vec3> places;
+    for (const Door &door : doors)
+        places.push_back({door.x, door.base, door.z});
+    return places;
 }
 
 // Count reachable rooms on the generated graph, including all optional branches.
@@ -260,11 +232,11 @@ auto checkPlan() {
                 "Too few independent routes");
         require(std::ranges::adjacent_find(edges) == edges.end(), "Repeated doorway");
         const int start = sectorAt(kArrivals[stage].feet);
-        const auto [guard, exit] = encounters[stage];
-        const auto all = explore(start, {}), beforeKey = explore(start, kLocks[stage].doors);
-        require(all.count() == static_cast<std::size_t>(std::ranges::count(sectors, stage, &Sector::level)) &&
+        const auto &[first, guard, exit, lock, portal] = objectives[stage];
+        const auto all = explore(start, {}), beforeKey = explore(start, DoorSet{}.set(lock));
+        require(first == start && all.count() == static_cast<std::size_t>(std::ranges::count(sectors, stage, &Sector::level)) &&
                     all.count() == beforeKey.count() + 2 && !beforeKey[guard] && !beforeKey[exit] &&
-                    sectorAt(kGoals[stage]) == exit && neighbours[exit].count() == 1 && neighbours[exit][guard],
+                    sectorAt(portal) == exit && neighbours[exit].count() == 1 && neighbours[exit][guard],
                 "Disconnected rooms or a route around the portal guard");
         int keys = 0;
         for (std::size_t i = 0; i < pickups.size(); ++i)
@@ -300,6 +272,14 @@ void checkCompoundRooms(const Scene &scene) {
             for (float z : {s.z0 + .5f, s.z1 - .5f})
                 require(s.contains(x, z) == (hall.contains(x, z) || s.bay.contains(x, z)), "Incorrect room corner");
         require(scene.navigation->walkable(seam - normal, seam + normal), "Solid wall or missing floor at the join");
+        // Walls and doors close the whole outline.
+        s.perimeter([&](bool alongX, float plane, float lo, float hi, float inward) {
+            const Vec3 out = alongX ? Vec3{0, 0, -inward} : Vec3{-inward, 0, 0};
+            for (float along = lo + .5f; along < hi - .4f; along += .5f) {
+                const Vec3 edge = alongX ? Vec3{along, s.base + 1.5f, plane} : Vec3{plane, s.base + 1.5f, along};
+                require(scene.castRay(edge - out, out, 1.f) < 1.f, "Gap in the outline of a room with a bay");
+            }
+        });
         if (s.plots > 1) {
             // Cross the demolished wall on both sides of its midpoint, well beyond a doorway's width.
             for (float dz : {-5.f, 5.f}) {
@@ -391,7 +371,7 @@ void checkVerticalPlay(Scene &scene) {
             bool routed = false;
             for (int id = 0; id < std::ssize(sectors) && !routed; ++id) {
                 const auto &s = sectors[id];
-                if (s.level != stage || s.stairwell || s.storey != targetStorey || id == encounters[stage].chamber)
+                if (s.level != stage || s.stairwell || s.storey != targetStorey || id == objectives[stage].portalRoom)
                     continue;
                 const Vec3 dest = s.hall().centre() + Vec3{0, s.base, 0};
                 if (std::abs(scene.navigation->ground(dest) - s.base) < .15f &&
@@ -405,7 +385,7 @@ void checkVerticalPlay(Scene &scene) {
     }
 
     // Walk both flights in both directions in every stairwell.
-    for (int stairRoom = sector::groundCount; stairRoom < sector::count; ++stairRoom) {
+    for (int stairRoom = sector::firstStairwell; stairRoom < sector::count; ++stairRoom) {
         const auto &st = sectors[stairRoom];
         require(st.stairwell, "Unexpected stairwell index");
         const Vec3 c = st.centre();
@@ -804,13 +784,12 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     game.loadout.health = 73;
     TestSlot temp;
     bool rebuilt = false;
-    Checkpoint slot(temp.dir,
-                    [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls, LayoutVersion format, Vec3) {
-                        generateCampaign(seed, skill, rolls, format);
-                        scene = Scene{};
-                        scene = buildCampaign(assets);
-                        rebuilt = true;
-                    });
+    Checkpoint slot(temp.dir, [&](unsigned seed, Difficulty skill, Vec3) {
+        generateCampaign(seed, skill);
+        scene = Scene{};
+        scene = buildCampaign(assets);
+        rebuilt = true;
+    });
     require(slot.load(player, game, scene) == Checkpoint::Resume::fresh && !rebuilt && game.loadout.health == 73,
             "An empty slot changed the active game");
     SaveSlots slots;
@@ -849,11 +828,11 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     game.loadout.health = 88;
     require(slot.requestSave(player, game), "Checkpoint rotation");
     game.loadout.health = 92; // Neither queued snapshot may observe subsequent gameplay.
-    const auto originalLayout = campaignRolls;
+    const auto originalLayout = doorPlaces();
     const auto originalSeed = campaignSeed;
     const auto originalActors = scene.placements;
     generateCampaign(originalSeed + 1, Difficulty::Hell);
-    require(campaignRolls != originalLayout, "New campaigns produced identical configurations");
+    require(doorPlaces() != originalLayout, "New campaigns produced identical configurations");
     Player again;
     Station restored;
     require(slot.load(again, restored, scene) == Checkpoint::Resume::loaded && restored.level() == 7 &&
@@ -863,7 +842,7 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
                 again.position() == player.position() && sectorAt(again.position()) == savedRoom,
             "Checkpoint round trip");
     require(rebuilt && campaignSeed == originalSeed && difficulty == Difficulty::Normal &&
-                campaignRolls == originalLayout && originalActors == scene.placements,
+                doorPlaces() == originalLayout && originalActors == scene.placements,
             "Loading changed the world configuration or actor poses");
     TestSlot copy;
     Checkpoint mirror(copy.dir);
@@ -900,10 +879,10 @@ void checkInventory(Scene &scene, const std::filesystem::path &assets) {
     activeGame.tick(scene, activePlayer.position(), 0);
     activeGame.loadout.health = 57;
     const auto liveActors = scene.placements;
-    const auto liveRolls = campaignRolls;
+    const auto liveLayout = doorPlaces();
     const auto livePosition = activePlayer.position();
     require(slot.load(activePlayer, activeGame, scene) == Checkpoint::Resume::damaged &&
-                campaignSeed == originalSeed + 1 && difficulty == Difficulty::Hard && campaignRolls == liveRolls &&
+                campaignSeed == originalSeed + 1 && difficulty == Difficulty::Hard && doorPlaces() == liveLayout &&
                 scene.placements == liveActors && activePlayer.position() == livePosition && activeGame.loadout.health == 57,
             "An incompatible snapshot changed the active campaign");
     require(slot.owned() && !slot.writable() && slot.setAsideDamaged() && slot.writable() &&
@@ -918,7 +897,7 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
     scene = buildBase(assets, {}, -1, true, {0, &cache});
     const auto originalMeshCount = scene.meshes.size();
     const auto originalInstances = scene.instances.size();
-    const auto originalRolls = campaignRolls;
+    const auto originalLayout = doorPlaces();
     const auto &weapon = cache.models.begin()->second;
     const auto sharedFrame = weapon.meshes.front();
     Station station;
@@ -935,7 +914,7 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
         loadLevelView(scene, assets, {}, true, {level, &cache});
         checkTerminals(scene);
         const auto elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started);
-        require(scene.loadedLevel == level && campaignRolls == originalRolls && scene.placements == placements,
+        require(scene.loadedLevel == level && doorPlaces() == originalLayout && scene.placements == placements,
                 "Loading another floor overwrote the running campaign");
         require(std::ranges::all_of(scene.instances,
                                     [&](const Instance &part) {
@@ -957,64 +936,42 @@ void checkLevelViews(Scene &scene, const std::filesystem::path &assets, AssetCac
     std::println("All campaign views and shared animation cache: PASS");
 }
 
-void checkOlderCheckpoint(Scene &scene, const std::filesystem::path &assets, unsigned seed, LayoutVersion layout,
-                          AssetCache &cache) {
-    auto rebuild = [&](unsigned worldSeed, Difficulty skill, std::span<const unsigned> decisions, LayoutVersion format,
-                       Vec3 feet = {}) {
-        generateCampaign(worldSeed, skill, decisions, format);
+// Resumes on the fifth level from the first level of another campaign, as the game does.
+void checkResume(Scene &scene, const std::filesystem::path &assets, unsigned seed, AssetCache &cache) {
+    const auto rebuild = [&](unsigned worldSeed, Difficulty skill, Vec3 feet) {
+        generateCampaign(worldSeed, skill);
         scene = Scene{};
-        const int level = feet == Vec3{} ? -1 : sectors[sectorAt(feet)].level;
-        scene = buildBase(assets, {}, -1, level >= 0, {level, &cache});
+        scene = buildBase(assets, {}, -1, true, {sectors[sectorAt(feet)].level, &cache});
     };
-    rebuild(seed, Difficulty::Hard, {}, layout);
-    const auto oldRoomCount = sectors.size();
-    const auto oldGoal = kGoals[4];
+    constexpr int level = levels::Orbital;
+    rebuild(seed, Difficulty::Hard, kArrivals[level].feet);
     Player player;
     Station game;
-    player.arrive(kArrivals[4].feet, kArrivals[4].yaw);
+    player.arrive(kArrivals[level].feet, kArrivals[level].yaw);
     game.tick(scene, player.position(), kPhysicsStep);
-    const auto oldActors = scene.placements;
-    // Earlier builds stored unbroken minerals as visible. Loading must retire them
-    // without shifting the slots of any subsequent prop, projectile or particle.
-    for (std::size_t i = 0; i < scene.props.size(); ++i)
-        if (scene.props[i].retiredMineral())
-            scene.placements[scene.slots.props + i].shown = true;
+    const auto actors = scene.placements;
+    const auto layout = doorPlaces();
     TestSlot temp;
     Checkpoint slot(temp.dir, rebuild);
-    require(slot.save(player, game), "Cannot create wing checkpoint fixture");
+    require(slot.save(player, game), "Cannot save on a later level");
+    rebuild(seed + 1, Difficulty::Easy, kArrivals[0].feet);
+    require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && scene.loadedLevel == level &&
+                difficulty == Difficulty::Hard && doorPlaces() == layout && scene.placements == actors &&
+                player.position() == kArrivals[level].feet,
+            "Resuming on another level changed the campaign or its actors");
+
+    // Nothing but the version number tells an older file from this one.
     const auto path = temp.dir / "base.sav";
-    // v9 has the same simulation payload. Its header and absence of a generator field distinguish it from v10.
     std::ifstream input(path, std::ios::binary);
     std::string bytes(std::istreambuf_iterator<char>(input), {});
     input.close();
-    require(bytes.starts_with("STAHLHOELLE "), "Save header uses an unexpected game identifier");
-    auto data = bytes.substr(bytes.find('\n') + 1);
-    const auto format = data.find(' ', data.find(' ') + 1) + 1;
-    if (layout == LayoutVersion::Wings) {
-        require(data.substr(format, 2) == "9 ", "Unexpected legacy fixture prefix");
-        data.erase(format, 2);
-    }
-    std::uint32_t hash = 2166136261u;
-    for (unsigned char c : data)
-        hash = (hash ^ c) * 16777619u;
-    const unsigned version = static_cast<unsigned>(layout) + unsigned(layout >= LayoutVersion::Pumpworks);
-    std::ofstream(path, std::ios::binary | std::ios::trunc)
-        << std::format("{} {} {}\n{}", profile::kPreviousSignature, version, hash, data);
-    if (layout == LayoutVersion::Strongholds) {
-        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("STAHLHOELLE 19 {}\n{}", hash, data);
-        require(slot.load(player, game, scene) == Checkpoint::Resume::loaded, "Version 19 migration failed");
-        std::ofstream(path, std::ios::binary | std::ios::trunc) << std::format("STAHLHOELLE 18 {}\n{}", hash, data);
-    }
-    for (int pass : {0, 1}) {
-        generateCampaign(seed, Difficulty::Hard);
-        require(slot.load(player, game, scene) == Checkpoint::Resume::loaded && currentLayout == layout &&
-                    scene.loadedLevel == 4 && sectors.size() == oldRoomCount && kGoals[4] == oldGoal &&
-                    scene.placements == oldActors,
-                "Old wing checkpoint changed layout or actors");
-        if (pass == 0)
-            require(slot.save(player, game), "Cannot upgrade old wing checkpoint");
-    }
-    std::println("Version {} checkpoint and upgraded re-save: PASS", version);
+    const auto version = bytes.find(' ') + 1;
+    const int current = std::stoi(bytes.substr(version));
+    bytes.replace(version, bytes.find(' ', version) - version, std::to_string(current - 1));
+    std::ofstream(path, std::ios::binary | std::ios::trunc) << bytes;
+    require(slot.load(player, game, scene) == Checkpoint::Resume::damaged && scene.placements == actors,
+            "Accepted a file from an older version");
+    std::println("Resuming on another level and refusing an older version: PASS");
 }
 } // namespace
 void checkChallenges(Scene &scene) {
@@ -1156,7 +1113,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     for (unsigned n = 0; n < 16; ++n)
         for (auto skill : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard, Difficulty::Hell}) {
             generateCampaign(seed + n, skill);
-            require(spawns.size() == 2 * originalRosterSize, "New campaign enemy count");
             if (skill == Difficulty::Easy) {
                 std::array<int, kLevels> count{};
                 for (const Sector &room : sectors) {
@@ -1192,10 +1148,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 previous = std::move(current);
             }
             for (int stage = 0; stage < kLevels; ++stage) {
-                require(std::ranges::count(sectors, stage, &Sector::level) ==
-                            2 * std::ranges::count(authoredSectors, stage, &Sector::level) + sector::extraPerLevel +
-                                sector::stairsPerLevel,
-                        "Incorrect room count");
                 float demand = 0;
                 int crates = 0;
                 for (std::size_t i = 0; i < spawns.size(); ++i)
@@ -1217,8 +1169,9 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     checkSceneryAudio(scene, assets);
     checkVerticalPlay(scene);
     for (int level = 0; level < kLevels; ++level) {
-        const auto &goal = kGoals[level];
-        const float expectedPortalY = sectors[encounters[level].chamber].base + (gpu::kPortalY - floorY);
+        const Vec3 goal = objectives[level].portal;
+        const int portalRoom = objectives[level].portalRoom;
+        const float expectedPortalY = sectors[portalRoom].base + kPortalHeight;
         const auto mounted = [&](const SceneEmitter &source) {
             return source.loop == portalLoop(level) && std::abs(source.position.x - goal.x) < .01f &&
                    std::abs(source.position.z - goal.z) < .01f &&
@@ -1226,7 +1179,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         };
         require(std::ranges::count_if(scene.emitters, mounted) == 1, "Missing or duplicate portal ambience");
         FrameState state{};
-        state.room = encounters[level].chamber;
+        state.room = portalRoom;
         for (bool powered : {false, true}) {
             state.portalReady = powered;
             const auto gate = hudPacket(Player{}.view(1.f), state, scene).portal;
@@ -1235,7 +1188,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     "Portal appearance disagrees with the active level or guard state");
         }
     }
-    checkProfileImport();
     {
         // The three observation bays must stay behind the old west wall collision plane.
         for (float z : {12.f, 6.f, 0.f}) {
@@ -1244,9 +1196,10 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     "Laboratory changes the intake gallery clearance");
         }
         // Every arrival hall keeps its exterior collision plane, with fixed scenery visible beyond it.
-        for (const int room : {sector::cellar, sector::antechamber, sector::landing, sector::airlock,
-                               sector::threshold, sector::spillway, sector::receiving, sector::breach}) {
-            const auto face = wallFrame(room, room == sector::cellar || room == sector::breach ? Side::xLo : Side::zLo);
+        for (int level = levels::Foundry; level < kLevels; ++level) {
+            const int room = objectives[level].start;
+            const auto face =
+                wallFrame(room, level == levels::Foundry || level == levels::Citadel ? Side::xLo : Side::zLo);
             const Vec3 eye = face.at(0, floorY + kEyeHeight, .5f);
             require(std::abs(scene.castRay(eye, -face.n, 2) - .5f) < .001f, "Opening in arrival hall collision");
             require(std::ranges::any_of(scene.instances, [&](const Instance &part) {
@@ -1310,7 +1263,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     {
         const auto &bed = scene.casting;
-        require(bed.room == encounters[1].chamber, "Missing casting floor");
+        require(bed.room == objectives[levels::Foundry].portalRoom, "Missing casting floor");
         Player walker;
         const Vec3 bank = bed.control + Vec3{0, -1.3f, 1.3f};
         walker.arrive(bank, 0);
@@ -1359,46 +1312,15 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         scene.setPour(0);
         std::println("Foundry pour, checkpoint, hot floor, closed crossing and gallery escape: PASS");
     }
-    std::array<int, kLevels> galleries{}, rotors{};
-    for (const auto &machine : scene.machines) {
-        const auto initial = machine.pose(0);
-        require(std::max(length(machine.lamp(initial) - machine.lamp(machine.pose(2))),
-                         length(machine.lamp(initial) - machine.lamp(machine.pose(4)))) > .01f, "Machine light is stationary");
-        if (machine.kind == Scene::Machine::Kind::SpikeRotor) {
-            ++rotors[sectors[machine.room].level];
-            const auto feet = machine.hub + initial.toWorld({2.f, -1.04f, 0});
-            require(machine.touches(feet, 0) && !machine.touches(feet, .5f) &&
-                    !machine.touches(feet + Vec3{0, 2, 0}, 0), "Rotor hit differs from its moving arms");
-        }
+    require(!scene.rotors.empty(), "No spike rotor in campaign");
+    for (const auto &rotor : scene.rotors) {
+        const auto initial = rotor.pose(0);
+        require(length(rotor.lamp(initial) - rotor.lamp(rotor.pose(2))) > .01f, "Rotor light is stationary");
+        const auto feet = rotor.hub + initial.toWorld({2.f, -1.04f, 0});
+        require(rotor.touches(feet, 0) && !rotor.touches(feet, .5f) && !rotor.touches(feet + Vec3{0, 2, 0}, 0),
+                "Rotor hit differs from its moving arms");
     }
-    for (int id = 0; id < static_cast<int>(sectors.size()); ++id) {
-        const auto &s = sectors[id];
-        for (int j = 0; j < s.plots; ++j) {
-            if (!hasUpperDeck(id, j))
-                continue;
-            const auto g = upperDeck(id, s.hallPlots[j], j);
-            bool arrived = false;
-            for (float lane : {0.f, -.65f, .65f}) {
-                Player walker;
-                walker.arrive(g.at(-.65f, 0, lane), g.hand * tau / 4.f);
-                for (int tick = 0; tick < 165; ++tick)
-                    walker.move(scene, {0, 1}, kPhysicsStep);
-                if (std::abs(walker.position().y - (s.base + g.steps * g.rise)) < .06f &&
-                    (walker.position().x - g.origin.x) * g.hand > g.steps * g.tread + .5f) {
-                    arrived = true;
-                    break;
-                }
-            }
-            if (!arrived)
-                throw std::runtime_error(std::format("Stair blocked in room {} plot {}", id, j));
-            ++galleries[s.level];
-        }
-    }
-    if (currentLayout < LayoutVersion::Storeys)
-        for (int i = 0; i < kLevels; ++i)
-            require(galleries[i] > 0, "Level has no playable upper hall");
-    require(std::ranges::any_of(rotors, [](int n) { return n > 0; }), "No spike rotor in campaign");
-    std::println("Tested rotating arms and multi-storey vertical traversal across all nine levels");
+    std::println("Spike rotors: PASS");
     for (const auto &d : doors) {
         for (const auto &prop : scene.props)
             require(std::abs(prop.base.y - d.base) > 3 || d.distance(prop.base) >= 3.2f + prop.half - .02f, "Prop in a door approach");
@@ -1439,10 +1361,8 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     const auto panelIds = scene.doorColliders;
     // The enemy grid normally ignores every door. Leave locked panels in the geometry for the first leg.
-    for (const auto &lock : kLocks)
-        for (std::size_t i = 0; i < doors.size(); ++i)
-            if (lock.doors[i])
-                scene.doorColliders[i] = ~std::size_t{};
+    for (const Objective &level : objectives)
+        scene.doorColliders[level.lock] = ~std::size_t{};
     const Navigation beforeKey(scene);
     scene.doorColliders = panelIds;
     bool passed = true;
@@ -1453,20 +1373,21 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         if (key == pickups.end())
             throw std::runtime_error("Missing campaign key");
         const auto in = beforeKey.route(kArrivals[stage].feet, key->at);
-        const auto out = scene.navigation->route(key->at, kGoals[stage]);
+        const Vec3 portal = objectives[stage].portal;
+        const auto out = scene.navigation->route(key->at, portal);
         Station game;
-        game.tick(scene, kGoals[stage], 0);
+        game.tick(scene, portal, 0);
         const bool blocksWithoutKey = !game.complete;
         game.loadout.keys |= 1u << stage;
-        game.tick(scene, kGoals[stage], 0);
+        game.tick(scene, portal, 0);
         const bool blocksWithLivingGuards = !game.complete && !game.portalReady();
         Garrison defenders;
         Combat combat;
         defenders.tick(scene, key->at, 0, combat);
-        const auto approach = encounters[stage].approach;
+        const int hall = objectives[stage].guardHall;
         std::vector<std::size_t> guardIds;
         for (std::size_t i = 0; i < spawns.size(); ++i)
-            if (spawns[i].portalGuard && spawnRooms[i] == approach)
+            if (spawns[i].portalGuard && spawnRooms[i] == hall)
                 guardIds.push_back(i);
         bool heldUntilLast = guardIds.size() >= 2;
         for (const auto i : guardIds) {
@@ -1496,7 +1417,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         view.right = {1, 0, 0};
         require(game.fire(scene, view) && game.fallen() == 1, "Shot through water failed to kill intake fish");
     }
-    require(std::ranges::none_of(scene.props, &Prop::retiredMineral), "Mineral decoration in compact campaign");
     checkNearMiss(scene);
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
@@ -1522,32 +1442,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                     menuCapture.height == 600,
                 "Menu capture resolution ignored");
         Settings cfg;
-#ifdef __APPLE__
-        require(widen("X\xe2Z") == L"X\ufffdZ" && widen("Y\xf0" "AB") == L"Y\ufffdAB" &&
-                    widen("\xe2\x82") == L"\ufffd" && widen("\xf0\x9f\x92\xa1") == L"\U0001f4a1" &&
-                    widen("\xe2\x82\xd0\x96") == L"\ufffd\u0416",
-                "UTF-8 recovery lost a character or mishandled a truncated sequence");
-        require(cfg.renderScale == 0 && !cfg.canAdjustAA() && cfg.effectiveAa() == AntiAliasing::Taa &&
-                    cfg.change(Settings::Upscaling, 1) && cfg.renderScale == 100 && cfg.canAdjustAA(),
-                "Metal Auto or native selection failed");
-        TraceScale budget;
-        const PixelSize hd{1920, 1080};
-        unsigned scale = budget.update(hd, 0, 0);
-        const unsigned initial = scale;
-        for (int i = 0; i < 8; ++i)
-            scale = budget.update(hd, scale, 40.);
-        require(scale < initial && scale >= 50, "Slow GPU did not reduce trace resolution");
-        for (int i = 0; i < 24; ++i) {
-            require(budget.update(hd, initial, 55.) == scale && budget.update(hd, scale, 28.) == scale,
-                    "Stale or in-budget samples changed resolution");
-        }
-        for (int i = 0; i < 160; ++i)
-            scale = budget.update(hd, scale, 15.);
-        require(scale == 100, "Trace resolution did not recover");
-        for (int i = 0; i < 160; ++i)
-            scale = budget.update(hd, scale, 100.);
-        require(scale == 50 && budget.update({800, 600}, scale, 100.) == 100, "Trace scale limits or resize failed");
-#endif
         Settings limits;
         limits.renderScale = std::numeric_limits<int>::min();
         limits.clamp();
@@ -1568,10 +1462,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
                 "Ray tracer toggle failed");
         require(cfg.change(Settings::AntiAliasingMode, -1) && cfg.antiAliasing == AntiAliasing::Fxaa,
                 "Anti-aliasing step failed");
-#ifdef __APPLE__
-        require(cfg.change(Settings::Upscaling, -1) && cfg.renderScale == 0 && !cfg.canAdjustAA(),
-                "Metal Auto selection failed");
-#endif
         require(cfg.change(Settings::Upscaling, -1) && cfg.renderScale == 67 && cfg.effectiveAa() == AntiAliasing::Taa,
                 "Upscaling step failed");
         // While upscaling (<100%) or path tracing is active, manual AA selection is locked to the working resolver.
@@ -1625,7 +1515,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
 
         Settings restored;
         require(restored.load(slot.dir) && restored == cfg, "Settings round-trip failed");
-#ifdef _WIN32
         {
             // A stream held open without delete sharing prevents replacing the destination on Windows.
             const auto path = Settings::filePath(slot.dir);
@@ -1636,7 +1525,6 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
             std::ifstream after(path, std::ios::binary);
             require(std::string(std::istreambuf_iterator<char>{after}, {}) == before, "Failed save lost settings");
         }
-#endif
         require(Settings{}.save(slot.dir), "Could not replace existing settings");
         Settings fresh;
         require(fresh.load(slot.dir) && fresh == Settings{}, "Replacement settings did not match defaults");
@@ -2165,19 +2053,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     AssetCache cache;
     checkLevelViews(scene, assets, cache, seed);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Wings, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::WholeLevel, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compound, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Furnished, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Compact, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Shaped, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Branched, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::VariableHalls, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::HallInteriors, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Strongholds, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Pumpworks, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::CastHouse, cache);
-    checkOlderCheckpoint(scene, assets, seed, LayoutVersion::Storeys, cache);
+    checkResume(scene, assets, seed, cache);
     if (!passed)
         throw std::runtime_error("Campaign route or portal check failed");
 }

@@ -93,7 +93,7 @@ inline constexpr std::array<Clip, 7> kSpecimenClips{{
     {0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}, kSpecimenLeapClip,
 }};
 // clang-format off
-inline constexpr unsigned kCrawler = 3; // one-based specimen ID in the save file
+inline constexpr unsigned kCrawler = 3; // one-based
 inline constexpr std::array<Breed, 3> kSpecimenBreeds{{
     {"specimen_a07_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 285, 1.4f, 5.8f, .40f, 1.82f, 1.52f, Strike::Bite, 16, 0, {4, kNever}, {}, .52f},
     {"specimen_a08_combat.mdl", {{{0, 8}, {8, 10}, {18, 8}, {26, 10}, {36, 5}, {41, 9}}}, 165, 1.6f, 6.5f, .35f, 1.05f, .75f, Strike::Bite, 10, 0, {4, kNever}, {}, .44f},
@@ -132,7 +132,7 @@ struct Combat {
         int voice = -1;
     };
     float damage{};             // dealt to the player
-    bool scalded{};             // some of it by lava
+    bool scalded{};             // some of it by hot metal
     std::optional<Vec3> damageFrom; // world-space origin of directional damage, if any
     std::vector<Heard> heard;   // what made a noise, and where
     struct BlastWound {
@@ -146,16 +146,15 @@ struct Combat {
 
 class Garrison {
   public:
-    struct SavedSpecimen {
-        int slot = -1;
-        unsigned variant = 1;
-        float leap{};
-        Vec3 leapFrom{};
+    struct ActiveSpecimen {
+        int slot;
+        unsigned variant; // one-based
     };
     // A wave reuses this level's preloaded model slots and leaves all other patrols dormant.
     bool releaseSpecimen(Scene &, int podRoom, Vec3 podCentre, Vec3 podForward, Vec3 podLanding, bool mature, Combat &);
-    [[nodiscard]] std::vector<SavedSpecimen> activeSpecimens() const;
-    bool restoreSpecimens(std::span<const SavedSpecimen> list);
+    [[nodiscard]] std::vector<ActiveSpecimen> activeSpecimens() const;
+    // Whether the specimens can be like this in the present campaign. The state may come from a file.
+    [[nodiscard]] bool plausible() const;
     unsigned wave(Scene &, Vec3 player, int level, unsigned number, bool bossRush);
     [[nodiscard]] unsigned remaining(int level) const;
     [[nodiscard]] float bossHealth() const { return boss_ ? std::max(0.f, enemies_[*boss_].health / bossMax_) : 0.f; }

@@ -50,12 +50,12 @@ void HudContext::present(FrameState &state, const GameSession &session, const Sc
         state.message = std::format("INVULNERABILITY  {} S", int(std::ceil(station.protection)));
     if (!photoMode && state.message.empty() && playing && !notice.empty())
         state.message = notice;
-    const auto encounter = encounters[level];
+    const Objective &objective = objectives[level];
     if (!photoMode && state.message.empty() && room == scene.casting.room && !station.dead && !station.complete &&
         !station.pourProgress)
         state.message = atPour ? "E - START METAL POUR" : "FIND THE AMBER POUR CONTROL";
     if (!photoMode && !station.match && state.message.empty() &&
-        (room == encounter.approach || room == encounter.chamber) && !station.complete)
+        (room == objective.guardHall || room == objective.portalRoom) && !station.complete)
         state.message = station.guardsLeft()    ? std::format("PORTAL GUARDS  {}", station.guardsLeft())
                         : station.portalReady() ? "PORTAL ACTIVE"
                                                 : "FIND THE KEY";

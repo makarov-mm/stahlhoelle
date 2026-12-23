@@ -1,4 +1,5 @@
-#include "levels/rooms/CampaignRooms.h"
+#include "levels/Objectives.h"
+#include "levels/authored/Rooms.h"
 
 void buildCastingFloor(Builder &b, int room) {
     auto &casting = b.scene.casting;
@@ -13,7 +14,7 @@ void buildCastingFloor(Builder &b, int room) {
     const float halfZ = (s.z1 - s.z0) * .5f, galleryZ = halfZ - 2.1f;
     b.group(room);
     shell(b, room, Cobble, false, {Brick, Rust, Copper});
-    riftGate(b, {c.x, s.base + (gpu::kPortalY - floorY), c.z});
+    riftGate(b, {c.x, s.base + kPortalHeight, c.z});
     // A raised service gallery links the two banks of the casting bed.
     for (float x : {0.f, 10.4f}) {
         steps(b, at(x, 0, galleryZ - 4.62f), casting.ascent, 11, 2.1f);
@@ -58,13 +59,4 @@ void Scene::setPour(float amount) {
     box.lo.y += 1.88f * amount;
     box.hi.y += 1.88f * amount;
     ++revision;
-}
-
-void buildFoundryWing(Builder &b) {
-    constexpr Palette palette{Cobble, Brick, Rust, Amber, {23, 14, 9}};
-    buildChamber(b, sector::oreSorter, Chamber::Tanks, palette);
-    buildChamber(b, sector::crusherHall, Chamber::Machinery, palette);
-    buildChamber(b, sector::castingBay, Chamber::Loft, palette);
-    buildChamber(b, sector::dieStorage, Chamber::Stacks, palette);
-    buildChamber(b, sector::assayOffice, Chamber::Vault, palette);
 }

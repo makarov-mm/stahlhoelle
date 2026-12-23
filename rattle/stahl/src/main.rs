@@ -16,6 +16,7 @@ mod halls;
 mod interior;
 mod kit;
 mod level;
+mod levels;
 mod model;
 mod navigation;
 mod populate;
@@ -27,40 +28,41 @@ mod supplies;
 mod survey;
 mod wire;
 
-use model::{Request, Step, World};
+use model::{Step, World};
 use navigation::Navigator;
+use populate::Garrison;
 use random::Random;
 use std::io::{self, Read, Write};
 use wire::Message;
 
 const LARGEST_REQUEST: usize = 1 << 28;
 
-fn generate(request: &Request) -> Step<(World, Vec<u32>)> {
-    let mut random = Random::new(request.seed, &request.rolls);
-    let mut world = World::new(request);
-    let mut first_extra = model::AUTHORED;
+fn generate(seed: u32) -> Step<World> {
+    let mut random = Random::new(seed);
+    let mut world = World::new();
+    let mut garrison = Garrison::new();
+    let mut second = model::FIRST_ROOMS;
     let mut min_z = f32::MIN;
     for stage in 0..model::LEVELS {
-        let plan = level::plan(request, &mut world, &mut random, stage, first_extra, min_z)?;
+        let plan = level::plan(&mut world, &mut random, stage, second, min_z)?;
         min_z = level::southern_edge(&world, &plan, min_z);
-        let extra = request.rooms_on(stage);
-        populate::populate(request, &mut world, &mut random, &plan, first_extra, extra)?;
+        let count = levels::numbers(stage).len();
+        garrison.muster(&world, &mut random, &plan, count)?;
+        supplies::stock(&mut world, &mut random, &plan)?;
         world.doors.extend_from_slice(&plan.links);
-        first_extra += extra;
+        second += count;
     }
     if world.doors.len() != model::DOORS {
         return Err("Campaign door count mismatch");
     }
-    reinforce::reinforce(request, &mut world)?;
-    Ok((world, random.rolls))
+    world.spawns = garrison.finish();
+    reinforce::reinforce(&mut world, seed)?;
+    Ok(world)
 }
 
 fn serve(body: &[u8], navigator: &mut Option<Navigator>) -> Step<Vec<u8>> {
     match wire::read_message(body)? {
-        Message::Campaign(request) => {
-            let (world, rolls) = generate(&request)?;
-            Ok(wire::write_world(&world, &rolls))
-        }
+        Message::Campaign(seed) => Ok(wire::write_world(&generate(seed)?)),
         Message::Grid(grid) => {
             *navigator = Some(Navigator::new(grid));
             Ok(wire::write_done())

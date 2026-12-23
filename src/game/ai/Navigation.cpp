@@ -1,113 +1,122 @@
+// The Rattle worker builds the grid and keeps it to find the ways. The game gets a copy for the short checks along
+// a straight line.
 #include "game/ai/Navigation.h"
-
+#include "levels/Campaign.h"
 #include "world/Scene.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
-#include <queue>
+#include <mutex>
+#include <stdexcept>
 
 namespace {
-
-constexpr float kClearanceRange = 1.f;
-constexpr float kRadius = .25f;                 // of the walker
-constexpr float kHeadroom = 1.7f, kKnee = .55f; // obstacles between these heights above the floor block the way
-constexpr float kLowest = floorY - storeyPitch - 2.5f, kHighest = floorY + 2 * storeyPitch + 9.5f;
-constexpr int kMaxExpansions = 600000;
-
+std::mutex gridAccess;
+unsigned sentGrid{}; // the one that the worker has, or 0
 } // namespace
 
-void Navigation::build(const Scene &scene) {
-    float x1 = sectors[0].x1, z1 = sectors[0].z1;
-    x0_ = sectors[0].x0;
-    z0_ = sectors[0].z0;
-    for (const Sector &s : sectors) {
-        x0_ = std::min(x0_, s.x0);
-        z0_ = std::min(z0_, s.z0);
-        x1 = std::max(x1, s.x1);
-        z1 = std::max(z1, s.z1);
-    }
-    if (scene.loadedLevel >= 0) {
-        // Crop on the original cell lattice so an old checkpoint still samples the same floor.
-        float left = x1, nearZ = z1, right = x0_, farZ = z0_;
-        for (const auto &room : sectors) {
-            if (room.level != scene.loadedLevel)
-                continue;
-            left = std::min(left, room.x0);
-            right = std::max(right, room.x1);
-            nearZ = std::min(nearZ, room.z0);
-            farZ = std::max(farZ, room.z1);
+unsigned Navigation::nextId() {
+    static std::atomic<unsigned> last{};
+    return ++last;
+}
+
+Navigation::Navigation(const Scene &scene) {
+    const std::scoped_lock lock(gridAccess);
+    rattle::Writer to(rattle::Request::Survey);
+    to.word(id_);
+    to.number(scene.loadedLevel + 1);
+    writeSectors(to);
+    std::vector<bool> open(scene.firstMovingBox); // the panels of doors
+    for (const std::size_t door : scene.doorColliders)
+        if (door < open.size())
+            open[door] = true;
+    to.number(std::ranges::count(open, false));
+    for (std::size_t i = 0; i < open.size(); ++i)
+        if (!open[i]) {
+            to.vector(scene.collision[i].lo);
+            to.vector(scene.collision[i].hi);
         }
-        constexpr float margin = 2.f;
-        x0_ += kCell * std::floor(std::max(0.f, left - margin - x0_) / kCell);
-        z0_ += kCell * std::floor(std::max(0.f, nearZ - margin - z0_) / kCell);
-        x1 = std::min(x1, right + margin);
-        z1 = std::min(z1, farZ + margin);
-    }
-    nx_ = static_cast<int>(std::ceil((x1 - x0_) / kCell));
-    nz_ = static_cast<int>(std::ceil((z1 - z0_) / kCell));
+
+    sentGrid = 0;
+    const auto reply = rattle::exchange(to.bytes);
+    rattle::Reader from(reply);
+    if (from.word() != id_)
+        throw std::runtime_error("The Rattle worker built another grid");
+    x0_ = from.real();
+    z0_ = from.real();
+    nx_ = static_cast<int>(from.below(1 << 15));
+    nz_ = static_cast<int>(from.below(1 << 15));
+    const std::size_t floors = from.count();
     const auto cells = static_cast<std::size_t>(nx_) * static_cast<std::size_t>(nz_);
+    std::vector<std::uint8_t> layers(cells);
+    std::size_t sum{};
+    for (auto &count : layers) {
+        count = from.byte();
+        sum += count;
+        if (count > kLayers)
+            throw std::runtime_error("Too many floors in a grid from the Rattle worker");
+    }
+    if (sum != floors)
+        throw std::runtime_error("Wrong number of floors in a grid from the Rattle worker");
     std::array<float, kLayers> none;
     none.fill(kNone);
     heights_.assign(cells, none);
-    clearance_.resize(cells);
+    clearance_.assign(cells, {});
+    for (std::size_t cell = 0; cell < cells; ++cell)
+        for (int layer = 0; layer < layers[cell]; ++layer)
+            heights_[cell][layer] = from.real();
+    for (std::size_t cell = 0; cell < cells; ++cell)
+        for (int layer = 0; layer < layers[cell]; ++layer)
+            clearance_[cell][layer] = from.byte();
+    from.finish();
+    sentGrid = id_;
+}
 
-    // Every cell gets the list of the boxes near it.
-    std::vector<std::vector<std::uint32_t>> near(cells);
-    for (std::size_t i = 0; i < scene.firstMovingBox; ++i) {
-        if (std::ranges::find(scene.doorColliders, i) != scene.doorColliders.end())
-            continue;
-        const Box &b = scene.collision[i];
-        const int ax = std::max(0, static_cast<int>((b.lo.x - kClearanceRange - x0_) / kCell)),
-                  bx = std::min(nx_ - 1, static_cast<int>((b.hi.x + kClearanceRange - x0_) / kCell));
-        const int az = std::max(0, static_cast<int>((b.lo.z - kClearanceRange - z0_) / kCell)),
-                  bz = std::min(nz_ - 1, static_cast<int>((b.hi.z + kClearanceRange - z0_) / kCell));
-        for (int z = az; z <= bz; ++z)
-            for (int x = ax; x <= bx; ++x)
-                near[static_cast<std::size_t>(z * nx_ + x)].push_back(static_cast<std::uint32_t>(i));
-    }
+std::vector<Vec3> Navigation::route(Vec3 from, Vec3 to, float radius) const {
+    const std::scoped_lock lock(gridAccess);
+    send();
+    rattle::Writer query(rattle::Request::Route);
+    query.word(id_);
+    query.vector(from);
+    query.vector(to);
+    query.real(radius);
+    const auto reply = rattle::exchange(query.bytes);
+    rattle::Reader answer(reply);
+    std::vector<Vec3> way(answer.count(3));
+    for (Vec3 &point : way)
+        point = answer.vector();
+    answer.finish();
+    return way;
+}
 
-    std::vector<float> floors;
-    for (int z = 0; z < nz_; ++z)
-        for (int x = 0; x < nx_; ++x) {
-            const auto cell = static_cast<std::size_t>(z * nx_ + x);
-            const float cx = x0_ + (float(x) + .5f) * kCell, cz = z0_ + (float(z) + .5f) * kCell;
-            floors.clear();
-            for (const std::uint32_t id : near[cell]) {
-                // The top of a box under the middle of the cell is a floor if nothing stands on it.
-                const Box &b = scene.collision[id];
-                const float h = b.hi.y;
-                if (cx < b.lo.x || cx > b.hi.x || cz < b.lo.z || cz > b.hi.z || h < kLowest || h > kHighest)
-                    continue;
-                if (currentLayout >= LayoutVersion::Storeys) {
-                    const int r = sectorAt({cx, h + .25f, cz});
-                    if (!sectors[r].contains(cx, cz) || h > sectors[r].roof - 1.f || h < sectors[r].base - 2.6f)
-                        continue;
-                }
-                const bool blocked = std::ranges::any_of(near[cell], [&](std::uint32_t other) {
-                    const Box &o = scene.collision[other];
-                    return o.lo.x < cx + kRadius && o.hi.x > cx - kRadius && o.lo.z < cz + kRadius &&
-                           o.hi.z > cz - kRadius && o.lo.y < h + kHeadroom && o.hi.y > h + kKnee;
-                });
-                if (!blocked && std::ranges::none_of(floors, [&](float f) { return std::abs(f - h) < .05f; }))
-                    floors.push_back(h);
-            }
-            // Of floors within knee height of one another only the top one counts: the others lie under a low step.
-            std::ranges::sort(floors);
-            std::size_t layers = 0;
-            for (std::size_t i = 0; i < floors.size() && layers < kLayers; ++i)
-                if (i + 1 == floors.size() || floors[i + 1] > floors[i] + kKnee) {
-                    const float h = floors[i];
-                    float space = kClearanceRange;
-                    for (auto id : near[cell]) {
-                        const Box &box = scene.collision[id];
-                        if (box.lo.y < h + kHeadroom && box.hi.y > h + kKnee)
-                            space = std::min(space, std::max({box.lo.x - cx, cx - box.hi.x,
-                                                            box.lo.z - cz, cz - box.hi.z, 0.f}));
-                    }
-                    clearance_[cell][layers] = static_cast<std::uint8_t>(space * 100);
-                    heights_[cell][layers++] = h;
-                }
-        }
+// Gives the worker this grid again if it has another one by now.
+void Navigation::send() const {
+    if (sentGrid == id_)
+        return;
+    rattle::Writer to(rattle::Request::Grid);
+    std::size_t floors{};
+    for (const auto &cell : heights_)
+        floors += static_cast<std::size_t>(std::ranges::count_if(cell, [](float h) { return h != kNone; }));
+    to.bytes.reserve(64 + heights_.size() + 5 * floors);
+    to.word(id_);
+    to.real(x0_);
+    to.real(z0_);
+    to.number(nx_);
+    to.number(nz_);
+    to.number(floors);
+    for (const auto &cell : heights_)
+        to.byte(static_cast<std::uint8_t>(std::ranges::count_if(cell, [](float h) { return h != kNone; })));
+    for (const auto &cell : heights_)
+        for (const float h : cell)
+            if (h != kNone)
+                to.real(h);
+    for (std::size_t cell = 0; cell < heights_.size(); ++cell)
+        for (int layer = 0; layer < kLayers; ++layer)
+            if (heights_[cell][layer] != kNone)
+                to.byte(clearance_[cell][layer]);
+    sentGrid = 0;
+    rattle::Reader(rattle::exchange(to.bytes)).finish();
+    sentGrid = id_;
 }
 
 int Navigation::cellAt(float x, float z) const {
@@ -184,53 +193,4 @@ bool Navigation::walkable(Vec3 a, Vec3 b, float radius) const {
         at = neighbour(at, dx, dz, radius);
     }
     return at >= 0 && at / kLayers == cellAt(b.x, b.z) && std::abs(centre(at).y - b.y) <= kStep + .05f;
-}
-
-std::vector<Vec3> Navigation::search(Vec3 from, Vec3 to, float radius) const {
-    const Node start = nodeAt(from, 1.5f, radius), goal = nodeAt(to, 1.5f, radius);
-    if (start < 0 || goal < 0)
-        return {};
-    ++search_;
-    const Vec3 target = centre(goal);
-    const auto estimate = [&](Node node) {
-        const Vec3 d = centre(node) - target;
-        const float ax = std::abs(d.x), az = std::abs(d.z);
-        return std::max(ax, az) + .41421f * std::min(ax, az);
-    };
-    using Entry = std::pair<float, Node>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
-    const auto visit = [&](Node node, Node parent, float cost) {
-        const auto i = static_cast<std::size_t>(node);
-        if (mark_[i] == search_ && cost_[i] <= cost)
-            return;
-        mark_[i] = search_;
-        cost_[i] = cost;
-        parent_[i] = parent;
-        open.emplace(cost + estimate(node), node);
-    };
-    visit(start, -1, 0);
-    for (int expansions = 0; !open.empty() && expansions < kMaxExpansions; ++expansions) {
-        const auto [priority, node] = open.top();
-        open.pop();
-        const float cost = cost_[static_cast<std::size_t>(node)];
-        if (priority > cost + estimate(node) + .001f)
-            continue; // a cheaper way to this node was found after it was queued
-        if (node == goal) {
-            std::vector<Vec3> way;
-            for (Node at = goal; at != start; at = parent_[static_cast<std::size_t>(at)])
-                way.push_back(centre(at));
-            std::ranges::reverse(way);
-            return way;
-        }
-        for (int dz = -1; dz <= 1; ++dz)
-            for (int dx = -1; dx <= 1; ++dx) {
-                if (!dx && !dz)
-                    continue;
-                if (dx && dz && (neighbour(node, dx, 0, radius) < 0 || neighbour(node, 0, dz, radius) < 0))
-                    continue;
-                if (const Node next = neighbour(node, dx, dz, radius); next >= 0)
-                    visit(next, node, cost + kCell * (dx && dz ? 1.41421f : 1.f));
-            }
-    }
-    return {};
 }

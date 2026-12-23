@@ -1,5 +1,5 @@
-//! Wall reliefs, ceiling beams and floor insets, as in the game's `RoomFacades.cpp`. They have no
-//! obstacles. Coordinates are local to a frame on the finished floor, wall or ceiling.
+//! Wall reliefs, ceiling beams and floor insets. They have no obstacles. Coordinates are local to a
+//! frame on the finished floor, wall or ceiling.
 
 use crate::canvas::{Brush, Canvas, Frame, finish};
 use crate::dress::{Relief, Room};
@@ -426,7 +426,7 @@ pub fn dress(to: &mut Canvas, room: &Room<'_>, relief: &Relief) {
     // The whole wall behind an entrance's exhibit stays bare, side lights included.
     let west = s.level == stage::FOUNDRY || s.level == stage::CITADEL;
     for wall in s.perimeter() {
-        if relief.entrance && wall.along_x != west && wall.inward > 0.0 {
+        if room.entrance() && wall.along_x != west && wall.inward > 0.0 {
             continue;
         }
         dress_wall(to, room, relief.visible, &wall, &mut index, &mut lights);
@@ -437,7 +437,7 @@ pub fn dress(to: &mut Canvas, room: &Room<'_>, relief: &Relief) {
     for i in 0..s.plots {
         let plot = if s.plots > 1 { s.hall_plots[i] } else { s.hall() };
         ceiling_beams(to, s, plot);
-        if relief.insets && !relief.entrance && s.plots == 1 {
+        if relief.insets && !room.entrance() && s.plots == 1 {
             floor_insets(to, room.id, s, plot);
         }
     }

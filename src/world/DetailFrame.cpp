@@ -86,3 +86,9 @@ void DetailFrame::ring(Finish m, Vec3 p, float radius, float width, int sides) c
 void DetailFrame::model(std::string_view name, Vec3 offset, Vec3 albedo) const {
     b.model(name, offset, albedo, {.origin = f.origin, .x = f.u, .z = f.n});
 }
+
+void DetailFrame::statue(std::string_view name) const {
+    animate([](float, Vec3, float) { return Placement{}; }, {});
+    model(name);
+    still();
+}

@@ -2,7 +2,6 @@
 #include "levels/authored/Rooms.h"
 #include "game/ai/Garrison.h"
 #include "levels/authored/SceneryMotion.h"
-#include "world/DetailFrame.h"
 
 #include <cmath>
 

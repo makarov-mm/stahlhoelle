@@ -17,7 +17,7 @@ struct Options {
     std::filesystem::path capture; // base filename for the last frame of each view
     std::optional<unsigned> seed;
     std::vector<CaptureCamera> cameras;
-    bool benchmark{}, checkCampaign{}, checkDeathmatch{}, rattle{};
+    bool benchmark{}, checkCampaign{}, checkDeathmatch{};
     std::optional<Language> language;
     std::optional<int> captureUiScale;
     enum class MenuPage { Main, Pause, Modes, Records, Settings, Calendar, Controls };

@@ -33,21 +33,23 @@ pub mod finish {
     pub const DAWN: u32 = 29;
     pub const STARFIELD: u32 = 30;
     pub const ARC: u32 = 32;
+    pub const BRICK: u32 = 33;
     pub const SOOT: u32 = 34;
     pub const PLANKS: u32 = 35;
     pub const TIMBER: u32 = 36;
     pub const RUST: u32 = 37;
+    pub const COBBLE: u32 = 38;
     pub const PLASTER: u32 = 39;
-    pub const EMBER: u32 = 41;
-    pub const SANDSTONE: u32 = 42;
-    pub const MARBLE: u32 = 43;
-    pub const MOSSY: u32 = 44;
-    pub const GOLD: u32 = 45;
-    pub const LAVA: u32 = 46;
-    pub const SNOW: u32 = 47;
-    pub const ICE: u32 = 48;
-    pub const BASALT: u32 = 49;
-    pub const COUNT: usize = 53;
+    pub const EMBER: u32 = 40;
+    pub const SANDSTONE: u32 = 41;
+    pub const MARBLE: u32 = 42;
+    pub const MOSSY: u32 = 43;
+    pub const GOLD: u32 = 44;
+    pub const LAVA: u32 = 45;
+    pub const SNOW: u32 = 46;
+    pub const ICE: u32 = 47;
+    pub const BASALT: u32 = 48;
+    pub const FLESH: u32 = 49;
 }
 
 /// What a plaque says.

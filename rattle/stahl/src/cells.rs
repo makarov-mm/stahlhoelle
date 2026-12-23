@@ -1,5 +1,5 @@
 //! Building plots on a level's grid. A set lists its cells by column and then by row, which is
-//! the order of the game's `std::set<Cell>` and so decides which cell gets which draw.
+//! what decides which cell gets which draw.
 
 use crate::geometry::Rect;
 

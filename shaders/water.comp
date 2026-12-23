@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "shared.h"
 layout(local_size_x=8,local_size_y=8) in;
-FRAME_INPUT uniform Inputs { FrameConstants frame; };
+layout(push_constant) uniform Inputs { FrameConstants frame; };
 layout(set=0,binding=kBindingWaves,std430) buffer Waves { vec2 cells[]; };
 const ivec2 size=ivec2(kWaveX,kWaveZ);
 int waveCellIndex(ivec2 p) { p=clamp(p,ivec2(0),size-1); return p.x+p.y*size.x; }

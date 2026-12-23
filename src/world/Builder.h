@@ -55,7 +55,6 @@ enum Finish {
     Rust,
     Cobble,
     Plaster,
-    Sky,
     Ember,
     Sandstone,
     Marble,
@@ -152,10 +151,11 @@ struct Trim {
     WallRecess recess{};
 };
 // Ceiling with beams and the four walls with their door openings; the beams may rest on pilasters.
+// In a room with a bay, the walls follow its outline and there are no beams.
 void enclosure(Builder &, int room, bool pilasters = true, const Trim &trim = {});
 // The enclosure on a plain floor slab.
 void shell(Builder &, int room, Finish floor, bool pilasters = true, const Trim &trim = {});
-// Floor slab of `room` around a rectangular pit.
+// Floor slab of `room` around a rectangular pit in its hall.
 void floorAround(Builder &, int room, Finish floor, float x0, float x1, float z0, float z1);
 // The inner half of one wall of `room` from `base` up to the ceiling, with door openings.
 void wall(Builder &, int room, Side side, float base, Finish finish = Wall);
@@ -174,34 +174,20 @@ void crate(Builder &, Vec3 base, Vec3 size, Finish body = Copper);
 void barrel(Builder &, Vec3 base, Finish body = Crimson);
 // A loose crate that can be pushed about.
 void looseCrate(Builder &, Vec3 base, float side, float height);
-// Only the geometry of a barrel.
-void barrelParts(Builder &, Vec3 base, Finish body);
-inline constexpr float kBarrelHeight = 1.15f;
 void ball(Builder &, Finish f, Vec3 centre, float radius);
-void pillar(Builder &, Vec3 base, float width, float top, Vec3 face, Finish strip, Vec3 glow);
-// Concrete barrier one metre high with a hazard band.
-void barrier(Builder &, Vec3 base, bool alongX, float length);
 // Solid steps climbing along the axis `dir` from `foot`, the middle of the lowest edge.
 void steps(Builder &, Vec3 foot, Vec3 dir, int count, float width, Finish f = Walkway);
 // Handrail between two points of a deck, along X or Z.
 void railing(Builder &, Vec3 a, Vec3 b);
-// Raised deck with its top at `top`, on posts down to `ground`.
-void deck(Builder &, float x0, float x1, float z0, float z1, float top, float ground);
 // Climbs towards -Z onto a deck 3.15 m above `foot`; the edge of that deck lies 0.48 m behind the foot.
 void ladder(Builder &, Vec3 foot);
+// A platform that goes up, or `slide` metres along X.
+void freightLift(Builder &, Vec3 base, float slide);
 // Strip light hung at `p` from a ceiling at `roof`.
 void hangingLamp(Builder &, Vec3 p, float roof, bool alongX, Finish tube, Vec3 rgb, bool flicker = false);
-// Vertical strip light on the surface that `face` lies on.
-void wallLamp(Builder &, const Frame &face, float along, float y, Finish tube, Vec3 rgb);
 // Equipment cabinet 1 m wide and 2.3 m tall with indicator strips; the frame stands at the middle of its footprint.
 void rack(Builder &, const Frame &front);
 // Desk 2.2 m wide with a display; the operator stands in front of it.
 void desk(Builder &, const Frame &front, Finish display);
-// Pipes along a wall between two positions.
-void pipes(Builder &, const Frame &wall, float from, float to, float y, int count);
 // Wall fan facing -Z.
 void blower(Builder &, Vec3 hub, float radius);
-// Freight container 6.1 m long.
-void container(Builder &, Vec3 base, bool alongX, Finish body);
-// Tiled lining of a pit in the deck, `bottom` being its floor, with water up to `surface`.
-void basin(Builder &, float x0, float x1, float z0, float z1, float bottom, float surface);

@@ -169,8 +169,7 @@ fn sides(part: Rect) -> [Wall; 4] {
 
 #[derive(Clone, Copy)]
 pub struct Sector {
-    /// A `Chamber`, or `AUTHORED` or `STAIRWELL`.
-    pub label: u32,
+    /// A `chamber`.
     pub style: u32,
     pub outline: Rect,
     pub roof: f32,
@@ -184,13 +183,9 @@ pub struct Sector {
     pub stairwell: bool,
 }
 
-pub const AUTHORED: u32 = 100;
-pub const STAIRWELL: u32 = 200;
-
 impl Sector {
-    pub fn new(label: u32, style: u32, outline: Rect, roof: f32, level: usize) -> Sector {
+    pub fn new(style: u32, outline: Rect, roof: f32, level: usize) -> Sector {
         Sector {
-            label,
             style,
             outline,
             roof,

@@ -17,7 +17,7 @@ int rowLength(int row) { return int(hud.lengths[row/4][row%4]); }
 // Whether dot `g` of text row `row` is inked. A character takes eight dots, the eighth being the gap.
 bool inked(ivec2 g,int row) {
     // Unsigned bounds also reject negative neighbours. Keep the repeated glyph lookup
-    // compact when the Metal compiler inlines it for every edge of every text row.
+    // compact, as compilers inline it for every edge of every text row.
     uvec2 dotPos=uvec2(g);
     uint column=dotPos.x%8u;
     if(any(greaterThanEqual(uvec3(dotPos,column),uvec3(uint(rowLength(row))*8u,7u,7u))))return false;

@@ -66,20 +66,6 @@ namespace {
             }
         };
 
-        if (currentLayout < LayoutVersion::Storeys) {
-            std::ranges::sort(openings, {}, &Opening::u);
-            float from = -half;
-
-            for (const auto &op : openings) {
-                slab(from, op.u - doorHalfWidth, base, s.roof);
-                slab(op.u - doorHalfWidth, op.u + doorHalfWidth, op.y1, s.roof);
-                from = op.u + doorHalfWidth;
-            }
-
-            slab(from, half, base, s.roof);
-            return;
-        }
-
         std::vector cuts{-half, half};
 
         for (const auto &op : openings) {
@@ -109,25 +95,36 @@ namespace {
         }
     }
 
-    void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
-        const Sector &s = sectors[room];
-        const auto hall = s.hall(), bay = s.bay;
+    void ceiling(Builder &b, const RoomRect &part, float roof, Finish finish) {
+        const auto c = part.centre();
+        b.box(finish, {c.x, roof + .22f, c.z}, {part.x1 - part.x0, .44f, part.z1 - part.z0}, true);
+    }
 
-        for (const RoomRect &part : {hall, bay}) {
-            const auto c = part.centre();
-            b.box(floor, {c.x, s.base - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
-            b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {part.x1 - part.x0, .44f, part.z1 - part.z0}, true);
-        }
+    // A wall along every run of the room's outline.
+    void outerWalls(Builder &b, int room, Finish finish) {
+        const Sector &s = sectors[room];
 
         const auto edge = [&](bool alongX, float plane, float from, float to, float inward) {
             if (to <= from)
                 return;
             const float mid = (from + to) * .5f, inner = plane + wallThickness * inward;
             const auto face = alongX ? facing({mid, 0, inner}, {0, 0, inward}) : facing({inner, 0, mid}, {inward, 0, 0});
-            wall_span(b, room, face, alongX, (to - from) * .5f, s.base - .68f, trim.wall);
+            wall_span(b, room, face, alongX, (to - from) * .5f, s.base - .68f, finish);
         };
 
         s.perimeter(edge);
+    }
+
+    void compoundShell(Builder &b, int room, Finish floor, const Trim &trim) {
+        const Sector &s = sectors[room];
+
+        for (const RoomRect &part : {s.hall(), s.bay}) {
+            const auto c = part.centre();
+            b.box(floor, {c.x, s.base - .34f, c.z}, {part.x1 - part.x0, .68f, part.z1 - part.z0}, true);
+            ceiling(b, part, s.roof, trim.ceiling);
+        }
+
+        outerWalls(b, room, trim.wall);
     }
 }
 
@@ -140,6 +137,12 @@ void wall(Builder &b, int room, Side side, float base, Finish finish) {
 
 void enclosure(Builder &b, int room, bool pilasters, const Trim &trim) {
     const Sector &s = sectors[room];
+    if (s.compound()) {
+        for (const RoomRect &part : {s.hall(), s.bay})
+            ceiling(b, part, s.roof, trim.ceiling);
+        outerWalls(b, room, trim.wall);
+        return;
+    }
     const Vec3 c = s.centre();
     const float w = s.x1 - s.x0, d = s.z1 - s.z0;
     b.box(trim.ceiling, {c.x, s.roof + .22f, c.z}, {w, .44f, d}, true);
@@ -215,13 +218,16 @@ void shell(Builder &b, int room, Finish floor, bool pilasters, const Trim &trim)
 
 void floorAround(Builder &b, int room, Finish floor, float x0, float x1, float z0, float z1) {
     const Sector &s = sectors[room];
+    const RoomRect hall = s.hall();
     const auto slab = [&](float ax, float bx, float az, float bz) {
         b.box(floor, {(ax + bx) * .5f, s.base - .34f, (az + bz) * .5f}, {bx - ax, .68f, bz - az}, true);
     };
-    slab(s.x0, s.x1, s.z0, z0);
-    slab(s.x0, s.x1, z1, s.z1);
-    slab(s.x0, x0, z0, z1);
-    slab(x1, s.x1, z0, z1);
+    slab(hall.x0, hall.x1, hall.z0, z0);
+    slab(hall.x0, hall.x1, z1, hall.z1);
+    slab(hall.x0, x0, z0, z1);
+    slab(x1, hall.x1, z0, z1);
+    if (s.compound())
+        slab(s.bay.x0, s.bay.x1, s.bay.z0, s.bay.z1);
 }
 
 void label(Builder &b, std::string_view text, Vec3 centre, Vec3 n, float pixel, Finish f) {
@@ -299,15 +305,8 @@ void crate(Builder &b, Vec3 base, Vec3 size, Finish body) {
     }
 }
 
-void barrelParts(Builder &b, Vec3 base, Finish body) {
-    b.tube(body, base, base + Vec3{0, kBarrelHeight, 0}, .42f, 28);
-    for (const float y : {.14f, .575f, 1.01f})
-        b.tube(Iron, base + Vec3{0, y - .035f, 0}, base + Vec3{0, y + .035f, 0}, .445f, 28);
-    b.tube(Black, base + Vec3{0, kBarrelHeight, 0}, base + Vec3{0, kBarrelHeight + .012f, 0}, .33f, 28);
-}
-
 void barrel(Builder &b, Vec3 base, Finish body) {
-    b.scene.props.push_back({body == Crimson ? Prop::Kind::Fuel : Prop::Kind::Drum, base, .42f, kBarrelHeight});
+    b.scene.props.push_back({body == Crimson ? Prop::Kind::Fuel : Prop::Kind::Drum, base, .42f, 1.15f});
 }
 
 void looseCrate(Builder &b, Vec3 base, float side, float height) {
@@ -331,23 +330,6 @@ void ball(Builder &b, Finish f, Vec3 centre, float r) {
         }
 }
 
-void pillar(Builder &b, Vec3 base, float width, float top, Vec3 face, Finish strip, Vec3 glow) {
-    const float height = top - base.y;
-    b.box(Wall, base + Vec3{0, height * .5f, 0}, {width, height, width}, true);
-    b.box(Iron, base + Vec3{0, .3f, 0}, {width + .16f, .6f, width + .16f});
-    b.box(Iron, base + Vec3{0, height - .25f, 0}, {width + .2f, .5f, width + .2f});
-    wallLamp(b, facing(base + face * (width * .5f), face), 0, 3.f, strip, glow);
-}
-
-void barrier(Builder &b, Vec3 base, bool alongX, float length) {
-    const auto size = [&](float width, float height) {
-        return alongX ? Vec3{length, height, width} : Vec3{width, height, length};
-    };
-    b.box(Wall, base + Vec3{0, .225f, 0}, size(.62f, .45f), true);
-    b.box(Wall, base + Vec3{0, .725f, 0}, size(.32f, .55f), true);
-    b.box(Stripe, base + Vec3{0, 1.02f, 0}, size(.34f, .04f));
-}
-
 void steps(Builder &b, Vec3 foot, Vec3 dir, int count, float width, Finish f) {
     constexpr float rise = .2f, run = .32f;
     for (int i = 0; i < count; ++i) {
@@ -368,24 +350,6 @@ void railing(Builder &b, Vec3 a, Vec3 c) {
             {std::max(a.x, c.x) + .05f, a.y + 1.f, std::max(a.z, c.z) + .05f});
 }
 
-void deck(Builder &b, float x0, float x1, float z0, float z1, float top, float ground) {
-    const Vec3 c{(x0 + x1) * .5f, top - .15f, (z0 + z1) * .5f};
-    b.box(Walkway, c, {x1 - x0, .3f, z1 - z0}, true);
-    b.box(Iron, c - Vec3{0, .23f, 0}, {x1 - x0 - .1f, .16f, z1 - z0 - .1f});
-    // Posts around the edge, at most five metres apart.
-    const int nx = std::max(2, static_cast<int>(std::ceil((x1 - x0) / 5.f)) + 1);
-    const int nz = std::max(2, static_cast<int>(std::ceil((z1 - z0) / 5.f)) + 1);
-    // std::lerp would round differently from the Rattle worker in some standard libraries.
-    const auto between = [](float a, float c, int i, int count) { return a + (c - a) * (float(i) / float(count - 1)); };
-    for (int i = 0; i < nx; ++i)
-        for (int j = 0; j < nz; ++j) {
-            if (i > 0 && i < nx - 1 && j > 0 && j < nz - 1)
-                continue;
-            const Vec3 p{between(x0 + .3f, x1 - .3f, i, nx), ground, between(z0 + .3f, z1 - .3f, j, nz)};
-            b.box(Iron, p + Vec3{0, (top - .3f - ground) * .5f, 0}, {.2f, top - .3f - ground, .2f}, true);
-        }
-}
-
 void ladder(Builder &b, Vec3 foot) {
     b.scene.ladders.push_back(foot);
     for (const float dx : {-.40f, .40f})
@@ -394,6 +358,15 @@ void ladder(Builder &b, Vec3 foot) {
         const float y = .20f + float(j) * .29f;
         b.tube(Pearl, foot + Vec3{-.40f, y, -.32f}, foot + Vec3{.40f, y, -.32f}, .045f);
     }
+}
+
+void freightLift(Builder &b, Vec3 base, float slide) {
+    const auto index = static_cast<unsigned>(b.scene.lifts.size());
+    b.scene.lifts.push_back({b.scene.collision.size(), base.y, 0, 0, slide, base.x, 0, 0});
+    b.group(b.room, Motion::Lift, -1, index);
+    b.box(Walkway, base + Vec3{0, .10f, 0}, {2.8f, .2f, 2.8f}, true);
+    b.box(Stripe, base + Vec3{0, .19f, 1.34f}, {2.8f, .04f, .1f});
+    b.group(b.room);
 }
 
 void hangingLamp(Builder &b, Vec3 p, float roof, bool alongX, Finish tube, Vec3 rgb, bool flicker) {
@@ -407,12 +380,6 @@ void hangingLamp(Builder &b, Vec3 p, float roof, bool alongX, Finish tube, Vec3 
         b.tube(Iron, top, {top.x, roof, top.z}, .03f, 6);
     }
     b.light(p - Vec3{0, .34f, 0}, rgb, .4f, flicker);
-}
-
-void wallLamp(Builder &b, const Frame &face, float along, float y, Finish tube, Vec3 rgb) {
-    b.box(Gunmetal, face.at(along, y, .06f), face.size(.42f, 1.9f, .12f));
-    b.box(tube, face.at(along, y, .14f), face.size(.2f, 1.6f, .06f));
-    b.light(face.at(along, y, .62f), rgb, .35f);
 }
 
 void rack(Builder &b, const Frame &front) {
@@ -459,15 +426,6 @@ void desk(Builder &b, const Frame &front, Finish display) {
     b.box(Pearl, front.at(0, .92f, .2f), front.size(1.2f, .03f, .3f));
 }
 
-void pipes(Builder &b, const Frame &wall, float from, float to, float y, int count) {
-    for (int i = 0; i < count; ++i) {
-        const float height = y + float(i) * .52f;
-        b.tube(i % 2 ? Copper : Iron, wall.at(from, height, .24f), wall.at(to, height, .24f), .16f);
-        for (float t = from + 1.2f; t < to; t += 3.2f)
-            b.tube(Iron, wall.at(t, height, .24f), wall.at(t + .14f, height, .24f), .22f);
-    }
-}
-
 void blower(Builder &b, Vec3 c, float radius) {
     const int room = b.room;
     const auto ring = [&](Finish finish, Vec3 centre, float r, float width) {
@@ -495,33 +453,4 @@ void blower(Builder &b, Vec3 c, float radius) {
     for (const float j : {-1.f, 1.f})
         b.tube(Black, c + Vec3{j * radius * .83f, -radius * .7f, -.24f},
                c + Vec3{-j * radius * .83f, radius * .7f, -.24f}, .027f, 6);
-}
-
-void container(Builder &b, Vec3 base, bool alongX, Finish body) {
-    const Frame f = facing(base, alongX ? Vec3{0, 0, 1} : Vec3{1, 0, 0}); // `u` is the long axis
-    b.box(body, f.at(0, 1.3f, 0), f.size(6.1f, 2.6f, 2.44f), true);
-    for (const float side : {-1.f, 1.f}) {
-        for (int k = -5; k <= 5; ++k)
-            b.box(body, f.at(float(k) * .52f, 1.3f, side * 1.235f), f.size(.14f, 2.3f, .06f));
-        for (const float y : {.08f, 2.52f})
-            b.box(Iron, f.at(0, y, side * 1.2f), f.size(6.16f, .16f, .1f));
-        for (const float y : {.3f, 2.3f})
-            b.tube(Pearl, f.at(side * 3.08f, y, -.9f), f.at(side * 3.08f, y, .9f), .03f, 6);
-        for (const float z : {-.35f, .35f})
-            b.tube(Pearl, f.at(side * 3.08f, .15f, z), f.at(side * 3.08f, 2.45f, z), .03f, 6);
-    }
-}
-
-void basin(Builder &b, float x0, float x1, float z0, float z1, float bottom, float surface) {
-    const Vec3 c{(x0 + x1) * .5f, surface, (z0 + z1) * .5f};
-    b.scene.pools.push_back({b.room, c, (x1 - x0) * .5f, (z1 - z0) * .5f});
-    b.box(BasinTile, {c.x, bottom - .1f, c.z}, {x1 - x0, .2f, z1 - z0}, true);
-    constexpr float lining = .1f;
-    const float rim = sectors[b.room].base;
-    const float height = rim - bottom, middle = (rim + bottom) * .5f;
-    for (const float x : {x0 + lining * .5f, x1 - lining * .5f})
-        b.box(BasinTile, {x, middle, c.z}, {lining, height, z1 - z0}, true);
-    for (const float z : {z0 + lining * .5f, z1 - lining * .5f})
-        b.box(BasinTile, {c.x, middle, z}, {x1 - x0, height, lining}, true);
-    b.quad(Water, {x0, surface, z0}, {x0, surface, z1}, {x1, surface, z1}, {x1, surface, z0});
 }

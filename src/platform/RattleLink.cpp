@@ -1,7 +1,6 @@
 #include "platform/RattleLink.h"
 
 #include <bit>
-#include <print>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -9,31 +8,10 @@
 namespace rattle {
     namespace {
         Exchange worker;
-        bool compareOnly{};
-        std::size_t campaigns{}, grids{}, rooms{}, routes{};
-    } // namespace
-
-    void enable(Exchange exchange, bool check) {
-        worker = std::move(exchange);
-        compareOnly = check;
-        campaigns = grids = rooms = routes = 0;
     }
 
-    bool enabled() { return static_cast<bool>(worker); }
-    bool checking() { return compareOnly; }
+    void connect(Exchange exchange) { worker = std::move(exchange); }
     Bytes exchange(std::span<const std::uint8_t> request) { return worker(request); }
-
-    void campaignAgreed() { ++campaigns; }
-    void gridAgreed() { ++grids; }
-    void roomAgreed() { ++rooms; }
-    void routeAgreed() { ++routes; }
-
-    void report() {
-        if (!campaigns || !grids || !rooms || !routes)
-            throw std::logic_error("The check never exercised the Rattle worker");
-        std::println("Rattle matched the native code on {} campaigns, {} navigation grids, {} room plans and {} routes.",
-                     campaigns, grids, rooms, routes);
-    }
 
     Writer::Writer(Request kind) {
         word(kProtocol);
@@ -101,7 +79,4 @@ namespace rattle {
         if (!bytes_.empty())
             throw std::runtime_error("Extra bytes in a reply from the Rattle worker");
     }
-
-    bool same(float a, float b) { return std::bit_cast<std::uint32_t>(a) == std::bit_cast<std::uint32_t>(b); }
-    bool same(const Vec3 &a, const Vec3 &b) { return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z); }
 } // namespace rattle

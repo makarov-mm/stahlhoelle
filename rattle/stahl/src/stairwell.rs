@@ -1,4 +1,4 @@
-//! A stairwell between two storeys, as in the game's `Storeys.cpp`.
+//! A stairwell between two storeys.
 
 use crate::canvas::{Canvas, Text, finish};
 use crate::dress::{Palette, Room};
@@ -160,10 +160,10 @@ pub fn build(to: &mut Canvas, room: &Room<'_>) {
     let (s, p, c) = (room.s, room.p, room.s.centre());
     let y0 = s.base;
     let w = Well { y0, middle: y0 + STOREY * 0.5, y1: y0 + STOREY, c, turn: c.z + WELL_Z0 + RUN };
-    upper_floor(to, s, p, w);
-    half_landing(to, p, w);
-    flights(to, p, w);
-    balustrades(to, p, w);
+    upper_floor(to, s, &p, w);
+    half_landing(to, &p, w);
+    flights(to, &p, w);
+    balustrades(to, &p, w);
 
     let (south, north) = (wall_frame(s, SOUTH), wall_frame(s, NORTH));
     to.plaque(Text::LowerFloor, &south, y0 + 4.8, 0.12);

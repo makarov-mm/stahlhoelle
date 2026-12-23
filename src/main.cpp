@@ -1,11 +1,8 @@
 #include "app/CommandLine.h"
 #include "app/Game.h"
-#ifdef __APPLE__
-#include "platform/macos/Window.h"
-#else
 #include "platform/windows/Window.h"
-#include <shellapi.h>
-#endif
+
+#include <shellapi.h> // needs <windows.h>, which Window.h provides
 
 #include <cstdio>
 #include <exception>
@@ -19,7 +16,6 @@
 
 // A GUI process starts without usable standard streams. Send them to the console of the parent
 // process if there is one, keep redirections to files or pipes, and discard the output otherwise.
-#ifdef _WIN32
 namespace {
 void connectStandardStreams() {
     const bool console = AttachConsole(ATTACH_PARENT_PROCESS) != FALSE;
@@ -65,23 +61,3 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     return 0;
 }
-
-#else
-int main(int argc, char **argv) {
-    try {
-        std::vector<std::wstring> values;
-        std::vector<const wchar_t *> args;
-        for (int i = 0; i < argc; ++i)
-            values.push_back(widen(argv[i]));
-        for (const auto &value : values)
-            args.push_back(value.c_str());
-        run(parseOptions(args));
-        return 0;
-    } catch (const std::exception &error) {
-        std::println(stderr, "{}", error.what());
-        if (argc == 1)
-            showError(error.what());
-        return 1;
-    }
-}
-#endif

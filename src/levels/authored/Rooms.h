@@ -1,45 +1,23 @@
 #pragma once
-#include "core/Vec3.h"
+// Rooms and set pieces that are the same in every campaign. The Rattle worker plans the rest.
+#include "world/DetailFrame.h"
 
 #include <string_view>
 
-class Builder;
-struct DetailFrame;
+void buildIntake(Builder &);
+void buildIntakeLaboratory(Builder &);
+// The first rooms of the second to the sixth level.
+void buildEntrances(Builder &);
+// The shell of the first room of a level, with the exhibit behind one of its walls.
+void entranceShell(Builder &, int room, Finish floor, bool pilasters, Trim trim);
+void buildCastingFloor(Builder &, int room);
+void buildPumpHall(Builder &, int room, bool arena);
+void buildSidePump(Builder &, int room);
+// A lamp and a steaming pipe hung over the entrance of each level.
+void buildServiceRigs(Builder &);
 
 void buildIncubatorPod(const DetailFrame &pod, bool mature, std::string_view code, float landingOffset,
                        bool solidBody, float soundZ = 1.48f);
-void buildIntake(Builder &);
-void buildIntakeLaboratory(Builder &);
-void buildLoadingBay(Builder &);
-void buildReactor(Builder &);
-void buildCommandDeck(Builder &);
-void buildArmory(Builder &);
-void buildHangar(Builder &);
-void buildBarracks(Builder &);
-void buildGenerator(Builder &);
-void buildDepot(Builder &);
-void buildLaboratory(Builder &);
-void buildPumps(Builder &);
-void buildGateway(Builder &);
-void buildFoundry(Builder &); // the ten sectors of the second level
-void buildTemple(Builder &);  // the nine sectors of the third level
-void buildGlacier(Builder &); // the fourth level, a polar outpost
-void buildOrbital(Builder &); // the fifth, a station in orbit
-void buildInferno(Builder &); // the sixth level
 // The level-specific gate surrounds the rift in the XY plane.
 void riftGate(Builder &, Vec3 hub);
-
-void buildBaseWing(Builder &);
-void buildFoundryWing(Builder &);
-void buildTempleWing(Builder &);
-void buildGlacierWing(Builder &);
-void buildOrbitalWing(Builder &);
-void buildInfernoWing(Builder &);
-void buildReservoirWing(Builder &);
-void buildArchiveWing(Builder &);
-void buildCitadelWing(Builder &);
-void buildFoundryEntrance(Builder &);
-void buildTempleEntrance(Builder &);
-void buildGlacierEntrance(Builder &);
-void buildOrbitalEntrance(Builder &);
-void buildInfernoEntrance(Builder &);
+void buildSpikeRotor(Builder &, Vec3 floor, bool stone);

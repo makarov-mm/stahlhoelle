@@ -1,4 +1,5 @@
-//! The shells of rooms and the equipment that all levels share, as in the game's `Kit.cpp`.
+//! The shells of rooms and the equipment that all levels share. The game's `Kit.cpp` has some of it
+//! for the rooms that stay in C++.
 
 use crate::canvas::{Brush, Canvas, Frame, Pool, finish};
 use crate::dress::Room;
@@ -112,16 +113,33 @@ fn floor(to: &mut Canvas, room: &Room<'_>, part: Rect) {
     to.solid(room.p.floor, c.plus(0.0, room.s.base - 0.34, 0.0), vec3(part.x1 - part.x0, 0.68, part.z1 - part.z0));
 }
 
-fn ceiling(to: &mut Canvas, room: &Room<'_>, c: Vec3, width: f32, depth: f32) {
-    to.solid(room.p.wall, c.plus(0.0, room.s.roof + 0.22, 0.0), vec3(width, 0.44, depth));
+fn ceiling(to: &mut Canvas, room: &Room<'_>, part: Rect) {
+    let c = part.centre();
+    to.solid(room.p.wall, c.plus(0.0, room.s.roof + 0.22, 0.0), vec3(part.x1 - part.x0, 0.44, part.z1 - part.z0));
 }
 
-/// Four walls and a ceiling, whose beams cross the shorter span. As in the game, they stand off
-/// centre in a pool room with a bay.
+/// A wall along every run of the room's outline.
+fn outer_walls(to: &mut Canvas, room: &Room<'_>) {
+    for it in room.s.perimeter() {
+        if it.hi > it.lo {
+            wall(to, room, &face(&it, 0.0), (it.hi - it.lo) * 0.5);
+        }
+    }
+}
+
+/// The walls and the ceiling. Without a bay, beams cross the shorter span.
 pub fn enclosure(to: &mut Canvas, room: &Room<'_>) {
-    let (s, all, c) = (room.s, room.s.outline, room.s.centre());
+    let s = room.s;
+    if s.compound() {
+        for part in [s.hall(), s.bay] {
+            ceiling(to, room, part);
+        }
+        outer_walls(to, room);
+        return;
+    }
+    let (all, c) = (s.outline, s.centre());
     let (width, depth) = (all.x1 - all.x0, all.z1 - all.z0);
-    ceiling(to, room, c, width, depth);
+    ceiling(to, room, all);
     for side in [WEST, EAST, NORTH, SOUTH] {
         let half = 0.5 * if side.along_x { width } else { depth };
         wall(to, room, &wall_frame(s, side), half);
@@ -148,22 +166,21 @@ pub fn shell(to: &mut Canvas, room: &Room<'_>) {
     }
     for part in [s.hall(), s.bay] {
         floor(to, room, part);
-        ceiling(to, room, part.centre(), part.x1 - part.x0, part.z1 - part.z0);
+        ceiling(to, room, part);
     }
-    for it in s.perimeter() {
-        if it.hi > it.lo {
-            wall(to, room, &face(&it, 0.0), (it.hi - it.lo) * 0.5);
-        }
-    }
+    outer_walls(to, room);
 }
 
-/// Floor slabs around a pit.
+/// Floor slabs around a pit in the hall.
 pub fn floor_around(to: &mut Canvas, room: &Room<'_>, pit: Rect) {
-    let all = room.s.outline;
-    floor(to, room, Rect { x0: all.x0, x1: all.x1, z0: all.z0, z1: pit.z0 });
-    floor(to, room, Rect { x0: all.x0, x1: all.x1, z0: pit.z1, z1: all.z1 });
-    floor(to, room, Rect { x0: all.x0, x1: pit.x0, z0: pit.z0, z1: pit.z1 });
-    floor(to, room, Rect { x0: pit.x1, x1: all.x1, z0: pit.z0, z1: pit.z1 });
+    let hall = room.s.hall();
+    floor(to, room, Rect { x0: hall.x0, x1: hall.x1, z0: hall.z0, z1: pit.z0 });
+    floor(to, room, Rect { x0: hall.x0, x1: hall.x1, z0: pit.z1, z1: hall.z1 });
+    floor(to, room, Rect { x0: hall.x0, x1: pit.x0, z0: pit.z0, z1: pit.z1 });
+    floor(to, room, Rect { x0: pit.x1, x1: hall.x1, z0: pit.z0, z1: pit.z1 });
+    if room.s.compound() {
+        floor(to, room, room.s.bay);
+    }
 }
 
 /// The tiled lining of a pit, with water in it.

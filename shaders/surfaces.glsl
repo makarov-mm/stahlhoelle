@@ -176,29 +176,6 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
         float glow=1.-smoothstep(.34,.56,crust);
         return vec3(9.,1.9,.22)*glow*glow*(.8+.2*sin(t*1.7+q.x*3.))+vec3(.5,.06,.01)*(1.-glow);
     }
-    if(m==kSky){
-        float lift=clamp(d.y,0.,1.);
-        vec2 over=d.xz/max(d.y,.05)*.35+frame.effects.x*vec2(.004,.002);
-        float cloud=noise3(vec3(over,1.))*.6+noise3(vec3(over*2.7,2.))*.4;
-        if(p.z>kInfernoZ){
-            // Smoke lit from below by the fires of the plain.
-            vec3 glare=mix(vec3(1.25,.24,.04),vec3(.14,.012,.01),smoothstep(0.,.6,lift));
-            return mix(glare,vec3(.035,.012,.01),smoothstep(.4,.75,cloud)*.85)*1.4;
-        }
-        if(p.z>kGlacierZ){
-            // The polar night: stars, and a curtain of aurora that drifts and ripples.
-            vec2 cell=over*70.;
-            float star=float(hash3(ivec3(floor(cell),17))>>8u)/16777216.;
-            vec3 night=mix(vec3(.05,.09,.17),vec3(.008,.014,.045),smoothstep(0.,.6,lift));
-            night+=vec3(.8,.9,1.)*smoothstep(.985,1.,star)*exp(-14.*dot(fract(cell)-.5,fract(cell)-.5));
-            float band=noise3(vec3(over.x*1.4+frame.effects.x*.02,over.y*.45,3.));
-            float curtain=pow(clamp(1.-abs(band-.5)*4.5,0.,1.),2.)*(.45+.55*noise3(vec3(over.x*13.,over.y*1.7,frame.effects.x*.3)));
-            return (night+mix(vec3(.08,.95,.42),vec3(.35,.2,.9),clamp(over.y*.6+.5,0.,1.))*curtain*smoothstep(.08,.5,lift))*1.5;
-        }
-        // An overcast evening above the yard: a warm band over the roofs, slow cloud higher up.
-        vec3 sky=mix(vec3(.95,.52,.26),vec3(.16,.22,.36),smoothstep(0.,.55,lift));
-        return mix(sky,vec3(.30,.27,.30),smoothstep(.45,.8,cloud)*.8)*1.5;
-    }
     if(m==kPortal){
         // A dormant rift has a dark, receding core. The powered one draws
         // filaments inwards and reveals a bright opening beyond the throat.
@@ -244,7 +221,7 @@ vec3 emission(HitPayload h,vec3 p,vec3 d) {
     }
     return h.albedo;
 }
-bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kSky || m==kLava;}
+bool emissive(uint m){return m==kEmitter || m==kInterlock || m==kPlanet || m==kDawn || m==kStarfield || m==kCoolant || m==kPortal || m==kLava;}
 // Integrate only the part of each particle between this ray origin and its next surface.
 // Bounds reject entire plumes before touching their particles, also on reflected and refracted paths.
 vec4 fireVolume(vec3 o,vec3 d,float surfaceT) {

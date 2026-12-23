@@ -565,8 +565,8 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     scene.slots.props = static_cast<unsigned>(scene.placements.size());
     for (const Prop &prop : scene.props) {
         const auto slot = cast.slot();
-        // Keep placement IDs stable when restoring old checkpoints with removed decorations.
-        if (!prop.retiredMineral() && scene.includes(sectorAt(prop.base)))
+        // Props of other levels only keep their slot, so that placement numbers never change.
+        if (scene.includes(sectorAt(prop.base)))
             cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, slot);
     }
 

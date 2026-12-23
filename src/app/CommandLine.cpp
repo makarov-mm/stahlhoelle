@@ -16,11 +16,7 @@
 namespace {
 constexpr long kMaxCaptureFrames = 8192;
 const std::string kUsage =
-    std::format("Use "
-#ifdef _WIN32
-                "[--rattle] "
-#endif
-                "--capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
+    std::format("Use --capture FILE.bmp [--level 1..{}] [--seed N] [--pt] [--compute] [--frames "
                 "N] [--benchmark] [--clean] [--menu main|pause|modes|records|settings|calendar|controls] [--language "
                 "en|ru|de|fr|it|es|uk|pl] [--ui-scale 75..150] [--size W H] "
                 "[--camera X Y Z YAW PITCH FOV] or --check-campaign or "
@@ -129,10 +125,6 @@ Options parseOptions(std::span<const wchar_t *const> args) {
             opts.frames = static_cast<int>(std::clamp(frames, 1L, kMaxCaptureFrames));
         } else if (arg == L"--benchmark")
             opts.benchmark = true;
-#ifdef _WIN32
-        else if (arg == L"--rattle")
-            opts.rattle = true;
-#endif
         else if (arg == L"--check-campaign")
             opts.checkCampaign = true;
         else if (arg == L"--check-deathmatch")

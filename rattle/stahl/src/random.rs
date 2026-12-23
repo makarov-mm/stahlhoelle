@@ -1,4 +1,4 @@
-//! The game's random draws: `std::mt19937`, with the draws of a saved campaign replayed first.
+//! The random draws, from the Mersenne Twister as in `std::mt19937`.
 
 const SIZE: usize = 624;
 const MIDDLE: usize = 397;
@@ -6,19 +6,17 @@ const MIDDLE: usize = 397;
 pub struct Random {
     state: [u32; SIZE],
     next: usize,
-    saved: Vec<u32>,
-    pub rolls: Vec<u32>,
 }
 
 impl Random {
-    pub fn new(seed: u32, saved: &[u32]) -> Random {
+    pub fn new(seed: u32) -> Random {
         let mut state = [0u32; SIZE];
         state[0] = seed;
         for i in 1..SIZE {
             let last = state[i - 1];
             state[i] = (last ^ (last >> 30)).wrapping_mul(1812433253).wrapping_add(i as u32);
         }
-        Random { state, next: SIZE, saved: saved.to_vec(), rolls: Vec::new() }
+        Random { state, next: SIZE }
     }
 
     fn twist(&mut self) {
@@ -42,13 +40,9 @@ impl Random {
         value ^ (value >> 18)
     }
 
-    /// From 0 to `count` - 1. The engine advances even when a saved draw takes its place.
+    /// From 0 to `count` - 1.
     pub fn draw(&mut self, count: usize) -> usize {
-        let generated = self.generate();
-        let at = self.rolls.len();
-        let value = if at < self.saved.len() { self.saved[at] } else { generated };
-        self.rolls.push(value);
-        value as usize % count
+        self.generate() as usize % count
     }
 
     /// The same draw as a distance in metres.

@@ -1,12 +1,13 @@
 # Stahlhölle distribution notes
 
-The [MIT licence](../LICENSE) covers the project code. Imported works retain their own terms. The [notices](../assets/NOTICES.txt) ship with both builds. Keep them and all four upstream licence and credit files in the assets directory.
+The [MIT licence](../LICENSE) covers the project code. Imported works retain their own terms. The [notices](../assets/NOTICES.txt) ship with the game. Keep them and all four upstream licence and credit files in the assets directory.
 
 ## What goes into the build
 
 | Material | Origin and evidence |
 | --- | --- |
 | Code | Project MIT notice, including the Promzona contact solver and the shader adaptations named in the notices. |
+| Rattle worker | `stahl_plan` consists of the project code in [rattle/](../rattle/) and parts of the [Rattle](https://github.com/anthropics/rattle) library, distributed under the Apache License 2.0. Rattle's licence and notices ship beside it. |
 | Vorbis decoder | [stb_vorbis.c](../third_party/stb_vorbis.c), distributed under its MIT option. |
 | 6 PNG panels | [LibreQuake](https://github.com/lavenderdotpet/LibreQuake), BSD 3-Clause. |
 | JPEG decoder | [stb_image.h](../third_party/stb_image.h), distributed under its MIT option. It reads the skins of the characters. |
@@ -17,7 +18,7 @@ The [MIT licence](../LICENSE) covers the project code. Imported works retain the
 | Model palette | [Palette generator](../tools/palette.py) with authored RGB stops. The 256 entries preserve skin indices and the 32 emissive slots. |
 | 10 music tracks | LibreQuake recordings restored from this repository at `4a15c62`. The Ogg tags credit MarkieMusic, Immorpher and Futuretime23 / Ivo Malfa. Verify the terms for each recording before distribution. |
 | 13 scenery loops | The [scenery generator](../tools/scenery.py) synthesizes the loops offline from oscillators and noise. |
-| 22 SMDL scenery models | Offline Blender generators ([build_lab_bays.py](../tools/build_lab_bays.py), [build_dioramas_early.py](../tools/build_dioramas_early.py), [build_dioramas_late.py](../tools/build_dioramas_late.py)) sculpt and bake the laboratory and entrance diorama models. The capsule specimens are SMD3 characters under the same file extension. |
+| 21 SMDL scenery models | Offline Blender generators ([build_lab_bays.py](../tools/build_lab_bays.py), [build_dioramas_early.py](../tools/build_dioramas_early.py), [build_dioramas_late.py](../tools/build_dioramas_late.py)) sculpt and bake the laboratory and entrance diorama models. The capsule specimens are SMD3 characters under the same file extension. |
 
 The [inventory](asset-sources.csv) records a SHA-256 digest for every distributed asset. For rows marked `project snapshot`, the source path, blob and revision refer to this repository. For an upstream row, use the LibreQuake repository at the commit in `Ref` and the path in `Source`. The Git blob ID is in `SourceBlob`. The two snapshots are [b8a85ba](https://github.com/lavenderdotpet/LibreQuake/tree/b8a85baa94629a5acf5f1b81aa61a1eb3f39812f) and [5266d1b](https://github.com/lavenderdotpet/LibreQuake/tree/5266d1b26302047f4c4c0f9a65150e21c8b5c416). The entries marked `exact` or `exact older` match the source bytes. Of the 111 effects, 29 match exactly and 82 marked `PCM` have identical samples, rate, channels and bit depth in a different WAV container.
 
@@ -37,7 +38,7 @@ The palette command writes the tracked table. The scenery command renders to a s
 ## Release checklist
 
 - **Windows** — start with a clean Release build. Use the packaging tool to avoid including development tools, stale executables, SDK files, screenshots or a local profile. Check runtime prerequisites on a clean Windows machine.
-- **macOS** — the bundle includes [reference notices](licenses/macos/) for [SDL3](https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt), [libpng](https://github.com/pnggroup/libpng/blob/libpng16/LICENSE) and [zlib](https://github.com/madler/zlib/blob/develop/LICENSE). Before distribution, inspect the actual bundle with `otool -L`, check transitive dependencies and match notices to the versions shipped. The build script uses local dependencies.
+- **Worker** — [build.sh](../rattle/build.sh) puts the licence and the notices of the Rattle checkout beside `stahl_plan`. The notices name folders in Rattle's library with the licences of other projects. Before distribution, check which of them apply. Players need WSL 2 with Ubuntu-24.04.
 - **Name and store materials** — the preliminary public search found no clear exact game-title match. Check earlier titles and similar marks in each intended market, including Stahlhölle, Stahlhoelle, Stahlholle and spaced variants. See [DPMA and TMview](https://www.dpma.de/recherchieren/schutzrechte-recherchieren/marken-recherchieren) and [USPTO](https://www.uspto.gov/trademarks/search/comprehensive-clearance-search-similar-trademarks). There is no formal trademark clearance. Review the logo, screenshots, store copy, trailer and any separate soundtrack release independently.
 - **Steam** — confirm the [distribution rights](https://partner.steamgames.com/doc/gettingstarted/onboarding) for the final depot. Complete the [Content Survey](https://partner.steamgames.com/doc/gettingstarted/contentsurvey) for violence, dismemberment, horror and AI-assisted content. Check [age ratings for Germany](https://partner.steamgames.com/doc/gettingstarted/contentsurvey/germany). The following draft covers the reviewed work. Update it if additional content is added.
 

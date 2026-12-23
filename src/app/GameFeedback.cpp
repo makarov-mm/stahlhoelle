@@ -21,7 +21,7 @@ Cue GameFeedback::stepCue(StepSurface surface) {
 }
 
 void GameFeedback::update(Sound &sound, Station &station, const Scene &scene, const CameraView &v, float dt, bool fired,
-                          bool playing, float beforePump, const std::array<float, doorCapacity> &beforeLifts) {
+                          bool playing, float beforePump, const std::array<float, doorCount> &beforeLifts) {
     sinceArc += dt;
     if (fired) {
         // The thunderbolt strikes up once and then hums on, instead of sounding for every discharge.

@@ -293,8 +293,7 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
 }
 
 SpecimenProfile specimenProfile(int room, bool mature) {
-    const bool intake = room == sector::intake;
-    const unsigned variant = mature ? 1u : intake || currentLayout < LayoutVersion::Storeys ? 2u : kCrawler;
+    const unsigned variant = mature ? 1u : room == sector::intake ? 2u : kCrawler;
     return {variant, kSpecimenBreeds[variant - 1].health * enemyHealthScale()};
 }
 
@@ -390,43 +389,22 @@ bool Garrison::releaseSpecimen(Scene &scene, int podRoom, Vec3 podCentre, Vec3 p
     return true;
 }
 
-std::vector<Garrison::SavedSpecimen> Garrison::activeSpecimens() const {
-    std::vector<SavedSpecimen> out;
-    for (std::size_t i = 0; i < enemies_.size(); ++i) {
-        const Enemy &e = enemies_[i];
-        if (e.specimen != 0)
-            out.push_back({static_cast<int>(i), e.specimen, e.leap, e.leapFrom});
-    }
+std::vector<Garrison::ActiveSpecimen> Garrison::activeSpecimens() const {
+    std::vector<ActiveSpecimen> out;
+    for (std::size_t i = 0; i < enemies_.size(); ++i)
+        if (enemies_[i].specimen)
+            out.push_back({static_cast<int>(i), enemies_[i].specimen});
     return out;
 }
 
-bool Garrison::restoreSpecimens(std::span<const SavedSpecimen> list) {
-    for (std::size_t a = 0; a < list.size(); ++a) {
-        const auto &s = list[a];
-        if (s.slot < 0 || s.slot >= std::ssize(enemies_) || s.variant < 1 || s.variant > kSpecimenBreeds.size() ||
-            s.leap < 0.f || s.leap > kBreachLeapSeconds + .05f)
+bool Garrison::plausible() const {
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        const Enemy &e = enemies_[i];
+        if (e.specimen > kSpecimenBreeds.size() || e.leap < 0 || e.leap > kBreachLeapSeconds ||
+            (e.specimen && (spawns[i].portalGuard || spawns[i].kind == Kind::Rotfish)) ||
+            (e.mode == Mode::Traverse && (e.specimen != kCrawler || e.way.empty() || e.way.size() > 4)))
             return false;
-        const auto idx = static_cast<std::size_t>(s.slot);
-        if (idx >= spawns.size() || spawns[idx].portalGuard || spawns[idx].kind == Kind::Rotfish)
-            return false;
-        for (std::size_t b = a + 1; b < list.size(); ++b)
-            if (list[b].slot == s.slot)
-                return false;
     }
-    for (Enemy &e : enemies_) {
-        e.specimen = 0;
-        e.leap = 0;
-        e.leapFrom = {};
-    }
-    for (const auto &s : list) {
-        auto &e = enemies_[static_cast<std::size_t>(s.slot)];
-        e.specimen = s.variant;
-        e.leap = std::min(s.leap, kBreachLeapSeconds);
-        e.leapFrom = s.leapFrom;
-    }
-    for (const auto &e : enemies_)
-        if (e.mode == Mode::Traverse && (e.specimen != kCrawler || e.way.empty() || e.way.size() > 4))
-            return false;
     return true;
 }
 

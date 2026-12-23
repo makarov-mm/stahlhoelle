@@ -1,5 +1,5 @@
-//! Pieces of furniture and their choice for each level, as in the game's `RoomInteriors.cpp`. A
-//! piece has its back at depth 0 and fits into a strip 6.4 m wide and 3 m deep.
+//! Pieces of furniture and their choice for each level. A piece has its back at depth 0 and fits
+//! into a strip 6.4 m wide and 3 m deep.
 
 use crate::authored;
 use crate::canvas::{Brush, finish};

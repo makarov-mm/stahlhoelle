@@ -4,32 +4,20 @@
 #include <cstdint>
 #include <functional>
 #include <span>
-#include <string_view>
 #include <vector>
 
-// Requests to the Rattle worker (rattle/stahl), a process that does some of the game's work.
+// Requests to the Rattle worker (rattle/stahl), a process that generates campaigns, plans rooms and finds ways.
 // A message consists of 32-bit little-endian words, except for a grid's lists of bytes.
 namespace rattle {
     using Bytes = std::vector<std::uint8_t>;
     using Exchange = std::function<Bytes(std::span<const std::uint8_t> request)>;
 
-    inline constexpr std::uint32_t kProtocol = 6; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
+    inline constexpr std::uint32_t kProtocol = 8; // Raise this with PROTOCOL in rattle/stahl/src/wire.rs.
     enum class Request : std::uint32_t { Campaign = 1, Grid, Route, Survey, Dress, Furnish };
 
-    // Hands work to the worker from now on. With `check`, the native code stays in charge and any
-    // difference from it is an error.
-    void enable(Exchange exchange, bool check);
-    [[nodiscard]] bool enabled();
-    [[nodiscard]] bool checking();
+    // The game needs a worker before its first campaign.
+    void connect(Exchange exchange);
     [[nodiscard]] Bytes exchange(std::span<const std::uint8_t> request);
-
-    // Counts a result that agreed with the native code.
-    void campaignAgreed();
-    void gridAgreed();
-    void roomAgreed();
-    void routeAgreed();
-    // Prints the counts. Throws if there was nothing to compare.
-    void report();
 
     class Writer {
     public:
@@ -59,8 +47,4 @@ namespace rattle {
         Vec3 vector();
         void finish() const; // throws if anything is left
     };
-
-    // Equal to the last bit.
-    [[nodiscard]] bool same(float a, float b);
-    [[nodiscard]] bool same(const Vec3 &a, const Vec3 &b);
 }

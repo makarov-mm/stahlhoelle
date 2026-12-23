@@ -4,11 +4,11 @@
 
 class Builder;
 
-// The Rattle worker plans the parts of rooms from the campaign's tables alone. Builder makes the meshes and
-// obstacles here. Without a worker, the native code builds everything.
+// The Rattle worker plans the parts of rooms from the campaign's tables alone. Builder turns them into meshes
+// and obstacles here.
 namespace rattle {
     class RoomPlans {
-        std::vector<std::vector<unsigned>> parts_; // by room; empty if there is no plan
+        std::vector<std::vector<unsigned>> parts_; // by room
 
         RoomPlans() = default;
         void read(std::span<const unsigned char> request, std::span<const int> rooms);
@@ -19,8 +19,6 @@ namespace rattle {
         // Reliefs, ceiling beams and floor insets. They keep clear of the pools and channels in the scene.
         static RoomPlans reliefs(const Builder &b, std::span<const int> rooms);
 
-        // Builds a room by its plan, or with `native` if it has none. In a check, both versions of the room are
-        // compared first, each on a bench of its own, and `native` builds the real one.
-        void build(Builder &b, int room, void (*native)(Builder &, int)) const;
+        void build(Builder &b, int room) const;
     };
 }

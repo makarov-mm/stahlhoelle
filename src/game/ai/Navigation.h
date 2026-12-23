@@ -30,12 +30,7 @@ class Navigation {
 
     using Node = std::int32_t; // cell * kLayers + layer, or negative for none
     static unsigned nextId();
-    // The grid and the ways, once in C++ and once by the Rattle worker.
-    void build(const Scene &scene);
-    void survey(const Scene &scene);
-    [[nodiscard]] std::vector<Vec3> search(Vec3 from, Vec3 to, float radius) const;
-    [[nodiscard]] std::vector<Vec3> ask(Vec3 from, Vec3 to, float radius) const;
-    void send() const; // gives the worker this grid again if it has another one by now
+    void send() const;
     [[nodiscard]] int cellAt(float x, float z) const;
     [[nodiscard]] Node nodeAt(Vec3 feet, float reach, float radius = 0) const;
     // The node of the cell `dx`, `dz` away that can be stepped onto from `from`.
@@ -48,9 +43,4 @@ class Navigation {
     std::vector<std::array<float, kLayers>> heights_; // per cell, ascending
     // Horizontal clearance around each standing cell, in centimetres.
     std::vector<std::array<std::uint8_t, kLayers>> clearance_;
-    // Scratch of the search; a mark equal to the current search number says the entry is in use.
-    mutable std::vector<float> cost_;
-    mutable std::vector<Node> parent_;
-    mutable std::vector<std::uint32_t> mark_;
-    mutable std::uint32_t search_{};
 };

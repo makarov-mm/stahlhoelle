@@ -1,5 +1,6 @@
 #include "levels/Objectives.h"
-#include "world/Builder.h"
+#include "levels/authored/Rooms.h"
+
 #include <cmath>
 
 // Suspended assemblies have no collision boxes. The glowing tube is hit-tested separately.

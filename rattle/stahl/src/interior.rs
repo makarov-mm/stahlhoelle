@@ -1,5 +1,4 @@
-//! Finds places for a room's furniture, as in the game's `RoomInteriors.cpp`. The draws and the
-//! order of all tests have to be the same there.
+//! Finds places for a room's furniture.
 
 use crate::architecture::{cornice, slope, trench, vault};
 use crate::authored;
@@ -9,15 +8,13 @@ use crate::dress::{Plans, Room};
 use crate::furniture::{Choice, Piece, hall_kit, hall_wall, incubator_bay, install, island, service, wall_piece};
 use crate::geometry::{DOOR_HALF_WIDTH, STOREY, Vec3, Wall, insert, low, magnitude, vec3};
 use crate::kit::{EAST, WEST, face, wall_frame};
-use crate::model::{STAIR_PATROLS, chamber as style, masonry, stage};
+use crate::model::{chamber as style, masonry, stage};
 use crate::random::Random;
 use crate::stairwell;
 
 /// A room to build, with the places that have to stay free for supplies and patrols.
 pub struct Job {
     pub room: usize,
-    pub style: u32,
-    pub entrance: bool,
     pub visible: bool,
     pub supplies: Vec<Vec3>,
     pub patrols: Vec<(Vec3, Vec3)>,
@@ -25,7 +22,6 @@ pub struct Job {
 
 pub struct Order {
     pub seed: u32,
-    pub layout: u32,
     /// The incubators that stand already.
     pub pods: usize,
     /// Where the player arrives on each level.
@@ -110,7 +106,7 @@ fn reserve(to: &Canvas, room: &Room<'_>, job: &Job) -> Vec<Vec3> {
             places.push(*at);
         }
     }
-    if job.style == style::FERRY || job.style == style::LOFT {
+    if room.s.style == style::FERRY || room.s.style == style::LOFT {
         for dx in [-8.0, -4.0, 0.0, 4.0, 8.0] {
             places.push(s.floor().plus(dx, 0.0, -6.0));
         }
@@ -369,9 +365,9 @@ fn furnish_floor(
 }
 
 fn furnish_room(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
-    let (s, kind) = (room.s, job.style);
+    let (s, kind) = (room.s, room.s.style);
     let salt = 0x9e37_79b9u32.wrapping_mul(room.id as u32 + 1);
-    let mut random = Random::new(order.seed ^ salt, &[]);
+    let mut random = Random::new(order.seed ^ salt);
     let mut reserved = reserve(to, room, job);
     let hall = s.plots > 1;
     let core = s.hall();
@@ -426,15 +422,12 @@ fn build(to: &mut Canvas, room: &Room<'_>, order: &Order, job: &Job) {
     let s = room.s;
     if s.stairwell {
         stairwell::build(to, room);
-        if order.layout >= STAIR_PATROLS {
-            furnish_stairs(to, room, order.seed);
-        }
+        furnish_stairs(to, room, order.seed);
         return;
     }
-    let kind = job.style;
-    chamber::build(to, room, kind, job.entrance);
-    let grand = kind == style::ARENA || kind == style::PORTAL || kind == style::MACHINERY;
-    if grand && !job.entrance && s.plots == 1 {
+    chamber::build(to, room);
+    let grand = s.style == style::ARENA || s.style == style::PORTAL || s.style == style::MACHINERY;
+    if grand && !room.entrance() && s.plots == 1 {
         to.still();
         authored::dress(to, room);
     }

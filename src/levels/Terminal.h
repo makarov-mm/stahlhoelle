@@ -30,12 +30,12 @@ struct Report {
 
 inline Report report(int id, unsigned station) {
     const Sector &room = sectors[id];
-    // Match signs, not sector IDs: a generated layout assigns new uses to the same rooms.
+    // The first desk has a report on what the room is for, as on its sign.
     if (station == 0) {
         const auto name = room.name;
         if (name == "VENTILATION")
             return {"INTAKE FAN STOPPED", "AIRFLOW REVERSED", "SERVICE LOG", "SOMETHING IS MOVING", "UP THE DUCT."};
-        if (name == "WATCH HALL" || name == "COMMAND DECK")
+        if (name == "WATCH HALL")
             return {"PATROL 04 OVERDUE", "LAST CALL  02:16", "RADIO LOG  02:19", "THEY CALLED AGAIN.", "ALL IN ONE VOICE."};
         if (name == "FREIGHT LOFT" || name == "CARGO DEPOT")
             return {"CRATE 17 ON HOLD", "WEIGHT UP 38 KG", "DOCK LOG", "SEAL IS INTACT.", "WEIGH IT AGAIN."};
@@ -51,20 +51,6 @@ inline Report report(int id, unsigned station) {
             return {"SHELF 6 / BOX 14", "RETURNED UNOPENED", "CLERK NOTE", "THE BOX WAS EMPTY", "WHEN I SENT IT."};
         if (name == "CROSS GALLERY")
             return {"BEAM 3 TRIPPED", "NO IMAGE ON TAPE", "CAMERA TEST", "I WALKED THROUGH.", "IT RECORDED ME."};
-        if (name == "LABORATORY")
-            return {"POD B-03 ISOLATED", "SECOND PULSE FOUND", "LAB NOTE", "ONLY ONE SPECIMEN", "WENT INTO B-03."};
-        if (name == "HANGAR")
-            return {"UT-07 GROUNDED", "HULL CHECK FAILED", "FLIGHT LOG", "THE DENTS POINT OUT.", "CHECK THE HOLD."};
-        if (name == "BARRACKS")
-            return {"B COMPANY ROLL CALL", "12 BUNKS / 13 MEN", "DUTY LOG", "TWO MEN ANSWERED", "TO THE SAME NAME."};
-        if (name == "GENERATOR HALL")
-            return {"GEN 2 DISCONNECTED", "BUS STILL LIVE", "SHIFT LOG", "WE TRACED THE FEED", "TO THE GATEWAY."};
-        if (name == "PUMP STATION")
-            return {"COOLANT MAIN", "RETURN LINE HOT", "SERVICE LOG", "THE HEAT IS COMING", "FROM DOWNSTREAM."};
-        if (name == "RADIO HUT")
-            return {"SOS ON CHANNEL 6", "SOURCE BELOW ICE", "RADIO LOG", "IT KNOWS OUR NAMES.", "STAY OFF THE AIR."};
-        if (name == "CRYO BAY")
-            return {"POD LIGHTS RED", "THAW CYCLE ABORTED", "MEDICAL LOG", "THEY ARE AWAKE.", "KEEP THE LIDS SHUT."};
     }
 
     // Additional desks carry dispatches from elsewhere on the same level.

@@ -1,5 +1,5 @@
-//! The furniture that the authored levels introduced, as in the game's `src/levels/authored`. Each
-//! piece stands around the middle of its frame or on its base.
+//! The furniture of single levels. Each piece stands around the middle of its frame or on its base.
+//! The game's `Entrances.cpp` has some of it for the first rooms of the levels.
 
 use crate::canvas::{Brush, Canvas, Frame, Statue, finish};
 use crate::dress::Room;

@@ -3,6 +3,7 @@
 use crate::canvas::Canvas;
 use crate::facade;
 use crate::geometry::{DOOR_HALF_WIDTH, Door, Sector, Vec3, magnitude, vec3};
+use crate::levels::{ENTRANCES, PALETTES};
 
 /// The finishes and the light of a level.
 #[derive(Clone, Copy)]
@@ -17,14 +18,13 @@ pub struct Palette {
 pub struct Plans {
     pub sectors: Vec<Sector>,
     pub doors: Vec<Door>,
-    pub palettes: Vec<Palette>,
 }
 
 /// A room with the doors in its walls.
 pub struct Room<'a> {
     pub id: usize,
     pub s: &'a Sector,
-    pub p: &'a Palette,
+    pub p: Palette,
     pub doors: Vec<Door>,
 }
 
@@ -37,11 +37,16 @@ impl Plans {
                 doors.push(*door);
             }
         }
-        Room { id, s, p: &self.palettes[s.level], doors }
+        Room { id, s, p: PALETTES[s.level], doors }
     }
 }
 
 impl<'a> Room<'a> {
+    /// Whether the level starts here.
+    pub fn entrance(&self) -> bool {
+        self.id == ENTRANCES[self.s.level].start
+    }
+
     /// Whether something of twice this size keeps clear of the doors' landings and of the passage
     /// between the hall and its bay.
     pub fn fits(&self, centre: Vec3, x: f32, z: f32) -> bool {
@@ -75,7 +80,6 @@ impl<'a> Room<'a> {
 #[derive(Clone, Copy)]
 pub struct Relief {
     pub room: usize,
-    pub entrance: bool,
     pub visible: bool,
     /// Whether the floor has room for insets, with no pool or casting channel.
     pub insets: bool,

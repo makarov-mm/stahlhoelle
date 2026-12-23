@@ -1,7 +1,6 @@
 #include "audio/Sound.h"
 #include "levels/LevelId.h"
 
-#ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -13,9 +12,6 @@
 #include <mmsystem.h> // needs <windows.h>
 
 #pragma comment(lib, "winmm.lib")
-#else
-#include <SDL3/SDL.h>
-#endif
 
 #include <algorithm>
 #include <array>
@@ -266,7 +262,6 @@ void Sound::mix(std::stop_token stop) {
     constexpr int bytesPerFrame = channels * sizeof(short);
 
     std::array<std::array<short, kBlockFrames * channels>, kBlocks> samples{};
-#ifdef _WIN32
     WAVEFORMATEX format{.wFormatTag = WAVE_FORMAT_PCM,
                         .nChannels = channels,
                         .nSamplesPerSec = kRate,
@@ -292,12 +287,6 @@ void Sound::mix(std::stop_token stop) {
             break;
     }
 
-#else
-    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return;
-    const SDL_AudioSpec format{SDL_AUDIO_S16, channels, kRate};
-    auto stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &format, nullptr, nullptr);
-    const int ready = stream && SDL_ResumeAudioStreamDevice(stream) ? kBlocks : 0;
-#endif
     // The piece of music being played, and the stretch of it that goes into the current block.
     const auto shut = [](stb_vorbis *decoder) { stb_vorbis_close(decoder); };
     std::unique_ptr<stb_vorbis, decltype(shut)> tune;
@@ -315,14 +304,9 @@ void Sound::mix(std::stop_token stop) {
     while (ready && !stop.stop_requested()) {
         // Refill every block the device has finished with.
         for (int j = 0; j < ready; j++) {
-#ifdef _WIN32
             WAVEHDR &h = headers[j];
             if (h.dwFlags & WHDR_INQUEUE)
                 continue;
-#else
-            const int queued = SDL_GetAudioStreamQueued(stream);
-            if (queued < 0 || queued >= kBlocks * kBlockFrames * bytesPerFrame) break;
-#endif
             int room;
             SceneryMix listener;
             {
@@ -426,15 +410,10 @@ void Sound::mix(std::stop_token stop) {
                                             : float(clips[static_cast<std::size_t>(v.clip)].samples.size()) /
                                                   clips[static_cast<std::size_t>(v.clip)].rate);
             });
-#ifdef _WIN32
             waveOutWrite(out, &h, sizeof h);
-#else
-            SDL_PutAudioStreamData(stream, samples[j].data(), kBlockFrames * bytesPerFrame);
-#endif
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(4));
     }
-#ifdef _WIN32
     waveOutReset(out);
 
     for (int i = 0; i < ready; i++) {
@@ -442,8 +421,4 @@ void Sound::mix(std::stop_token stop) {
     }
 
     waveOutClose(out);
-#else
-    if (stream) SDL_DestroyAudioStream(stream);
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
-#endif
 }

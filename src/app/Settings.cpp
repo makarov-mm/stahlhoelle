@@ -70,12 +70,6 @@ namespace {
             .percent = 67, 
             .label = "QUALITY 67%"
         },
-    #ifdef __APPLE__
-        ScalePreset {
-            .percent = 0, 
-            .label = "AUTO 30 FPS"
-        },
-    #endif
         ScalePreset {
             .percent = 100,
             .label = "NATIVE 100%"
@@ -83,8 +77,7 @@ namespace {
     };
 
     auto nearest_scale(int value) {
-        if (value != 0)
-            value = std::clamp(value, 50, 100);
+        value = std::clamp(value, 50, 100);
 
         return std::ranges::min_element(kScales, {}, [value](const ScalePreset &preset) {
             return std::abs(static_cast<long long>(value) - preset.percent);

@@ -38,6 +38,7 @@ namespace rattle {
             Handle process, output, input;
             std::mutex pipe;
             bool usable = true;
+            ULONGLONG patience = 60000; // milliseconds; WSL may have to boot before the first reply
 
         public:
             explicit Worker(const std::filesystem::path &directory) {
@@ -99,6 +100,7 @@ namespace rattle {
                     throw std::runtime_error("Oversized reply from the Rattle worker");
                 Bytes reply(length);
                 read(reply.data(), length, started);
+                patience = 15000;
                 usable = true;
                 return reply;
             }
@@ -114,7 +116,7 @@ namespace rattle {
                     if (!available) {
                         // Sleep can take a whole timer period, which is too long for a route during the game.
                         const auto elapsed = GetTickCount64() - started;
-                        if (elapsed >= 15000)
+                        if (elapsed >= patience)
                             throw std::runtime_error("The Rattle worker timed out");
                         if (elapsed < 50)
                             SwitchToThread();

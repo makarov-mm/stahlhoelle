@@ -16,26 +16,19 @@
 #include "game/Station.h"
 #include "game/WaterInteraction.h"
 #include "levels/BuildLevel.h"
+#include "levels/Campaign.h"
 #include "levels/LevelThemes.h"
 #include "levels/Objectives.h"
-#include "platform/RattleLink.h"
-#ifdef _WIN32
 #include "platform/windows/RattleWorker.h"
-#endif
 #include "storage/Checkpoint.h"
 #include "storage/Records.h"
 #include "storage/SaveSlots.h"
 #include "tests/CampaignCheck.h"
 #include "ui/GameHud.h"
 #include "ui/MenuPage.h"
-#ifdef __APPLE__
-#include "platform/macos/Window.h"
-#include "render/metal/MetalRenderer.h"
-#else
 #include "platform/windows/Window.h"
 #include "render/vulkan/Renderer.h"
 #include "render/vulkan/VulkanContext.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -72,18 +65,13 @@ constexpr unsigned kProbeFrames = 240;
 } // namespace
 
 void run(const Options &opt) {
-#ifdef _WIN32
-    if (opt.rattle)
-        rattle::enable(rattle::startWorker(resourceDirectory()), opt.checkCampaign || opt.checkDeathmatch);
-#endif
+    rattle::connect(rattle::startWorker(resourceDirectory()));
     if (opt.checkDeathmatch || opt.checkCampaign) {
         const unsigned seed = opt.seed.value_or(kScriptedSeed);
         if (opt.checkDeathmatch)
             checkDeathmatch(resourceDirectory() / "assets", seed, opt.captureLevel);
         else
             checkCampaign(resourceDirectory() / "assets", seed);
-        if (rattle::enabled())
-            rattle::report();
         return;
     }
     using Clock = std::chrono::steady_clock;
@@ -120,41 +108,24 @@ void run(const Options &opt) {
     const auto progress = [&](float fraction, std::string_view text) {
         window.showProgress(fraction, widen(localized(text)));
     };
-#ifdef __APPLE__
-    using Context = MetalContext;
-    using Renderer = MetalRenderer;
-#else
-    using Context = VulkanContext;
-#endif
-    std::optional<Context> context;
+    std::optional<VulkanContext> context;
     Scene scene;
     std::optional<Renderer> render; // after `context`: it is destroyed first
     // Opens the GPU, with hardware ray tracing if it is allowed, supported and not known to fail on this driver.
     const auto openContext = [&](bool allowHardwareRt) {
         render.reset();
         context.reset();
-#ifdef __APPLE__
-        progress(0, "STARTING METAL");
-        context.emplace(window, allowHardwareRt);
-#else
         progress(0, "STARTING VULKAN");
         context.emplace(window.instance(), window.handle(), allowHardwareRt);
-#endif
         if (context->hasHardwareRayTracing() && health.hardwareBlocked(context->deviceKey())) {
             std::println("Hardware ray tracing failed before with this GPU and driver; using the compute tracer.");
             context.reset();
-#ifdef __APPLE__
-            context.emplace(window, false);
-#else
             context.emplace(window.instance(), window.handle(), false);
-#endif
         }
-#ifndef __APPLE__
         if (!saveDir.empty())
             context->openPipelineCache(saveDir / "pipelines.vkcache");
         else if (opt.benchmark)
             context->openPipelineCache(opt.capture.parent_path() / "Stahlhoelle.vkcache");
-#endif
         // An unverified hardware path is probed: if the game dies before it is confirmed, the next launch knows.
         if (context->hasHardwareRayTracing() && health.verdict(context->deviceKey()) != GpuHealth::Verdict::Good)
             health.begin_probe(context->deviceKey());
@@ -191,14 +162,7 @@ void run(const Options &opt) {
     };
     openContext(!opt.compute);
     // Whether the GPU has room for the full characters, and whether the levels in memory have them.
-    const auto ampleVideoMemory = [&] {
-#ifdef __APPLE__
-        constexpr int kHighDetailMemoryMiB = 16 * 1024;
-        return SDL_GetSystemRAM() >= kHighDetailMemoryMiB;
-#else
-        return context->ampleVideoMemory();
-#endif
-    };
+    const auto ampleVideoMemory = [&] { return context->ampleVideoMemory(); };
     bool smoothCharactersLoaded = true;
     const auto renderCaps = [&] {
         return RenderCaps{.hardwareRt = render->hardwareRtAvailable(),
@@ -228,14 +192,13 @@ void run(const Options &opt) {
         window.endProgress();
         last = Clock::now(); // Loading is outside the challenge clock.
     };
-    const auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
-                                LayoutVersion format = kLatestLayout, int arenaLevel = -1, int level = 0,
+    const auto buildWorld = [&](unsigned seed, Difficulty skill, int arenaLevel = -1, int level = 0,
                                 std::optional<Vec3> resume = {}) {
         render.reset();
         scene = Scene{};
         if (opt.benchmark)
             benchmark.emplace();
-        generateCampaign(seed, skill, rolls, format);
+        generateCampaign(seed, skill);
         if (resume)
             level = sectors[sectorAt(*resume)].level;
         if (std::ranges::any_of(opt.cameras,
@@ -254,8 +217,8 @@ void run(const Options &opt) {
         loadLevelView(scene, assetRoot, levelProgress, smoothCharactersLoaded, {level, &assets});
         finishWorld();
     };
-    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal, {},
-               kLatestLayout, -1, opt.captureLevel);
+    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal, -1,
+               opt.captureLevel);
     bool freshPreview = true;
     Sound sound(!capture, resourceDirectory() / "assets");
     sound.setVolumes(settings.sfxGain(), settings.musicGain());
@@ -289,9 +252,9 @@ void run(const Options &opt) {
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
     bool settingsSaveFailed = false;
-    const Checkpoint::Rebuild rebuild = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls,
-                                            LayoutVersion format,
-                                            Vec3 feet) { buildWorld(seed, skill, rolls, format, -1, 0, feet); };
+    const Checkpoint::Rebuild rebuild = [&](unsigned seed, Difficulty skill, Vec3 feet) {
+        buildWorld(seed, skill, -1, 0, feet);
+    };
     Controls bindings;
     SaveSlots slots;
     if (!capture) {
@@ -459,7 +422,7 @@ void run(const Options &opt) {
             if (type == GameType::Daily)
                 level = Challenge::dailyLevel(seed);
             if (run.arena() || !freshPreview || type == GameType::Daily || level != scene.loadedLevel)
-                buildWorld(seed, Difficulty::Normal, {}, kLatestLayout, run.arena() ? level : -1, level);
+                buildWorld(seed, Difficulty::Normal, run.arena() ? level : -1, level);
             else
                 run.seed = campaignSeed;
             freshPreview = false;
@@ -1200,11 +1163,6 @@ void run(const Options &opt) {
         const bool computeTracer = settings.usesComputeBvh(renderCaps());
         state.flags = (state.flags & ~kComputeBvh) | (computeTracer ? kComputeBvh : 0u);
         FrameState renderState = state;
-#ifdef __APPLE__
-        // Keep stills reproducible and photo accumulation at full resolution in Auto.
-        if (renderState.renderScale == 0 && (pathTraced || photoMode || (capture && !opt.benchmark)))
-            renderState.renderScale = 100;
-#endif
         if (takePhotoSnapshot)
             renderState.flags |= kHudHidden;
         bool presented = false;
@@ -1244,10 +1202,6 @@ void run(const Options &opt) {
             ++count;
             if (capture && count == static_cast<unsigned>(opt.frames)) {
                 render->captureBmp(opt.capturePath(shot));
-#ifdef __APPLE__
-                if (opt.benchmark && settings.renderScale == 0 && !pathTraced)
-                    std::println("Auto 30 FPS | final trace scale {}%", renderState.renderScale);
-#endif
                 std::println("{} | {} x {} | {} frames | {} | {}", context->deviceName(), size.width, size.height,
                              count, pathTraced ? "path tracing" : "ray tracing",
                              computeTracer ? "compute BVH" : "hardware RT");

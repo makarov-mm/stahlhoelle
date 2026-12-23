@@ -1,18 +1,13 @@
-#include "levels/rooms/RattleRooms.h"
-#include "game/Items.h"
+#include "levels/rooms/RoomPlans.h"
+#include "levels/Campaign.h"
 #include "levels/Objectives.h"
 #include "levels/Population.h"
-#include "levels/generation/CampaignPlan.h"
-#include "levels/rooms/RoomArchitecture.h"
-#include "platform/RattleLink.h"
-#include "world/DetailFrame.h"
+#include "levels/authored/Rooms.h"
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <format>
 #include <stdexcept>
-#include <string>
 
 namespace rattle {
     namespace {
@@ -21,12 +16,10 @@ namespace rattle {
                       Water == 6 && Ivory == 7 && Jade == 8 && Amber == 9 && Red == 10 && Violet == 11 && Mark == 12 &&
                       Tile == 13 && Black == 14 && Glass == 17 && Silver == 18 && Pearl == 19 && Slate == 20 &&
                       Olive == 21 && Crimson == 22 && Panel == 24 && BasinTile == 25 && Coolant == 26 &&
-                      Planet == 28 && Dawn == 29 && Starfield == 30 && Arc == 32 && Soot == 34 && Planks == 35 &&
-                      Timber == 36 && Rust == 37 && Plaster == 39 && Ember == 41 && Sandstone == 42 && Marble == 43 &&
-                      Mossy == 44 && Gold == 45 && Lava == 46 && Snow == 47 && Ice == 48 && Basalt == 49 &&
-                      Finish::Count == 53);
-        static_assert(int(Chamber::Workshop) == 0 && int(Chamber::Vault) == 4 && int(Chamber::Tanks) == 5 &&
-                      int(Chamber::Stacks) == 6 && int(Chamber::Ferry) == 10);
+                      Planet == 28 && Dawn == 29 && Starfield == 30 && Arc == 32 && Brick == 33 && Soot == 34 &&
+                      Planks == 35 && Timber == 36 && Rust == 37 && Cobble == 38 && Plaster == 39 && Ember == 40 &&
+                      Sandstone == 41 && Marble == 42 && Mossy == 43 && Gold == 44 && Lava == 45 && Snow == 46 &&
+                      Ice == 47 && Basalt == 48 && Flesh == 49 && Finish::Count == 52);
         static_assert(int(Prop::Kind::Fuel) == 0 && int(Prop::Kind::Drum) == 1 && int(Prop::Kind::Crate) == 2);
         static_assert(Scene::kMaxPods == 64);
         enum class Part : unsigned {
@@ -184,11 +177,7 @@ namespace rattle {
                 }
                 case Part::Statue: {
                     const char *model = flag() ? "inferno_skull" : "temple_guardian";
-                    const DetailFrame stand{b_, frame()};
-                    stand.animate([](float, Vec3, float) { return Placement{}; }, {});
-                    stand.model(model);
-                    stand.still();
-                    return;
+                    return DetailFrame{b_, frame()}.statue(model);
                 }
                 case Part::Ladder:
                     return ladder(b_, vector());
@@ -216,7 +205,7 @@ namespace rattle {
                     return buildIncubatorPod(stand, mature, code, real(), true);
                 }
                 case Part::Rift:
-                    return riftGate(b_, vector() + Vec3{0, gpu::kPortalY - floorY, 0});
+                    return riftGate(b_, vector() + Vec3{0, kPortalHeight, 0});
                 case Part::Entrance: {
                     const Finish ground = finish(), wall = finish(), beam = finish();
                     return entranceShell(b_, b_.room, ground, false, {wall, wall, beam});
@@ -251,129 +240,9 @@ namespace rattle {
             }
         };
 
-        // Sines may differ in the last bit between the two libraries, so visible geometry gets some slack.
-        bool near(const Vec3 &a, const Vec3 &b, float slack = 1e-3f) {
-            return std::abs(a.x - b.x) <= slack && std::abs(a.y - b.y) <= slack && std::abs(a.z - b.z) <= slack;
-        }
-        bool near(const Placement &a, const Placement &b) {
-            return near(a.origin, b.origin) && near(a.x, b.x) && near(a.y, b.y) && near(a.z, b.z);
-        }
-
-        bool sameMeshes(const Scene &a, const Scene &b) {
-            if (a.instances.size() != b.instances.size())
-                return false;
-            for (std::size_t i = 0; i < a.instances.size(); ++i) {
-                const Instance &p = a.instances[i], &q = b.instances[i];
-                const Mesh &m = *a.meshes[p.mesh], &n = *b.meshes[q.mesh];
-                if (p.material != q.material || p.albedo != q.albedo || p.motion != q.motion ||
-                    p.firstRoom != q.firstRoom || p.lastRoom != q.lastRoom || p.motionIndex != q.motionIndex ||
-                    !near(p.pivot, q.pivot) || m.indices != n.indices || m.vertices.size() != n.vertices.size())
-                    return false;
-                for (std::size_t j = 0; j < m.vertices.size(); ++j)
-                    if (!near(m.vertices[j].position, n.vertices[j].position) ||
-                        !near(m.vertices[j].normal, n.vertices[j].normal, 1e-2f))
-                        return false;
-            }
-            return true;
-        }
-
-        bool sameModels(const Scene &a, const Scene &b) {
-            using Mount = Scene::SceneryMount;
-            constexpr float moment = 1.7f;
-            return std::ranges::equal(a.sceneryMounts, b.sceneryMounts,
-                                      [](const Mount &p, const Mount &q) {
-                                          return p.model == q.model && near(p.offset, q.offset) &&
-                                                 p.albedo == q.albedo && p.motion == q.motion &&
-                                                 p.firstRoom == q.firstRoom && p.lastRoom == q.lastRoom &&
-                                                 p.motionIndex == q.motionIndex && near(p.frame, q.frame);
-                                      }) &&
-                   std::ranges::equal(a.decorations, b.decorations, [](const Decoration &p, const Decoration &q) {
-                       return near(p.frame, q.frame) && p.phase == q.phase && p.podMask == q.podMask &&
-                              near(p.pose(moment, {}), q.pose(moment, {}));
-                   });
-        }
-
-        // Compares two lists by some fields of their entries, to the last bit.
-        template <class T, class... Fields>
-        bool agree(const std::vector<T> &a, const std::vector<T> &b, Fields T::*...fields) {
-            return std::ranges::equal(a, b, [&](const T &p, const T &q) { return ((p.*fields == q.*fields) && ...); });
-        }
-
-        bool sameObstacles(const Scene &a, const Scene &b) {
-            return agree(a.collision, b.collision, &Box::lo, &Box::hi) && a.walls == b.walls &&
-                   a.metalDecks == b.metalDecks;
-        }
-
-        bool sameEquipment(const Scene &a, const Scene &b) {
-            using Lift = Scene::Lift;
-            using Machine = Scene::Machine;
-            using Pod = Scene::Pod;
-            return agree(a.pools, b.pools, &PoolSurface::room, &PoolSurface::center, &PoolSurface::w, &PoolSurface::d) &&
-                   agree(a.props, b.props, &Prop::kind, &Prop::base, &Prop::half, &Prop::height) &&
-                   agree(a.lifts, b.lifts, &Lift::collider, &Lift::base, &Lift::slide, &Lift::startX) &&
-                   agree(a.machines, b.machines, &Machine::kind, &Machine::room, &Machine::hub, &Machine::phase) &&
-                   agree(a.pods, b.pods, &Pod::room, &Pod::centre, &Pod::forward, &Pod::landing, &Pod::mature) &&
-                   agree(a.hearths, b.hearths, &Scene::Hearth::room, &Scene::Hearth::origin) &&
-                   agree(a.emitters, b.emitters, &SceneEmitter::loop, &SceneEmitter::position,
-                         &SceneEmitter::halfDistance, &SceneEmitter::podId) &&
-                   a.ladders == b.ladders && a.terminals == b.terminals && a.texels == b.texels;
-        }
-
-        bool sameLamps(const Scene &a, const Scene &b) {
-            const auto equal = [](const gpu::vec4 &p, const gpu::vec4 &q) {
-                return p.x == q.x && p.y == q.y && p.z == q.z && p.w == q.w;
-            };
-            return std::ranges::equal(a.lamps, b.lamps, [&](const gpu::Lamp &p, const gpu::Lamp &q) {
-                return equal(p.position, q.position) && equal(p.energy, q.energy);
-            });
-        }
-
-        void compare(int room, const Scene &planned, const Scene &native) {
-            const char *what = !sameObstacles(planned, native)   ? "obstacles"
-                               : !sameEquipment(planned, native) ? "equipment"
-                               : !sameLamps(planned, native)     ? "lamps"
-                               : !sameModels(planned, native)    ? "models"
-                               : !sameMeshes(planned, native)    ? "geometry"
-                                                                 : nullptr;
-            if (what)
-                throw std::logic_error(
-                    std::format("Seed {}: {} of room {} differ between Rattle and C++", campaignSeed, what, room));
-            roomAgreed();
-        }
-
-        // An empty builder with whatever the building of a room depends on.
-        Builder bench(const Builder &b) {
-            Builder result;
-            result.scene.loadedLevel = b.scene.loadedLevel;
-            result.scene.casting.room = b.scene.casting.room;
-            result.scene.pump.room = b.scene.pump.room;
-            result.scene.pools = b.scene.pools;
-            result.scene.pods = b.scene.pods;
-            result.scene.props = b.scene.props;
-            return result;
-        }
-
-        bool entrance(int room) { return room == campaign::starts[sectors[room].level]; }
-
-        // The floor plan and the finishes of the levels.
+        // The floor plan.
         void writePlans(Writer &to) {
-            const auto rect = [&](const RoomRect &r) {
-                for (const float value : {r.x0, r.x1, r.z0, r.z1})
-                    to.real(value);
-            };
-            to.number(sectors.size());
-            for (const Sector &s : sectors) {
-                to.number(s.level);
-                rect({s.x0, s.x1, s.z0, s.z1});
-                to.real(s.roof);
-                to.real(s.base);
-                rect(s.bay);
-                rect(s.mainSection);
-                to.number(s.stairwell);
-                to.number(s.plots);
-                for (const RoomRect &plot : s.hallPlots)
-                    rect(plot);
-            }
+            writeSectors(to);
             to.number(doors.size());
             for (const Door &door : doors) {
                 to.number(door.a);
@@ -382,14 +251,6 @@ namespace rattle {
                 to.real(door.z);
                 to.number(door.alongX);
                 to.real(door.base);
-            }
-            for (int stage = 0; stage < kLevels; ++stage) {
-                const Palette &p = levelPalette(stage);
-                to.number(p.floor);
-                to.number(p.wall);
-                to.number(p.trim);
-                to.number(p.lamp);
-                to.vector(p.light);
             }
         }
     } // namespace
@@ -410,14 +271,9 @@ namespace rattle {
     }
 
     RoomPlans RoomPlans::furniture(const Builder &b, std::span<const int> rooms) {
-        RoomPlans result;
-        // The worker knows the rules of the latest layouts only. Older saves keep the native code.
-        if (!enabled() || currentLayout < LayoutVersion::Storeys || rooms.empty())
-            return result;
         Writer to(Request::Furnish);
         writePlans(to);
         to.word(campaignSeed);
-        to.number(currentLayout);
         to.number(b.scene.pods.size());
         for (const Arrival &arrival : kArrivals)
             to.vector(arrival.feet);
@@ -428,8 +284,6 @@ namespace rattle {
         to.number(rooms.size());
         for (const int room : rooms) {
             to.number(room);
-            to.number(campaign::styles[room]);
-            to.number(entrance(room));
             to.number(b.scene.includes(room));
             to.number(plannedPickupSites[room].size());
             for (const Vec3 &at : plannedPickupSites[room])
@@ -440,41 +294,28 @@ namespace rattle {
                 to.vector(patrol->beat);
             }
         }
+        RoomPlans result;
         result.read(to.bytes, rooms);
         return result;
     }
 
     RoomPlans RoomPlans::reliefs(const Builder &b, std::span<const int> rooms) {
-        RoomPlans result;
-        if (!enabled() || rooms.empty())
-            return result;
         Writer to(Request::Dress);
         writePlans(to);
         to.number(rooms.size());
         for (const int room : rooms) {
             const bool pool = std::ranges::any_of(b.scene.pools, [&](const PoolSurface &p) { return p.room == room; });
             to.number(room);
-            to.number(entrance(room));
             to.number(b.scene.includes(room));
             to.number(!pool && room != b.scene.casting.room && room != b.scene.pump.room);
         }
+        RoomPlans result;
         result.read(to.bytes, rooms);
         return result;
     }
 
-    void RoomPlans::build(Builder &b, int room, void (*native)(Builder &, int)) const {
-        if (parts_.empty())
-            return native(b, room);
-        const auto play = [&](Builder &to) {
-            to.group(room);
-            Player(to, parts_[room]).play();
-        };
-        if (!checking())
-            return play(b);
-        Builder planned = bench(b), expected = bench(b);
-        play(planned);
-        native(expected, room);
-        compare(room, planned.finish(), expected.finish());
-        native(b, room);
+    void RoomPlans::build(Builder &b, int room) const {
+        b.group(room);
+        Player(b, parts_[room]).play();
     }
 } // namespace rattle

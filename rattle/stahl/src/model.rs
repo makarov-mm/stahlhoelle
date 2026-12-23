@@ -1,22 +1,23 @@
-//! What a request asks for and what a campaign consists of. The numbers of kinds, items and
-//! chambers are those of the game's enums, which the C++ side checks when it compiles.
+//! What a campaign consists of. The numbers of kinds, items and chambers are those of the game's
+//! enums, which the C++ side checks when it compiles.
 
-use crate::geometry::{Door, NOWHERE, Rect, Sector, Vec3, vec3};
+use crate::geometry::{Door, NOWHERE, Sector, Vec3, vec3};
 
 pub type Step<T> = Result<T, &'static str>;
 
 pub const LEVELS: usize = 9;
-pub const AUTHORED: usize = 118;
+
+// The rooms are numbered in four groups: the first ones of all levels, as many others for each
+// level, some extra ones and the stairwells.
+pub const FIRST_ROOMS: usize = 118;
 pub const EXTRA_PER_LEVEL: usize = 8;
 pub const STAIRS_PER_LEVEL: usize = 3;
-pub const PREVIOUS: usize = 2 * AUTHORED;
-pub const GROUND: usize = PREVIOUS + LEVELS * EXTRA_PER_LEVEL;
-pub const ROOMS: usize = GROUND + LEVELS * STAIRS_PER_LEVEL;
+pub const EXTRA: usize = 2 * FIRST_ROOMS;
+pub const STAIRS: usize = EXTRA + LEVELS * EXTRA_PER_LEVEL;
+pub const ROOMS: usize = STAIRS + LEVELS * STAIRS_PER_LEVEL;
+
 pub const DOORS: usize = 381;
 pub const EXTRA_LOOPS: usize = 5;
-
-pub const STOREYS: u32 = 21;
-pub const STAIR_PATROLS: u32 = 22;
 
 pub mod stage {
     pub const BASE: usize = 0;
@@ -51,11 +52,21 @@ pub mod chamber {
 }
 
 pub mod kind {
+    pub const ENFORCER: u32 = 0;
     pub const DOG: u32 = 1;
+    pub const GRUNT: u32 = 2;
+    pub const KNIGHT: u32 = 3;
+    pub const OGRE: u32 = 4;
+    pub const FIEND: u32 = 5;
+    pub const HELL_KNIGHT: u32 = 6;
+    pub const SHAMBLER: u32 = 7;
+    pub const SHALRATH: u32 = 8;
+    pub const SCRAG: u32 = 9;
+    pub const ZOMBIE: u32 = 10;
+    pub const TARSPAWN: u32 = 11;
     pub const ROTFISH: u32 = 12;
     pub const CHTHON: u32 = 13;
     pub const OLD_ONE: u32 = 14;
-    pub const COUNT: usize = 15;
 }
 
 pub mod item {
@@ -77,55 +88,6 @@ pub mod item {
 }
 
 #[derive(Clone, Copy)]
-pub struct Room {
-    pub level: usize,
-    pub outline: Rect,
-    pub roof: f32,
-}
-
-/// Where a level starts and ends, and the authored door out of its first room.
-#[derive(Clone, Copy)]
-pub struct Entrance {
-    pub start: usize,
-    pub guard: usize,
-    pub exit: usize,
-    pub x: f32,
-    pub z: f32,
-    pub along_x: bool,
-}
-
-/// An authored enemy, and the level that it belongs to.
-#[derive(Clone, Copy)]
-pub struct Recruit {
-    pub level: usize,
-    pub spawn: Spawn,
-}
-
-pub struct Request {
-    pub seed: u32,
-    pub layout: u32,
-    pub rolls: Vec<u32>,
-    pub rooms: Vec<Room>,
-    pub entrances: Vec<Entrance>,
-    pub shotgun: Vec3,
-    /// Whether each kind of enemy can only bite.
-    pub bites: Vec<bool>,
-    pub recruits: Vec<Recruit>,
-}
-
-impl Request {
-    pub fn rooms_on(&self, level: usize) -> usize {
-        let mut count = 0;
-        for room in &self.rooms {
-            if room.level == level {
-                count += 1;
-            }
-        }
-        count
-    }
-}
-
-#[derive(Clone, Copy)]
 pub struct Spawn {
     pub kind: u32,
     pub post: Vec3,
@@ -135,9 +97,21 @@ pub struct Spawn {
 }
 
 impl Spawn {
+    pub fn new(kind: u32, post: Vec3, beat: Vec3) -> Spawn {
+        Spawn { kind, post, beat, guard: false, crawler: false }
+    }
+
     /// Bosses, fish and the guards of a portal, which reinforcements don't copy.
     pub fn special(&self) -> bool {
         self.guard || self.kind == kind::ROTFISH || self.kind == kind::CHTHON || self.kind == kind::OLD_ONE
+    }
+
+    /// Whether this enemy can only hurt those whom it reaches.
+    pub fn bites(&self) -> bool {
+        match self.kind {
+            kind::DOG | kind::KNIGHT | kind::FIEND | kind::TARSPAWN | kind::ROTFISH => true,
+            _ => false,
+        }
     }
 }
 
@@ -163,7 +137,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn first_stair(&self) -> usize {
-        GROUND + self.stage * STAIRS_PER_LEVEL
+        STAIRS + self.stage * STAIRS_PER_LEVEL
     }
 }
 
@@ -177,15 +151,13 @@ pub struct World {
 }
 
 impl World {
-    pub fn new(request: &Request) -> World {
-        let origin = vec3(0.0, 0.0, 0.0);
-        let nobody = Spawn { kind: 0, post: origin, beat: origin, guard: false, crawler: false };
+    pub fn new() -> World {
         World {
-            sectors: vec![Sector::new(0, 0, NOWHERE, 0.0, 0); ROOMS],
+            sectors: vec![Sector::new(0, NOWHERE, 0.0, 0); ROOMS],
             doors: Vec::new(),
             locks: [0; LEVELS],
-            goals: [origin; LEVELS],
-            spawns: vec![nobody; request.recruits.len() + AUTHORED + LEVELS],
+            goals: [vec3(0.0, 0.0, 0.0); LEVELS],
+            spawns: Vec::new(),
             pickups: Vec::new(),
         }
     }

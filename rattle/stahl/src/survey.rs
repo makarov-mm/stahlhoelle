@@ -1,5 +1,4 @@
-//! Builds the navigation grid of a level from its rooms and static obstacles, as in the game's
-//! `Navigation.cpp`.
+//! Builds the navigation grid of a level from its rooms and static obstacles.
 
 use crate::geometry::{FLOOR, Obstacle, Rect, STOREY, Sector, high, insert, low};
 use crate::model::Step;
@@ -16,9 +15,6 @@ const MOST_CELLS: usize = 1 << 24;
 
 pub struct Site {
     pub id: u32,
-    pub diagonal: f32,
-    /// Whether rooms lie above one another.
-    pub storeys: bool,
     /// The only level that is loaded, if not all are.
     pub level: Option<usize>,
     pub sectors: Vec<Sector>,
@@ -210,16 +206,14 @@ fn floors(site: &Site, candidates: &[usize], near: &[u32], x: f32, z: f32) -> Ve
         if x < b.lo.x || x > b.hi.x || z < b.lo.z || z > b.hi.z || h < LOWEST || h > HIGHEST {
             continue;
         }
-        if site.storeys {
-            let here = match rooms.take() {
-                Some(here) => here,
-                None => rooms_at(site, candidates, x, z),
-            };
-            let inside = indoors(site, &here, h);
-            rooms = Some(here);
-            if !inside {
-                continue;
-            }
+        let here = match rooms.take() {
+            Some(here) => here,
+            None => rooms_at(site, candidates, x, z),
+        };
+        let inside = indoors(site, &here, h);
+        rooms = Some(here);
+        if !inside {
+            continue;
         }
         if !blocked(site, near, x, z, h) && !known(&found, h) {
             insert(&mut found, h);
@@ -268,7 +262,6 @@ pub fn build(site: &Site) -> Step<Grid> {
         z: area.z0,
         columns,
         rows,
-        diagonal: site.diagonal,
         first: vec![0],
         cell: Vec::new(),
         height: Vec::new(),

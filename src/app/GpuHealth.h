@@ -46,9 +46,5 @@ class GpuHealth {
     std::filesystem::path directory_;
     std::map<std::string, Verdict, std::less<>> verdicts_;
     std::string probeKey_;
-#ifdef _WIN32
     void *lock_{};
-#else
-    int lockFd_ = -1;
-#endif
 };

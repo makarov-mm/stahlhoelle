@@ -44,7 +44,7 @@ enum class Motion {
     Rotor, // the intake turbine
     Fan,   // spins about the Z axis through Instance::pivot
     Lift,
-    Machine,
+    SpikeRotor,
     Pendant,
     Cable,
     Capsule,
@@ -111,9 +111,8 @@ struct Box {
 // Something loose that the physics pushes about: a barrel of fuel (which blows up when shot), an empty
 // drum or a crate.
 struct Prop {
-    enum class Kind { Fuel, Drum, Crate, Crystal, Relic };
+    enum class Kind { Fuel, Drum, Crate };
     Kind kind;
-    [[nodiscard]] bool retiredMineral() const { return kind == Kind::Crystal || kind == Kind::Relic; }
     Vec3 base;    // middle of its underside, where it stands at the start
     float half;   // radius of a barrel, half the side of a crate
     float height; // metres
@@ -233,9 +232,8 @@ struct Scene {
         float slide{}, startX{}, shift{}, stepX{};
     };
     std::vector<Lift> lifts;
-    struct Machine {
-        enum class Kind { SpikeRotor, RailLamp };
-        Kind kind;
+    // Four arms with spikes that turn at knee height.
+    struct SpikeRotor {
         int room;
         Vec3 hub;
         float phase;
@@ -243,7 +241,7 @@ struct Scene {
         Vec3 lamp(const Placement &pose) const;
         bool touches(Vec3 feet, float time) const;
     };
-    std::vector<Machine> machines;
+    std::vector<SpikeRotor> rotors;
     struct SceneryMount {
         std::string model;
         Vec3 offset{};
@@ -259,7 +257,6 @@ struct Scene {
     float machineTime{}; // station elapsed time, shared by geometry, contact and light
     std::vector<Vec3> terminals;
     std::vector<Prop> props;
-    std::vector<Box> lava; // whoever stands in one of these burns
     std::vector<SharedMesh> meshes;
     std::vector<Instance> instances;
     std::vector<std::uint32_t> texels; // the skins of all models, 0xAABBGGRR in sRGB

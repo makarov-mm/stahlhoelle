@@ -1,25 +1,24 @@
-//! The shortest way across a level, as in the game's `Navigation.cpp`. The grid holds the heights at
-//! which somebody can stand in every cell. Doors count as open.
+//! The shortest way across a level. The grid holds the heights at which somebody can stand in every
+//! cell. Doors count as open.
 
 use crate::geometry::{Vec3, vec3};
 use crate::model::Step;
 
 pub const CELL: f32 = 0.4;
+const DIAGONAL: f32 = 0.56568545; // Of a cell.
 const STEP: f32 = 0.45; // The height that can be climbed from one cell to the next.
 const REACH: f32 = 1.5; // How far the ends of a way may be from a floor.
 const MOST_EXPANSIONS: usize = 600000;
 const NONE: usize = usize::MAX;
 
-/// A node is a floor in a cell. Nodes are numbered by cell and then from the lowest floor up, the
-/// order of the game's own numbers, since that decides between ways of the same length.
+/// A node is a floor in a cell. Nodes are numbered by cell and then from the lowest floor up, which
+/// decides between ways of the same length.
 pub struct Grid {
     pub id: u32,
     pub x: f32,
     pub z: f32,
     pub columns: i32,
     pub rows: i32,
-    /// The length of a cell's diagonal, as the game's library rounds it.
-    pub diagonal: f32,
     /// The first node of each cell, and the number of nodes at the end.
     pub first: Vec<usize>,
     /// The cell of each node.
@@ -71,7 +70,7 @@ impl Grid {
                 } else if dx == 0.0 || dz == 0.0 {
                     CELL
                 } else {
-                    self.diagonal
+                    DIAGONAL
                 };
                 if let Some(cell) = self.cell_at(feet.x + dx, feet.z + dz) {
                     let at = cell as usize;

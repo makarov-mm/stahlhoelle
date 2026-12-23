@@ -24,4 +24,6 @@ struct DetailFrame {
     void bend(Finish m, Vec3 a, Vec3 control, Vec3 end, float radius, float tip) const;
     void ring(Finish m, Vec3 p, float radius, float width, int sides = 48) const;
     void model(std::string_view name, Vec3 offset = {}, Vec3 albedo = {1, 1, 1}) const;
+    // A model that never moves.
+    void statue(std::string_view name) const;
 };

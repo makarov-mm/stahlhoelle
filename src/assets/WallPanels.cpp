@@ -7,19 +7,16 @@
 #include <algorithm>
 #include <array>
 #include <stdexcept>
-#ifdef _WIN32
+
 #include "platform/windows/Window.h"
-#include <wincodec.h>
+
+#include <wincodec.h> // needs <windows.h>, which Window.h provides
 #include <wrl/client.h>
 
 #pragma comment(lib, "windowscodecs.lib")
-#else
-#include <png.h>
-#endif
 
 namespace {
 constexpr unsigned kMaxPanelDimension = 2048;
-#ifdef _WIN32
 using Microsoft::WRL::ComPtr;
 std::vector<std::uint32_t> readPixels(IWICImagingFactory *factory, const std::filesystem::path &path, unsigned &w, unsigned &h) {
     ComPtr<IWICBitmapDecoder> decoder;
@@ -38,26 +35,6 @@ std::vector<std::uint32_t> readPixels(IWICImagingFactory *factory, const std::fi
         throw std::runtime_error("Cannot read wall panel pixels");
     return pixels;
 }
-#else
-std::vector<std::uint32_t> readPixels(const std::filesystem::path &path, unsigned &w, unsigned &h) {
-    png_image image{};
-    image.version = PNG_IMAGE_VERSION;
-    struct Cleanup {
-        png_image *image;
-        ~Cleanup() { png_image_free(image); }
-    } cleanup{&image};
-    if (!png_image_begin_read_from_file(&image, path.c_str()) || image.width > kMaxPanelDimension || image.height > kMaxPanelDimension)
-        throw std::runtime_error("Cannot decode wall panel " + path.string());
-    w = image.width;
-    h = image.height;
-    image.format = PNG_FORMAT_RGBA;
-    std::vector<std::uint32_t> pixels(size_t(w) * h);
-    if (!png_image_finish_read(&image, nullptr, pixels.data(), 0, nullptr))
-        throw std::runtime_error("Cannot read wall panel " + path.string());
-    return pixels;
-}
-#endif
-#ifdef _WIN32
 struct Apartment {
     HRESULT status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     ~Apartment() {
@@ -65,22 +42,18 @@ struct Apartment {
             CoUninitialize();
     }
 };
-#endif
 } // namespace
 
 void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache &cache) {
-#ifdef _WIN32
     Apartment apartment;
     ComPtr<IWICImagingFactory> factory;
     if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))))
         throw std::runtime_error("Windows imaging component is unavailable");
     const auto decode = [&](const auto &path, auto &w, auto &h) { return readPixels(factory.Get(), path, w, h); };
-#else
-    const auto decode = readPixels;
-#endif
+    constexpr int kBareRooms = 52; // the first ones, whose walls stay as they are
     constexpr std::array names{"comp1_4", "aqmetl01", "grk_arch_tcap", "plank4", "gig1_skull", "aqconc03"};
     std::array<Skin, names.size()> skins{};
-    for (int id = sector::signalRelay; id < std::ssize(sectors); ++id) {
+    for (int id = kBareRooms; id < std::ssize(sectors); ++id) {
         if (!scene.includes(id))
             continue;
         const Sector &s = sectors[id];
@@ -90,8 +63,7 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache
         const float preferredPlane = s.mainSection.x1 > s.mainSection.x0
                                          ? (preferredSide > 0 ? s.bay.x0 : s.bay.x1)
                                          : (preferredSide > 0 ? s.x0 : s.x1);
-        const float preferredZ =
-            s.compound() ? s.bay.centre().z : s.centre().z + (currentLayout != LayoutVersion::Wings ? 8.f : -5.f);
+        const float preferredZ = s.compound() ? s.bay.centre().z : s.centre().z + 8.f;
         const float y = s.compound() ? s.roof - 1.3f : std::min(s.base + 3.4f, s.roof - 1.3f);
 
         struct Spot {
@@ -102,7 +74,7 @@ void addWallPanels(Scene &scene, const std::filesystem::path &assets, AssetCache
         const auto clearOfDoors = [&](bool alongX, float plane, float along, Vec3 pos) {
             for (const auto doorIndex : roomDoors[id]) {
                 const Door &d = doors[doorIndex];
-                if (currentLayout >= LayoutVersion::Storeys && std::abs(d.base - s.base) > 3.5f)
+                if (std::abs(d.base - s.base) > 3.5f)
                     continue;
                 if (d.alongX == alongX && std::abs((alongX ? d.z : d.x) - plane) < .45f) {
                     if (std::abs((alongX ? d.x : d.z) - along) < doorHalfWidth + 2.15f)

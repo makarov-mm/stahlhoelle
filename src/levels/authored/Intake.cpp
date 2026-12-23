@@ -1,6 +1,5 @@
 // The intake hall: a flooded channel between two galleries, with the turbine at its north end.
 #include "levels/authored/Rooms.h"
-#include "world/Builder.h"
 
 namespace {
 

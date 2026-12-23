@@ -1,20 +1,20 @@
 //! The bytes of requests and replies: 32-bit little-endian words, with floats as their bits. Only a
 //! grid has lists of single bytes.
 
-use crate::canvas::{Canvas, finish};
-use crate::dress::{Palette, Plans, Relief};
+use crate::canvas::Canvas;
+use crate::dress::{Plans, Relief};
 use crate::geometry::{Door, Obstacle, Rect, Sector, Vec3, vec3};
 use crate::interior::{Job, Order};
-use crate::model::{AUTHORED, Entrance, LEVELS, Recruit, Request, Room, STAIR_PATROLS, STOREYS, Spawn, Step, World};
-use crate::model::{chamber, kind};
+use crate::levels::ENTRANCES;
+use crate::model::{LEVELS, Step, World, chamber};
 use crate::navigation::{Grid, Query};
 use crate::survey::Site;
 
 /// Raise this with `kProtocol` in `RattleLink.h`.
-const PROTOCOL: u32 = 6;
+const PROTOCOL: u32 = 8;
 
 pub enum Message {
-    Campaign(Request),
+    Campaign(u32),
     Grid(Grid),
     Route(Query),
     Survey(Site),
@@ -80,32 +80,6 @@ impl<'a> Reader<'a> {
         let z1 = self.float()?;
         Ok(Rect { x0, x1, z0, z1 })
     }
-
-    fn room(&mut self) -> Step<Room> {
-        let level = self.below(LEVELS)?;
-        let outline = self.rect()?;
-        let roof = self.float()?;
-        Ok(Room { level, outline, roof })
-    }
-
-    fn entrance(&mut self) -> Step<Entrance> {
-        let start = self.below(AUTHORED)?;
-        let guard = self.below(AUTHORED)?;
-        let exit = self.below(AUTHORED)?;
-        let x = self.float()?;
-        let z = self.float()?;
-        let along_x = self.flag()?;
-        Ok(Entrance { start, guard, exit, x, z, along_x })
-    }
-
-    fn recruit(&mut self) -> Step<Recruit> {
-        let level = self.below(LEVELS)?;
-        let kind = self.below(kind::COUNT)? as u32;
-        let guard = self.flag()?;
-        let post = self.vector()?;
-        let beat = self.vector()?;
-        Ok(Recruit { level, spawn: Spawn { kind, post, beat, guard, crawler: false } })
-    }
 }
 
 pub fn read_message(bytes: &[u8]) -> Step<Message> {
@@ -114,7 +88,7 @@ pub fn read_message(bytes: &[u8]) -> Step<Message> {
         return Err("The game and the worker use different protocols. Rebuild both");
     }
     let message = match from.word()? {
-        1 => Message::Campaign(read_request(&mut from)?),
+        1 => Message::Campaign(from.word()?),
         2 => Message::Grid(read_grid(&mut from)?),
         3 => Message::Route(read_query(&mut from)?),
         4 => Message::Survey(read_site(&mut from)?),
@@ -144,7 +118,6 @@ fn read_grid(from: &mut Reader<'_>) -> Step<Grid> {
     let z = from.float()?;
     let columns = from.below(1 << 15)?;
     let rows = from.below(1 << 15)?;
-    let diagonal = from.float()?;
     let nodes = from.count(1)?;
     if columns == 0 {
         return Err("Empty grid");
@@ -168,53 +141,50 @@ fn read_grid(from: &mut Reader<'_>) -> Step<Grid> {
     for _ in 0..nodes {
         clearance.push(from.byte()?);
     }
-    Ok(Grid { id, x, z, columns: columns as i32, rows: rows as i32, diagonal, first, cell, height, clearance })
+    Ok(Grid { id, x, z, columns: columns as i32, rows: rows as i32, first, cell, height, clearance })
 }
 
-/// Only what the grid depends on: a room's label, style and plots don't matter.
+fn read_sector(from: &mut Reader<'_>) -> Step<Sector> {
+    let style = from.below(chamber::COUNT)? as u32;
+    let outline = from.rect()?;
+    let roof = from.float()?;
+    let level = from.below(LEVELS)?;
+    let mut sector = Sector::new(style, outline, roof, level);
+    sector.bay = from.rect()?;
+    sector.plots = from.below(sector.hall_plots.len() + 1)?;
+    if sector.plots == 0 {
+        return Err("Room without a plot");
+    }
+    sector.main = from.rect()?;
+    for i in 0..sector.hall_plots.len() {
+        sector.hall_plots[i] = from.rect()?;
+    }
+    sector.base = from.float()?;
+    sector.storey = from.word()? as i32;
+    sector.stairwell = from.flag()?;
+    Ok(sector)
+}
+
+fn read_sectors(from: &mut Reader<'_>) -> Step<Vec<Sector>> {
+    let mut sectors = Vec::new();
+    for _ in 0..from.count(39)? {
+        sectors.push(read_sector(from)?);
+    }
+    Ok(sectors)
+}
+
 fn read_site(from: &mut Reader<'_>) -> Step<Site> {
     let id = from.word()?;
-    let diagonal = from.float()?;
-    let storeys = from.flag()?;
     let loaded = from.below(LEVELS + 1)?;
     let level = if loaded == 0 { None } else { Some(loaded - 1) };
-    let mut sectors = Vec::new();
-    for _ in 0..from.count(15)? {
-        let level = from.below(LEVELS)?;
-        let outline = from.rect()?;
-        let roof = from.float()?;
-        let mut sector = Sector::new(0, 0, outline, roof, level);
-        sector.base = from.float()?;
-        sector.bay = from.rect()?;
-        sector.main = from.rect()?;
-        sectors.push(sector);
-    }
+    let sectors = read_sectors(from)?;
     let mut obstacles = Vec::new();
     for _ in 0..from.count(6)? {
         let lo = from.vector()?;
         let hi = from.vector()?;
         obstacles.push(Obstacle { lo, hi });
     }
-    Ok(Site { id, diagonal, storeys, level, sectors, obstacles })
-}
-
-fn read_full_sector(from: &mut Reader<'_>) -> Step<Sector> {
-    let level = from.below(LEVELS)?;
-    let outline = from.rect()?;
-    let roof = from.float()?;
-    let mut sector = Sector::new(0, 0, outline, roof, level);
-    sector.base = from.float()?;
-    sector.bay = from.rect()?;
-    sector.main = from.rect()?;
-    sector.stairwell = from.flag()?;
-    sector.plots = from.below(sector.hall_plots.len() + 1)?;
-    if sector.plots == 0 {
-        return Err("Room without a plot");
-    }
-    for i in 0..sector.hall_plots.len() {
-        sector.hall_plots[i] = from.rect()?;
-    }
-    Ok(sector)
+    Ok(Site { id, level, sectors, obstacles })
 }
 
 fn read_door(from: &mut Reader<'_>, rooms: usize) -> Step<Door> {
@@ -227,52 +197,28 @@ fn read_door(from: &mut Reader<'_>, rooms: usize) -> Step<Door> {
     Ok(Door { a, b, x, z, along_x, base })
 }
 
-fn read_palette(from: &mut Reader<'_>) -> Step<Palette> {
-    let floor = from.below(finish::COUNT)? as u32;
-    let wall = from.below(finish::COUNT)? as u32;
-    let trim = from.below(finish::COUNT)? as u32;
-    let lamp = from.below(finish::COUNT)? as u32;
-    let light = from.vector()?;
-    Ok(Palette { floor, wall, trim, lamp, light })
-}
-
 fn read_plans(from: &mut Reader<'_>) -> Step<Plans> {
-    let mut sectors = Vec::new();
-    for _ in 0..from.count(37)? {
-        sectors.push(read_full_sector(from)?);
-    }
+    let sectors = read_sectors(from)?;
     let mut doors = Vec::new();
     for _ in 0..from.count(6)? {
         doors.push(read_door(from, sectors.len())?);
     }
-    let mut palettes = Vec::new();
-    for _ in 0..LEVELS {
-        palettes.push(read_palette(from)?);
-    }
-    Ok(Plans { sectors, doors, palettes })
+    Ok(Plans { sectors, doors })
 }
 
 fn read_reliefs(from: &mut Reader<'_>, rooms: usize) -> Step<Vec<Relief>> {
     let mut reliefs = Vec::new();
-    for _ in 0..from.count(4)? {
+    for _ in 0..from.count(3)? {
         let room = from.below(rooms)?;
-        let entrance = from.flag()?;
         let visible = from.flag()?;
         let insets = from.flag()?;
-        reliefs.push(Relief { room, entrance, visible, insets });
+        reliefs.push(Relief { room, visible, insets });
     }
     Ok(reliefs)
 }
 
-fn read_layout(from: &mut Reader<'_>) -> Step<u32> {
-    let layout = from.word()?;
-    if layout < STOREYS || layout > STAIR_PATROLS { Err("Unsupported campaign layout") } else { Ok(layout) }
-}
-
 fn read_job(from: &mut Reader<'_>, rooms: usize) -> Step<Job> {
     let room = from.below(rooms)?;
-    let style = from.below(chamber::COUNT)? as u32;
-    let entrance = from.flag()?;
     let visible = from.flag()?;
     let mut supplies = Vec::new();
     for _ in 0..from.count(3)? {
@@ -284,22 +230,21 @@ fn read_job(from: &mut Reader<'_>, rooms: usize) -> Step<Job> {
         let beat = from.vector()?;
         patrols.push((post, beat));
     }
-    Ok(Job { room, style, entrance, visible, supplies, patrols })
+    Ok(Job { room, visible, supplies, patrols })
 }
 
 fn read_order(from: &mut Reader<'_>, rooms: usize) -> Step<Order> {
     let seed = from.word()?;
-    let layout = read_layout(from)?;
     let pods = from.below(1 << 16)?;
     let mut arrivals = Vec::new();
     for _ in 0..LEVELS {
         arrivals.push(from.vector()?);
     }
     let mut jobs = Vec::new();
-    for _ in 0..from.count(6)? {
+    for _ in 0..from.count(4)? {
         jobs.push(read_job(from, rooms)?);
     }
-    Ok(Order { seed, layout, pods, arrivals, jobs })
+    Ok(Order { seed, pods, arrivals, jobs })
 }
 
 fn read_query(from: &mut Reader<'_>) -> Step<Query> {
@@ -308,36 +253,6 @@ fn read_query(from: &mut Reader<'_>) -> Step<Query> {
     let to = from.vector()?;
     let radius = from.float()?;
     Ok(Query { grid, from: start, to, radius })
-}
-
-fn read_request(from: &mut Reader<'_>) -> Step<Request> {
-    let seed = from.word()?;
-    let layout = read_layout(from)?;
-    let mut rolls = Vec::new();
-    for _ in 0..from.count(1)? {
-        rolls.push(from.word()?);
-    }
-    if from.word()? as usize != AUTHORED {
-        return Err("Unexpected number of authored rooms");
-    }
-    let mut rooms = Vec::new();
-    for _ in 0..AUTHORED {
-        rooms.push(from.room()?);
-    }
-    let mut entrances = Vec::new();
-    for _ in 0..LEVELS {
-        entrances.push(from.entrance()?);
-    }
-    let shotgun = from.vector()?;
-    let mut bites = Vec::new();
-    for _ in 0..kind::COUNT {
-        bites.push(from.flag()?);
-    }
-    let mut recruits = Vec::new();
-    for _ in 0..from.count(9)? {
-        recruits.push(from.recruit()?);
-    }
-    Ok(Request { seed, layout, rolls, rooms, entrances, shotgun, bites, recruits })
 }
 
 struct Writer(Vec<u8>);
@@ -369,7 +284,6 @@ impl Writer {
     }
 
     fn sector(&mut self, it: &Sector) {
-        self.word(it.label);
         self.word(it.style);
         self.rect(it.outline);
         self.float(it.roof);
@@ -422,7 +336,6 @@ pub fn write_grid(grid: &Grid) -> Vec<u8> {
     to.float(grid.z);
     to.word(grid.columns as u32);
     to.word(grid.rows as u32);
-    to.float(grid.diagonal);
     to.count(grid.height.len());
     for i in 1..grid.first.len() {
         to.0.push((grid.first[i] - grid.first[i - 1]) as u8);
@@ -444,7 +357,7 @@ pub fn write_way(way: &[Vec3]) -> Vec<u8> {
     to.0
 }
 
-pub fn write_world(world: &World, rolls: &[u32]) -> Vec<u8> {
+pub fn write_world(world: &World) -> Vec<u8> {
     let mut to = Writer(Vec::new());
     to.word(0);
     to.count(world.sectors.len());
@@ -461,6 +374,9 @@ pub fn write_world(world: &World, rolls: &[u32]) -> Vec<u8> {
         to.float(door.base);
     }
     for i in 0..LEVELS {
+        to.count(ENTRANCES[i].start);
+        to.count(ENTRANCES[i].guard);
+        to.count(ENTRANCES[i].exit);
         to.count(world.locks[i]);
         to.vector(world.goals[i]);
     }
@@ -476,10 +392,6 @@ pub fn write_world(world: &World, rolls: &[u32]) -> Vec<u8> {
     for pickup in &world.pickups {
         to.word(pickup.item);
         to.vector(pickup.at);
-    }
-    to.count(rolls.len());
-    for roll in rolls {
-        to.word(*roll);
     }
     to.0
 }

@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
-#include <span>
 #include <string_view>
 #include <vector>
 
@@ -44,12 +43,16 @@ struct RoomJoin {
 inline constexpr float floorY = 1.2f;
 inline constexpr float storeyPitch = 10.4f;
 
+// What a room is for. Its furniture depends on it.
+enum class Chamber { Workshop, Gallery, Loft, Machinery, Vault, Tanks, Stacks, Arena, Portal, Pool, Ferry, Count };
+
 // A logical room occupies its main hall and, optionally, a bay sharing an open edge.
 struct Sector {
     std::string_view name;
+    Chamber style{};
     float x0, x1, z0, z1;
     float roof;  // underside of the ceiling
-    int level{}; // index into the campaign arrivals, goals and encounters
+    int level{}; // index into the campaign's arrivals and objectives
 
     RoomRect bay{};
     int plots = 1; // Number of complete building plots united behind this room's perimeter.
@@ -131,137 +134,17 @@ struct Sector {
     }
 };
 
+// Room numbers that are the same in every campaign. The stairwells come last.
 namespace sector {
-enum : int {
-    intake,
-    loadingBay,
-    reactor,
-    command,
-    armory,
-    hangar,
-    barracks,
-    generator,
-    depot,
-    laboratory,
-    pumps,
-    gateway,
-    cellar,
-    warehouse,
-    yard,
-    foundry,
-    workshop,
-    boilers,
-    crypt,
-    railyard,
-    mine,
-    stables,
-    antechamber,
-    pillars,
-    atrium,
-    firepit,
-    treasury,
-    sanctum,
-    tomb,
-    catacombs,
-    library,
-    landing,
-    icefield,
-    radio,
-    icecave,
-    crevasse,
-    drillhall,
-    icevault,
-    airlock,
-    concourse,
-    hydroponics,
-    cryobay,
-    observatory,
-    engine,
-    jumpgate,
-    threshold,
-    plain,
-    fleshpits,
-    soulforge,
-    cathedral,
-    ossuary,
-    throne,
-    signalRelay,
-    switchyard,
-    cableGallery,
-    batteryVault,
-    dispatch,
-    oreSorter,
-    crusherHall,
-    castingBay,
-    dieStorage,
-    assayOffice,
-    processional,
-    offeringHall,
-    reliquary,
-    scribesGallery,
-    oracle,
-    surveyCamp,
-    meltwaterLab,
-    pumpGallery,
-    coreSamples,
-    weatherWatch,
-    relayBridge,
-    commsArray,
-    serverAisle,
-    beaconLab,
-    flightControl,
-    ashGallery,
-    chainMill,
-    cinderVault,
-    bonePress,
-    brandingHall,
-    spillway,
-    valveGallery,
-    filterBeds,
-    siltTrap,
-    turbineShop,
-    pressureWell,
-    gaugeHouse,
-    floodControl,
-    surgeTank,
-    overflow,
-    penstock,
-    outfall,
-    receiving,
-    catalogHall,
-    coldStacks,
-    scriptorium,
-    readingRoom,
-    indexVault,
-    bindery,
-    cipherLab,
-    records,
-    stacksBridge,
-    custodians,
-    memoryGate,
-    breach,
-    outerWard,
-    shieldWorks,
-    bellTower,
-    drumHall,
-    ironChapel,
-    warCouncil,
-    crownVault,
-    arsenalWalk,
-    innerWard,
-    praetorians,
-    lastGate,
-    authoredCount,
-    previousCount = authoredCount * 2,
-    extraPerLevel = 8,
-    groundCount = previousCount + kLevels * extraPerLevel,
-    stairsPerLevel = 3,
-    count = groundCount + kLevels * stairsPerLevel
-};
-}
+inline constexpr int intake = 0; // the very first room
+inline constexpr int stairsPerLevel = 3;
+inline constexpr int count = 335;
+inline constexpr int firstStairwell = count - kLevels * stairsPerLevel;
+} // namespace sector
 
 // A sliding door in the wall between sectors `a` and `b`, centred on (x, z).
 inline constexpr float doorHeight = 3.5f, doorHalfWidth = 1.9f, doorTravel = 3.82f; // metres
+inline constexpr std::size_t doorCount = 381; // in every campaign
 
 struct Door {
     int a, b;
@@ -273,57 +156,19 @@ struct Door {
     [[nodiscard]] float distance(Vec3 p) const;
 };
 
-inline constexpr std::size_t authoredDoorCount = 119;
-inline constexpr std::size_t previousDoorCount = authoredDoorCount + sector::authoredCount;
-inline constexpr std::size_t shapedDoorCount = previousDoorCount + sector::groundCount - sector::previousCount;
-inline constexpr int extraLoopsPerLevel = 5;
-inline constexpr std::size_t groundDoorCount = shapedDoorCount + kLevels * extraLoopsPerLevel;
-inline constexpr std::size_t doorsPerStairwell = 1;
-inline constexpr std::size_t doorCapacity = groundDoorCount + kLevels * sector::stairsPerLevel * doorsPerStairwell;
-inline std::vector<Sector> sectors(sector::previousCount);
-inline std::vector<Door> doors(previousDoorCount);
+inline std::vector<Sector> sectors(sector::count);
+inline std::vector<Door> doors(doorCount);
 inline unsigned campaignSeed = 1;
 enum class Difficulty : unsigned { Easy, Normal, Hard, Hell };
 inline Difficulty difficulty = Difficulty::Normal;
-inline std::array<int, kLevels> shellBox{};
+inline std::array<int, kLevels> shellBox{}; // how many shells a box holds, by level
 inline float enemyHealthScale() { return std::array{.72f, 1.f, 1.22f, 1.48f}[static_cast<unsigned>(difficulty)]; }
-struct Scene;
-void setDifficulty(Difficulty skill, const Scene *scene = nullptr);
-inline std::vector<unsigned> campaignRolls;
 enum class StepSurface { Air, Concrete, Metal, Water };
-
-enum class LayoutVersion : unsigned {
-    Wings = 9,
-    WholeLevel = 10,
-    Compound = 11,
-    Furnished = 12,
-    Compact = 13,
-    Shaped = 14,
-    Branched = 15,
-    VariableHalls = 16,
-    HallInteriors = 17,
-    Strongholds = 18,
-    Pumpworks = 19,
-    CastHouse = 20,
-    Storeys = 21,
-    StairPatrols = 22
-};
-constexpr auto layoutDoorCount(LayoutVersion v) {
-    return v >= LayoutVersion::Storeys  ? doorCapacity
-           : v >= LayoutVersion::Branched ? groundDoorCount
-           : v >= LayoutVersion::Compound ? shapedDoorCount
-                                          : previousDoorCount;
-}
-inline constexpr LayoutVersion kLatestLayout = LayoutVersion::StairPatrols;
-inline LayoutVersion currentLayout = kLatestLayout;
-void generateCampaign(unsigned seed, Difficulty skill, std::span<const unsigned> savedRolls = {},
-                      LayoutVersion version = kLatestLayout);
 
 using SectorSet = std::bitset<sector::count>;
 inline std::array<SectorSet, sector::count> neighbours{};
 inline std::array<std::vector<std::size_t>, sector::count> roomDoors{};
-using DoorSet = std::bitset<doorCapacity>;
-
+using DoorSet = std::bitset<doorCount>;
 
 // The sector that contains `p`, or the nearest one.
 [[nodiscard]] int sectorAt(Vec3 p);

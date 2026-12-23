@@ -56,7 +56,6 @@ constexpr FinishData finishes[]{
     {{.42f, .30f, .22f}, .04f, kRust, 1},        // Rust
     {{.36f, .34f, .31f}, .04f, kCobble, 1},      // Cobble
     {{.74f, .69f, .58f}, .02f, kPlaster, 1},     // Plaster
-    {{1, 1, 1}, 0, kSky, 4},                     // Sky
     {{11.f, 2.6f, .35f}, 0, kEmitter, 4},        // Ember
     {{.76f, .62f, .42f}, .02f, kSandstone, 1},   // Sandstone
     {{.84f, .82f, .78f}, .2f, kMarble, 1},       // Marble
@@ -227,7 +226,7 @@ Scene Builder::finish() {
             const Sector &s = sectors[r];
             if (b.hi.x >= s.x0 - margin && b.lo.x <= s.x1 + margin && b.hi.z >= s.z0 - margin &&
                 b.lo.z <= s.z1 + margin &&
-                (currentLayout < LayoutVersion::Storeys || (b.hi.y >= s.base - 2.5f && b.lo.y <= s.roof + 2.5f)))
+                b.hi.y >= s.base - 2.5f && b.lo.y <= s.roof + 2.5f)
                 scene.solids[r].push_back(i);
         }
     return std::move(scene);

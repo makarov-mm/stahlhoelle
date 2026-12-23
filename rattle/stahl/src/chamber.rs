@@ -1,4 +1,4 @@
-//! The shell of a room and what its use calls for, as in the game's `CampaignRooms.cpp`.
+//! The shell of a room and what its use calls for.
 
 use crate::authored;
 use crate::canvas::{Brush, Canvas, Frame, Prop, Text, finish};
@@ -91,10 +91,10 @@ fn pool(to: &mut Canvas, room: &Room<'_>, c: Vec3) {
     }
 }
 
-fn shell(to: &mut Canvas, room: &Room<'_>, style: u32, entrance: bool) {
-    if style == chamber::POOL {
+fn shell(to: &mut Canvas, room: &Room<'_>) {
+    if room.s.style == chamber::POOL {
         pool(to, room, room.s.floor());
-    } else if entrance {
+    } else if room.entrance() {
         let mut plain = Canvas::new(false, 0);
         kit::shell(&mut plain, room);
         to.entrance(room.p.floor, room.p.wall, room.p.trim, &plain);
@@ -182,10 +182,10 @@ fn lights(to: &mut Canvas, room: &Room<'_>, c: Vec3, intact: Side) {
     kit::wall_lamp(&mut b, 8.0, s.base + (4.0 - FLOOR), p.lamp, p.light.scale(0.55));
 }
 
-/// Builds a room of a certain style.
-pub fn build(to: &mut Canvas, room: &Room<'_>, style: u32, entrance: bool) {
-    let (s, c) = (room.s, room.s.floor());
-    shell(to, room, style, entrance);
+/// Builds a room in its style.
+pub fn build(to: &mut Canvas, room: &Room<'_>) {
+    let (s, c, style) = (room.s, room.s.floor(), room.s.style);
+    shell(to, room);
     // The bay may take the place of the western wall.
     let intact = if s.compound() && s.bay.x0 == s.outline.x0 { EAST } else { WEST };
     let across = if s.compound() { intact } else { EAST };

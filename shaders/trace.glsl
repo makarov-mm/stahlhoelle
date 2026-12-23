@@ -6,7 +6,7 @@ layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
 layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
 layout(set=0,binding=kBindingLamps,std430) readonly buffer Lamps {Lamp lamps[];};
 layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
-FRAME_INPUT uniform Inputs {FrameConstants frame;};
+layout(push_constant) uniform Inputs {FrameConstants frame;};
 const float eps=.002;
 const vec3 mist=vec3(.021,.031,.035);
 uint pcgHash(uint v) {
@@ -25,7 +25,7 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
     vec3 t,b; basis(n,t,b);
     return normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.,1.-r*r)));
 }
-#if defined(METAL_BACKEND) || defined(SOFTWARE_BVH) || defined(RAY_QUERY_BACKEND)
+#ifdef SOFTWARE_BVH
 #define TRACE_HEIGHT imageSize(accumulation).y
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y
@@ -441,7 +441,7 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
         if(pt) geometry=vec4(first.normal,first.t);
         else {
             // The sky enclosure is a background, not a corner that can cast contact shadows.
-            bool reactive=first.material==kSky || first.material==kStarfield ||
+            bool reactive=first.material==kStarfield ||
                           first.material==kWater || first.material==kGlass || first.material==kMirror ||
                           first.material==kPortal || gas.a>.001 || first.material==kLava ||
                           first.material==kCoolant || first.material==kTerminal;

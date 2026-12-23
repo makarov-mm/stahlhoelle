@@ -6,9 +6,10 @@
 #include "game/Items.h"
 #include "game/ai/Garrison.h"
 #include "game/ai/Navigation.h"
+#include "levels/Campaign.h"
 #include "levels/Objectives.h"
+#include "levels/authored/Rooms.h"
 #include "levels/rooms/CampaignRooms.h"
-#include "world/Builder.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,14 +17,13 @@
 #include <stdexcept>
 #include <string>
 
-void buildServiceRigs(Builder &);
 namespace {
 constexpr int kPlacementSpokes = 16;
 
 void selectReservoirArena(SectorSet &rooms) {
     constexpr std::size_t kArenaRoomLimit = 8;
     rooms.reset();
-    std::vector<int> queue{sector::spillway};
+    std::vector<int> queue{objectives[levels::Reservoir].start};
     rooms.set(queue.front());
     for (std::size_t i = 0; i < queue.size() && queue.size() < kArenaRoomLimit; ++i)
         for (auto link : roomDoors[queue[i]]) {
@@ -34,36 +34,6 @@ void selectReservoirArena(SectorSet &rooms) {
                 queue.push_back(next);
             }
         }
-}
-
-void buildOriginalWings(Builder &base) {
-    buildIntake(base);
-    buildLoadingBay(base);
-    buildReactor(base);
-    buildCommandDeck(base);
-    buildArmory(base);
-    buildHangar(base);
-    buildBarracks(base);
-    buildGenerator(base);
-    buildDepot(base);
-    buildLaboratory(base);
-    buildPumps(base);
-    buildGateway(base);
-    buildFoundry(base);
-    buildTemple(base);
-    buildGlacier(base);
-    buildOrbital(base);
-    buildInferno(base);
-    buildBaseWing(base);
-    buildFoundryWing(base);
-    buildTempleWing(base);
-    buildGlacierWing(base);
-    buildOrbitalWing(base);
-    buildInfernoWing(base);
-    buildReservoirWing(base);
-    buildArchiveWing(base);
-    buildCitadelWing(base);
-    buildGeneratedRooms(base);
 }
 
 // Fit each land patrol to its finished room, including stairs, upper floors, loose props and other defenders.
@@ -103,9 +73,9 @@ void fitPatrols(const Scene &scene) {
                 if (std::abs(at.y - prop.base.y) < 1.6f && std::abs(at.x - prop.base.x) < radius + prop.half &&
                     std::abs(at.z - prop.base.z) < radius + prop.half)
                     return false;
-            for (const auto &m : scene.machines)
-                if (m.kind == Scene::Machine::Kind::SpikeRotor && m.room == room && std::abs(m.hub.y - at.y) < 1.7f &&
-                    std::hypot(m.hub.x - at.x, m.hub.z - at.z) < 2.8f + radius)
+            for (const auto &rotor : scene.rotors)
+                if (rotor.room == room && std::abs(rotor.hub.y - at.y) < 1.7f &&
+                    std::hypot(rotor.hub.x - at.x, rotor.hub.z - at.z) < 2.8f + radius)
                     return false;
             return true;
         };
@@ -136,6 +106,7 @@ void fitPatrols(const Scene &scene) {
 void fitProps(Scene &scene) {
     constexpr float kDoorClearance = 3.2f;
     constexpr float kPropSearchRadius = 16.f;
+    constexpr int kVariedRooms = 118; // in the rooms with lower numbers, the seed also shifts the other props
     // Reserve room on both sides of each panel for a player approaching the door sensor.
     for (auto &prop : scene.props) {
         const int room = sectorAt(prop.base);
@@ -155,7 +126,7 @@ void fitProps(Scene &scene) {
             return true;
         };
         if (!blocks) {
-            if (room < sector::authoredCount && prop.kind <= Prop::Kind::Crate) {
+            if (room < kVariedRooms) {
                 const unsigned index = static_cast<unsigned>(&prop - scene.props.data());
                 // Only rearrange floor props that have a clear, supported footprint at the new location.
                 const float a = tau * float((campaignSeed ^ (index * 2654435761u)) % 97) / 97.f;
@@ -191,7 +162,7 @@ void fitPickups(const Scene &scene) {
     constexpr float kMinPickupSpacing = 3.f;
     constexpr float kPickupSearchRadius = 33.f;
     // Fit supply drops to solid ground and keep them clear of furniture, door sensors and pits.
-    for (std::size_t i = currentLayout != LayoutVersion::Wings ? 0 : authoredPickups.size(); i < pickups.size(); ++i) {
+    for (std::size_t i = 0; i < pickups.size(); ++i) {
         auto &p = pickups[i].at;
         const int room = pickupRooms[i];
         if (std::abs(p.y - sectors[room].base) > .1f)
@@ -202,11 +173,9 @@ void fitPickups(const Scene &scene) {
             for (const auto &door : doors)
                 if ((door.a == room || door.b == room) && door.distance(at) < 2.5f)
                     return false;
-            if (currentLayout >= LayoutVersion::Branched) {
-                for (std::size_t j = 0; j < i; ++j)
-                    if (pickupRooms[j] == room && length(pickups[j].at - at) < kMinPickupSpacing)
-                        return false;
-            }
+            for (std::size_t j = 0; j < i; ++j)
+                if (pickupRooms[j] == room && length(pickups[j].at - at) < kMinPickupSpacing)
+                    return false;
             bool floor = false;
             for (auto id : scene.solids[room]) {
                 const auto &b = scene.collision[id];
@@ -289,7 +258,7 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
             progress(done);
     };
     report(0);
-    if (!live && currentLayout >= LayoutVersion::Strongholds)
+    if (!live)
         spawns = plannedPatrols;
     Builder base;
     base.scene.arenaLevel = arenaLevel;
@@ -297,10 +266,7 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
     base.group(0);
     if (arenaLevel == levels::Reservoir)
         selectReservoirArena(base.scene.arenaRooms);
-    if (currentLayout == LayoutVersion::Wings)
-        buildOriginalWings(base);
-    else
-        buildWholeCampaign(base);
+    buildCampaignRooms(base);
     buildServiceRigs(base);
 
     for (int i = 0; i < static_cast<int>(doors.size()); ++i) {
@@ -321,8 +287,7 @@ Scene assemble(const std::filesystem::path &assets, const std::function<void(flo
         stockLevel(scene);
         if (arenaLevel < 0)
             setDifficulty(difficulty, &scene);
-        if (currentLayout >= LayoutVersion::Strongholds)
-            fitPatrols(scene);
+        fitPatrols(scene);
     }
     addWallPanels(scene, assets, cache);
     addSceneryModels(scene, assets, !smoothCharacters, cache);

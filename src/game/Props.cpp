@@ -52,7 +52,6 @@ void Props::prepare(const Scene &scene) {
     for (std::size_t i = 0; i < items_.size(); ++i) {
         const Prop &prop = scene.props[i];
         Item &item = items_[i];
-        item.gone = prop.retiredMineral(); // Legacy saves retain a physics slot for each removed decoration.
         item.y = prop.base.y;
         item.health = kBarrelHealth;
         Body &body = item.body;

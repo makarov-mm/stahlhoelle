@@ -12,13 +12,13 @@ enum class Cue;
 class GameFeedback {
   public:
     void update(Sound &, Station &, const Scene &, const CameraView &, float dt, bool fired, bool playing,
-                float beforePump, const std::array<float, doorCapacity> &beforeLifts);
+                float beforePump, const std::array<float, doorCount> &beforeLifts);
     void damageIndicator(FrameState &, const CameraView &, bool photoMode) const;
     [[nodiscard]] bool takingDamage() const { return hurt > 0; }
     static Cue stepCue(StepSurface);
 
   private:
-    std::array<int, doorCapacity> doorDirection{};
+    std::array<int, doorCount> doorDirection{};
     bool wasDead{}, wasComplete{};
     float sinceArc = 10, sincePain = 10;
     float hurt{};

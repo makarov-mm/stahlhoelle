@@ -1,7 +1,6 @@
 // Sight lines through the closed outer walls of the eight arrival halls.
+#include "levels/authored/Rooms.h"
 #include "levels/authored/SceneryMotion.h"
-#include "levels/rooms/CampaignRooms.h"
-#include "world/DetailFrame.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -257,38 +256,38 @@ void throne(const DetailFrame &f) {
     f.light({-.42f, 3.37f, 1.16f}, {2.8f, 1.1f, 4}, .28f);
 }
 
-struct Entrance {
+struct Exhibition {
     WallRecess opening;
     Finish lining;
     void (*build)(const DetailFrame &);
 };
 
-Entrance entrance(int room) {
-    switch (room) {
-    case sector::cellar:
+Exhibition exhibition(int level) {
+    switch (level) {
+    case levels::Foundry:
         return {{Side::xLo, 8.6f, 4.36f}, Brick, foundry};
-    case sector::antechamber:
+    case levels::Temple:
         return {{Side::zLo, 8.6f, 5.29f}, Sandstone, judgment};
-    case sector::landing:
+    case levels::Glacier:
         return {{Side::zLo, 9.6f, 5.25f}, Ice, permafrost};
-    case sector::airlock:
+    case levels::Orbital:
         return {{Side::zLo, 10, 4.65f}, Gunmetal, adrift};
-    case sector::threshold:
+    case levels::Inferno:
         return {{Side::zLo, 10.4f, 6}, Basalt, heart};
-    case sector::spillway:
+    case levels::Reservoir:
         return {{Side::zLo, 7, 4.35f}, Iron, floodgate};
-    case sector::receiving:
+    case levels::Archive:
         return {{Side::zLo, 7, 4.35f}, Timber, memory};
-    case sector::breach:
+    case levels::Citadel:
         return {{Side::xLo, 7, 4.35f}, Basalt, throne};
     default:
-        throw std::logic_error("No entrance scene for this sector");
+        throw std::logic_error("No exhibit at the entrance of this level");
     }
 }
 } // namespace
 
 void entranceShell(Builder &b, int room, Finish floor, bool pilasters, Trim trim) {
-    const auto [opening, lining, build] = entrance(room);
+    const auto [opening, lining, build] = exhibition(sectors[room].level);
     trim.recess = opening;
     shell(b, room, floor, pilasters, trim);
     const auto wall = wallFrame(room, opening.side);

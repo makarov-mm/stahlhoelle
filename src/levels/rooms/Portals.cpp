@@ -1,6 +1,4 @@
-#include "levels/Objectives.h"
 #include "levels/authored/Rooms.h"
-#include "world/DetailFrame.h"
 
 #include <cmath>
 

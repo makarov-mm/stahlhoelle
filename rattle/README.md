@@ -1,73 +1,57 @@
 # Rattle worker
 
-With `--rattle`, the Windows game leaves part of its work to a [Rattle](https://github.com/anthropics/rattle) process in WSL 2:
+The game leaves part of its work to `stahl_plan`, a [Rattle](https://github.com/anthropics/rattle) process in WSL 2:
 
-- **Campaigns**: rooms, merged halls, doors, locks, keys, enemies and supplies. Layouts before version 21 keep the C++ generator.
+- **Campaigns**: rooms, merged halls, doors, locks, keys, enemies and supplies.
 - **Navigation grids**, which tell where somebody can stand. The worker builds a level's grid from its rooms and obstacles when the level loads, and the game gets a copy.
-- **Routes** of enemies and deathmatch bots across that grid. The shorter checks, `walkable` and `ground`, stay in C++, since one tick makes many of them.
+- **Routes** of enemies and deathmatch bots across that grid. The shorter checks, `walkable` and `ground`, are C++, since one tick makes many of them.
 - **Rooms**: shells with doorways, decks, furniture, stairs, wall reliefs, ceiling beams and floor insets. The worker plans the parts, and the game's `Builder` makes meshes and obstacles of them.
 
-Some rooms and parts of rooms stay in C++:
+Some rooms and parts of rooms are C++:
 
 - **Set pieces** that move, make sounds or have a text. The worker only says where they go. These are portals, incubators, lifts, desks, wall fans, spiked machines, and the entrances of the last three levels with their exhibits.
 - **The other six entrances, the foundry's casting floor and the reservoir's pump halls.** The worker still plans their reliefs, except in the first entrance.
-- **Shells and furniture before layout version 21**, for old saves.
 
-Everything else, including combat, enemy behaviour, physics, rendering and sound, is C++. So are the default game and the macOS build. The Windows executable needs no extra files unless you pass `--rattle`.
+Combat, enemy behaviour, physics, rendering and sound are C++ too. Rattle targets only x86-64 Linux, so the Windows game itself can't be ported.
 
-## Status
+The game starts the worker once per session. A missing worker, a refused request or a timeout ends the game with an error, also during play.
 
-| Part | Built and proved with Rattle | Compared with C++ in the game |
-|---|---|---|
-| Campaigns | Yes | Yes, bit by bit |
-| Navigation grids | Yes | Yes, bit by bit |
-| Routes | Yes | Yes, bit by bit |
-| Rooms | Not yet | Not yet, only in a rustc build on Linux |
+## Build
 
-[What is proved](#what-is-proved) is mostly memory safety. Rattle targets only x86-64 Linux, which is why the worker is a separate process in WSL and the game itself can't be ported as a whole.
-
-## Build and run
-
-Build the [Windows game](../README.md#building-and-running) in Release x64. These commands assume WSL 2 with Ubuntu-24.04, Python 3 and a bootstrapped Rattle checkout with Bazel in the WSL path. The tested checkout was `3237c1496bb7` at `~/rattle/rattle`. Set `RATTLE_ROOT` inside WSL to use another checkout.
+These commands assume WSL 2 with Ubuntu-24.04, Python 3 and a bootstrapped Rattle checkout with Bazel in the WSL path. The tested checkout was `3237c1496bb7` at `~/rattle/rattle`. Set `RATTLE_ROOT` inside WSL to use another checkout.
 
 Run from the repository root in PowerShell.
 
 ```powershell
 wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh
 wsl.exe -d Ubuntu-24.04 --exec python3 rattle/test_campaign.py
-.\bin\Release\Stahlhoelle.exe --rattle
 ```
 
-The build exposes this directory to Bazel through its package path, checks the executable against the compiler verdict and installs `stahl_plan` next to the game in `bin/Release`. For another output directory, copy that file beside `Stahlhoelle.exe`. The worker runs once per game session. A missing worker, a refused request or a timeout ends the game with an error, also during play.
+The build exposes this directory to Bazel through its package path, checks the executable against the compiler verdict and installs `stahl_plan` next to the game in `bin/Release`, with Rattle's licence and notices. For a game in another directory, name it: `bash rattle/build.sh bin/Debug`.
 
-## Compare with C++
+## Check
 
-```powershell
-.\bin\Release\Stahlhoelle.exe --check-campaign --rattle | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "Campaign comparison failed" }
-.\bin\Release\Stahlhoelle.exe --check-deathmatch --rattle --level 7 --seed 47 | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "Deathmatch comparison failed" }
-```
+`test_campaign.py` runs without the game. It compares 200 campaigns and the furniture of 20 of them with digests, recomputes the key's room with Floyd–Warshall, compares routes on random grids with Dijkstra's algorithm, surveys a small hall, furnishes two rooms and sends malformed requests. The [game's checks](../README.md#checking-a-build) play through the campaign and a deathmatch with the worker.
 
-In both checks, C++ computes everything as well, and both results have to agree exactly. For campaigns this matters because a saved game stores only the seed and the random draws. The one exception is what can only be seen in a room, which may differ by 1 mm, since the two libraries round sines differently. A mismatch names the seed and the table entry, the level of the grid, the room or the ends of the route.
+The digests come from builds that gave the same results as the C++ code that the worker has replaced. That code is in the history up to commit `3c55f28`.
 
-`test_campaign.py` runs without the game. It compares 200 campaigns with a digest of the C++ generator's results, recomputes the key's room with Floyd–Warshall, replays a campaign from its draws, compares routes on random grids with Dijkstra's algorithm, surveys a small hall, furnishes two rooms, compares the furniture of 20 campaigns with another digest, and sends malformed requests. Its `request.bin` holds the authored tables. After changing those tables, the C++ generator or the furniture, update the Rattle code. Save a new request for seed 0 if the tables have changed, and replace the digests once `--check-campaign --rattle` passes.
+After a change to the campaigns or rooms, replace the digests and raise `kVersion` in [Checkpoint.cpp](../src/storage/Checkpoint.cpp). A saved game stores only the seed, so it would load into other rooms.
 
 ## Code
 
-| File in `stahl/src` | Contents | C++ counterpart |
-|---|---|---|
-| `main.rs`, `wire.rs`, `model.rs` | The worker, its messages and the data | `RattleCampaign.cpp` |
-| `survey.rs`, `navigation.rs` | Navigation grids and routes | `Navigation.cpp`, `RattleNavigation.cpp` |
-| `canvas.rs`, `dress.rs` | The parts of a room and the lists of rooms | `RattleRooms.cpp` |
-| `kit.rs`, `chamber.rs`, `stairwell.rs` | Shells, common equipment, and what a room's use calls for | `Kit.cpp`, `CampaignRooms.cpp`, `Storeys.cpp` |
-| `interior.rs`, `furniture.rs`, `authored.rs` | Free places for furniture, and the pieces | `RoomInteriors.cpp`, `src/levels/authored` |
-| `architecture.rs`, `facade.rs` | Vaults, sloping walls and cornices, then reliefs, beams and insets | `RoomArchitecture.cpp`, `RoomFacades.cpp` |
-| `random.rs` | Mersenne Twister and replayed draws | `CampaignPlan.h` |
-| `geometry.rs` | Rooms, walls and doors | `Level.h`, `Level.cpp` |
-| `level.rs`, `storeys.rs`, `cells.rs`, `halls.rs` | The floor plan | `WholeCampaign.cpp`, `BranchedCampaign.cpp` |
-| `graph.rs` | Connections, locks and the key | `BranchedCampaign.cpp` |
-| `populate.rs`, `supplies.rs`, `reinforce.rs` | Enemies and pickups | `WholeCampaign.cpp`, `BranchedCampaign.cpp` |
+| File in `stahl/src` | Contents |
+|---|---|
+| `main.rs`, `wire.rs`, `model.rs` | The worker, its messages and the data |
+| `level.rs`, `levels.rs`, `storeys.rs`, `cells.rs`, `halls.rs` | The floor plan, and what stays the same in every campaign |
+| `graph.rs` | Connections, locks and the key |
+| `populate.rs`, `supplies.rs`, `reinforce.rs` | Enemies and pickups |
+| `random.rs` | The random draws |
+| `survey.rs`, `navigation.rs` | Navigation grids and routes |
+| `dress.rs`, `canvas.rs` | The lists of rooms, and the parts of a room |
+| `kit.rs`, `chamber.rs`, `stairwell.rs` | Shells, common equipment, and what a room's use calls for |
+| `interior.rs`, `furniture.rs`, `authored.rs` | Free places for furniture, and the pieces |
+| `architecture.rs`, `facade.rs` | Vaults, sloping walls and cornices, then reliefs, beams and insets |
+| `geometry.rs` | Vectors, rooms and walls |
 
 These files use Rattle's Rust dialect, so rustc also accepts them once the contracts are stripped from `rules/src/lib.rt`.
 
@@ -80,7 +64,7 @@ The verdict covers memory safety of the whole worker. A bad index or an integer 
 - `valid_room` accepts a room exactly when it is reachable with all doors open and its accessibility before the key agrees with its sealed status.
 - `score` accepts exactly the pairs of distances from 1 through 254. Its result is between 1 and 25,654 and equals `100 * min(start, guard) + start`.
 
-The contracts assume that the caller supplied the correct distances and room roles. Everything else rests on the comparison with C++.
+The contracts assume that the caller supplied the correct distances and room roles. Everything else rests on the checks above.
 
 ## Wire format
 
@@ -88,11 +72,11 @@ A message is a 32-bit length in bytes and that many bytes. Numbers are little-en
 
 | Kind | Contents | Reply |
 |---|---|---|
-| 1 | The seed, the layout version, the saved draws and the authored tables | The campaign |
+| 1 | The seed | The campaign |
 | 2 | A navigation grid and its number. It replaces the last one. The game sends it only to return to an earlier grid. | Nothing |
 | 3 | The grid's number, both ends of a route and the walker's radius | The points of the route, or none |
 | 4 | A number for a new grid, the loaded level, the rooms and the obstacles | The grid, in the form of kind 2 |
-| 5 | The rooms, the doors, the palettes and a list of rooms | The reliefs, beams and insets of each listed room, as parts |
-| 6 | The same tables, the seed, the layout version, the number of incubators, the arrivals and a list of rooms with their supplies and patrols | The shell and the furniture of each listed room, as parts |
+| 5 | The rooms, the doors and a list of rooms | The reliefs, beams and insets of each listed room, as parts |
+| 6 | The rooms, the doors, the seed, the number of incubators, the arrivals and a list of rooms with their supplies and patrols | The shell and the furniture of each listed room, as parts |
 
-A reply starts with 0, or with 1 and an error text. [RattleCampaign.cpp](../src/levels/generation/RattleCampaign.cpp), [RattleNavigation.cpp](../src/game/ai/RattleNavigation.cpp), [RattleRooms.cpp](../src/levels/rooms/RattleRooms.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. Raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h) and `wire.rs` when they change. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.
+A reply starts with 0, or with 1 and an error text. [Campaign.cpp](../src/levels/Campaign.cpp), [Navigation.cpp](../src/game/ai/Navigation.cpp), [RoomPlans.cpp](../src/levels/rooms/RoomPlans.cpp) and [wire.rs](stahl/src/wire.rs) define the fields. When the fields or the replies change, raise the protocol version in [RattleLink.h](../src/platform/RattleLink.h), `wire.rs` and `test_campaign.py`. The game then refuses an outdated worker. [RattleWorker.cpp](../src/platform/windows/RattleWorker.cpp) starts the process and moves the bytes.

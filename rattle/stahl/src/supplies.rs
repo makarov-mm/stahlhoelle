@@ -2,7 +2,8 @@
 
 use crate::graph;
 use crate::geometry::Vec3;
-use crate::model::{Pickup, Plan, ROOMS, Request, Step, World, item, stage};
+use crate::levels::FIRST_SHOTGUN;
+use crate::model::{Pickup, Plan, ROOMS, Step, World, item, stage};
 use crate::random::Random;
 
 /// Each weapon, and the level where it first appears.
@@ -113,7 +114,7 @@ fn stocked_rooms(plan: &Plan, random: &mut Random) -> Vec<usize> {
     rooms
 }
 
-pub fn stock(request: &Request, world: &mut World, random: &mut Random, plan: &Plan) -> Step<()> {
+pub fn stock(world: &mut World, random: &mut Random, plan: &Plan) -> Step<()> {
     let rooms = stocked_rooms(plan, random);
     let count = rooms.len();
     let mut stock = Stock { rooms, count: vec![0; ROOMS], contents: vec![0; ROOMS] };
@@ -124,7 +125,7 @@ pub fn stock(request: &Request, world: &mut World, random: &mut Random, plan: &P
     let loft = world.sectors[plan.loft].floor().plus(-5.5, 3.15, -6.0);
     stock.add(world, item::ARMOUR, plan.loft, loft);
     if plan.stage == stage::BASE {
-        stock.add(world, item::SHOTGUN, plan.start, request.shotgun);
+        stock.add(world, item::SHOTGUN, plan.start, FIRST_SHOTGUN);
     }
     stock.weapons(world, plan.stage)?;
     stock.put(world, item::SHELLS, plan.guard);

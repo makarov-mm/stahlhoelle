@@ -1,5 +1,5 @@
 //! What makes a room of a bare shell: vaults, sloping walls, cornices and the strips on a hall's
-//! floor. See the game's `RoomArchitecture.cpp` and `RoomInteriors.cpp`. None of it is an obstacle.
+//! floor. None of it is an obstacle.
 
 use crate::canvas::{Brush, Canvas, Frame, finish};
 use crate::dress::Room;
