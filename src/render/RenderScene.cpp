@@ -8,19 +8,14 @@ namespace {
 gpu::vec4 toVec4(Vec3 v, float w = 0) { return {v.x, v.y, v.z, w}; }
 } // namespace
 
-RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
-    // Reserve the packed buffers once, including any padding required by Metal.
-    const auto padded = [bufferAlignment](std::size_t count, std::size_t stride) {
-        const auto quantum = bufferAlignment / std::gcd(bufferAlignment, stride);
-        return (count + quantum - 1) / quantum * quantum;
-    };
+RenderGeometry::RenderGeometry(const Scene &scene) {
     std::size_t vertexCount = 0, indexCount = 0;
     std::unordered_map<const void *, std::uint32_t> sharedLists; // the poses of a model use one list of triangles
     for (const auto &data : scene.meshes) {
         const Mesh &mesh = *data;
-        vertexCount += padded(mesh.vertices.size(), sizeof(Vertex));
+        vertexCount += mesh.vertices.size();
         if (!mesh.shared || sharedLists.emplace(mesh.shared.get(), 0).second)
-            indexCount += padded(mesh.triangles().size(), sizeof(std::uint32_t));
+            indexCount += mesh.triangles().size();
     }
     sharedLists.clear();
     vertices.reserve(vertexCount);
@@ -29,11 +24,6 @@ RenderGeometry::RenderGeometry(const Scene &scene, size_t bufferAlignment) {
     instanceData.reserve(scene.instances.size());
     for (const auto &data : scene.meshes) {
         const Mesh &mesh = *data;
-        // Metal geometry descriptors require aligned byte offsets into the combined buffers.
-        while ((vertices.size() * sizeof(Vertex)) % bufferAlignment)
-            vertices.emplace_back();
-        while ((indices.size() * sizeof(uint32_t)) % bufferAlignment)
-            indices.emplace_back();
         const auto &triangles = mesh.triangles();
         auto firstIndex = static_cast<std::uint32_t>(indices.size());
         bool known = false;
@@ -196,13 +186,13 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
                             {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
             break;
         }
-        case Motion::Machine:
+        case Motion::SpikeRotor:
         case Motion::Decoration: {
             if (part.motion == Motion::Decoration && (level_.decorations[part.motionIndex].podMask & level_.openPods))
                 continue;
             const auto pose = part.motion == Motion::Decoration
                                   ? level_.decorations[part.motionIndex].pose(state.time, state.playerEye)
-                                  : level_.machines[part.motionIndex].pose(level_.machineTime);
+                                  : level_.rotors[part.motionIndex].pose(level_.machineTime);
             e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
                             {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
                             {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};

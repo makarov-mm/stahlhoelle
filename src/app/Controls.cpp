@@ -1,11 +1,10 @@
 #include "app/Controls.h"
-#ifdef _WIN32
 #include "platform/windows/Window.h"
-#include <Xinput.h>
+
+#include <Xinput.h> // needs <windows.h>, which Window.h provides
+
 #pragma comment(lib, "xinput9_1_0.lib")
-#else
-#include "platform/macos/Window.h"
-#endif
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -36,7 +35,6 @@ struct Pad {
 };
 Pad poll(Window &window) {
     Pad p;
-#ifdef _WIN32
     if (GetForegroundWindow() != window.handle())
         return p;
     XINPUT_STATE state{};
@@ -73,29 +71,6 @@ Pad poll(Window &window) {
     p.y = g.sThumbLY / 32768.f;
     p.lookX = g.sThumbRX / 32768.f;
     p.lookY = -g.sThumbRY / 32768.f;
-#else
-    auto g = window.gamepad();
-    if (!g)
-        return p;
-    constexpr SDL_GamepadButton mask[]{
-        SDL_GAMEPAD_BUTTON_SOUTH,         SDL_GAMEPAD_BUTTON_EAST,          SDL_GAMEPAD_BUTTON_WEST,
-        SDL_GAMEPAD_BUTTON_NORTH,         SDL_GAMEPAD_BUTTON_START,         SDL_GAMEPAD_BUTTON_DPAD_UP,
-        SDL_GAMEPAD_BUTTON_DPAD_DOWN,     SDL_GAMEPAD_BUTTON_DPAD_LEFT,     SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
-        SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER};
-    for (unsigned i = 0; i < std::size(mask); ++i)
-        if (SDL_GetGamepadButton(g, mask[i]))
-            p.buttons |= 1u << i;
-    if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 5000)
-        p.buttons |= Trigger;
-    if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 5000)
-        p.buttons |= Slow;
-    if (SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_BACK))
-        p.buttons |= Select;
-    p.x = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTX) / 32768.f;
-    p.y = -SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFTY) / 32768.f;
-    p.lookX = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTX) / 32768.f;
-    p.lookY = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHTY) / 32768.f;
-#endif
     return p;
 }
 bool validKey(int k) {

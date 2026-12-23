@@ -6,11 +6,9 @@ layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D accumulation;
 layout(set=0,binding=kBindingWaves,std430) readonly buffer Waves {vec2 cells[];};
 layout(set=0,binding=kBindingLamps,std430) readonly buffer Lamps {Lamp lamps[];};
 layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
-FRAME_INPUT uniform Inputs {FrameConstants frame;};
-#ifndef METAL_BACKEND
+layout(push_constant) uniform Inputs {FrameConstants frame;};
 layout(set=0,binding=kBindingLight,rgba16f) uniform writeonly image2DArray light;
 #include "noise.glsl"
-#endif
 const float eps=.002;
 const vec3 mist=vec3(.021,.031,.035);
 uint pcgHash(uint v) {
@@ -29,7 +27,7 @@ vec3 cosineBounce(vec3 n,inout uint rng) {
     vec3 t,b; basis(n,t,b);
     return normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.,1.-r*r)));
 }
-#if defined(METAL_BACKEND) || defined(SOFTWARE_BVH) || defined(RAY_QUERY_BACKEND)
+#ifdef SOFTWARE_BVH
 #define TRACE_HEIGHT imageSize(accumulation).y
 #else
 #define TRACE_HEIGHT gl_LaunchSizeEXT.y
@@ -218,7 +216,6 @@ vec3 illuminate(HitPayload h,vec3 p,vec3 inDir,vec3 color,inout uint rng,bool so
     if(h.material==kBasinTile)lit+=color*vec3(.12,.68,.54)*(.22+2.4*caustics(p.xz));
     return lit;
 }
-#ifndef METAL_BACKEND
 // ---- Bounced light and lit haze: a ray or two per pixel, which light.comp smooths ----
 // Number `dimension` of a pixel, 0..1: far from those of its neighbours and from those of the frames before.
 float even(ivec2 pixel,int dimension) {
@@ -314,7 +311,6 @@ vec4 litHaze(vec3 o,vec3 d,float far,ivec2 pixel) {
     sum*=airDensity[clamp(int(hud.portal.y),0,8)];
     return vec4(sum/(1.+.9*luminance(sum)),t); // a torch at arm's length is not to hide the room
 }
-#endif
 vec3 extinction(vec3 tint,float distance) {return exp(-(vec3(.035)+(1.-tint)*.92)*distance);}
 float fresnelGlass(vec3 d,vec3 n){return .043+.957*pow(1.-clamp(dot(-d,n),0.,1.),5.);}
 vec3 waterGlint(vec3 p,vec3 reflected) {
@@ -396,12 +392,10 @@ vec3 realtime(vec3 o,vec3 d,HitPayload h,inout uint rng,ivec2 pixel,inout Gather
                 vec3 mirror=first && h.t<44.?mirrorShare(h,d):vec3(0.);
                 vec3 surface=finish(h,p-h.materialOffset);
                 sum+=weight*(1.-mirror)*(illuminate(h,p,d,surface,rng,first,gathered)+surface*h.glow*2.4);
-#ifndef METAL_BACKEND
                 if(gathered) {
                     around.share=weight*(1.-mirror)*returned(h,surface);
                     around.light=surroundings(p,smooth_,pixel); // relief would only add noise
                 }
-#endif
                 if(max(mirror.r,max(mirror.g,mirror.b))<.012)break;
                 weight*=mirror;o=p+n*eps;d=reflect(d,n);
             }
@@ -569,7 +563,7 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
         if(pt) geometry=vec4(first.normal,first.t);
         else {
             // The sky enclosure is a background, not a corner that can cast contact shadows.
-            bool reactive=first.material==kSky || first.material==kStarfield ||
+            bool reactive=first.material==kStarfield ||
                           first.material==kWater || first.material==kGlass || first.material==kMirror ||
                           first.material==kPortal || gas.a>.001 || first.material==kLava ||
                           first.material==kCoolant || first.material==kTerminal;
@@ -580,19 +574,12 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
     imageStore(guide,pixel,geometry);
     float visibleT=first.t<0.?120.:first.t;
     Gathered around=Gathered(false,vec3(0),vec4(0));
-#ifdef METAL_BACKEND
-    const bool smoothed=false;
-#else
     // Stills with a lens gather the samples of light.comp in the picture itself, as path tracing does. As long as the
     // camera moves there is nothing to gather, and an estimate without noise looks better.
     around.wanted=!pt && (frame.state.x&8192u)!=0u && (!dof || frame.counters.x>3u);
     bool smoothed=around.wanted && !dof;
-#endif
     vec3 color=pt?pathTrace(o,d,first,rng):realtime(o,d,first,rng,pixel,around);
     if(pt && first.t>0.)color=fog(color,first.t);
-#ifdef METAL_BACKEND
-    color+=scattering(o,d,visibleT);
-#else
     if(pt || around.wanted) {
         vec4 haze=litHaze(o,d,visibleT,pixel);
         if(smoothed) {
@@ -602,7 +589,6 @@ void renderPixel(ivec2 pixel, ivec2 extent) {
             imageStore(light,ivec3(pixel,int(kHazeRaw)),vec4(haze.rgb*clear,haze.w));
         } else color+=around.share*around.light.rgb+haze.rgb;
     } else color+=scattering(o,d,visibleT);
-#endif
     if(hud.shaft.w>0.)color+=vec3(.09,.145,.20)*hud.shaft.w*shaftDensity(o,d,visibleT);
     color=gas.rgb+(1.-gas.a)*color;
     uint history=pt?min(frame.counters.x,8191u):(dof?min(frame.counters.x,around.wanted?1023u:63u):

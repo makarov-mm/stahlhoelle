@@ -18,7 +18,7 @@ class GameFeedback {
     // `view` as the walking, shaken or wounded player has it.
     [[nodiscard]] CameraView sway(const CameraView &view) const { return motion.apply(view); }
     void update(Sound &, Station &, const Scene &, const CameraView &, float dt, bool fired, bool playing,
-                float beforePump, const std::array<float, doorCapacity> &beforeLifts);
+                float beforePump, const std::array<float, doorCount> &beforeLifts);
     // What the picture shows of it: wounds given and taken, and how close death is.
     void present(FrameState &, const CameraView &, bool photoMode) const;
     [[nodiscard]] bool takingDamage() const { return hurt > 0; }
@@ -26,7 +26,7 @@ class GameFeedback {
   private:
     CameraMotion motion;
     int steps{}; // half turns of the gait
-    std::array<int, doorCapacity> doorDirection{};
+    std::array<int, doorCount> doorDirection{};
     bool wasDead{}, wasComplete{};
     float sinceArc = 10, sincePain = 10;
     float hurt{};

@@ -65,12 +65,7 @@ struct Settings {
     // Live RT follows the light from surface to surface instead of estimating it. Unset: on with hardware ray tracing.
     std::optional<bool> indirectLight;
     AntiAliasing antiAliasing = AntiAliasing::Taa;
-    // A positive scale is fixed. Metal can instead target 30 FPS in Live RT.
-#ifdef __APPLE__
-    int renderScale = 0;
-#else
-    int renderScale = 100;
-#endif
+    int renderScale = 100;      // 50, 58, 67 or 100 (%) of the output pixels on each axis
     // High model detail: subdivided, de-quantized character meshes and a second subdivision pass for weapons and
     // pickups; about twice the triangles of the whole scene and 1 GB more video memory.
     // Unset: on where the GPU has ample video memory. Takes effect when the levels are next built.

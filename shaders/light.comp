@@ -6,7 +6,7 @@
 #include "shared.h"
 layout(local_size_x=8,local_size_y=8) in;
 layout(std430,set=0,binding=kBindingHud) readonly buffer HudStatus {HudPacket hud;};
-FRAME_INPUT uniform Inputs {FrameConstants frame;};
+layout(push_constant) uniform Inputs {FrameConstants frame;};
 layout(set=0,binding=kBindingGuide,rgba32f) uniform readonly image2D guide;
 layout(set=0,binding=kBindingAccumulation,rgba32f) uniform image2D hdr;
 layout(set=0,binding=kBindingLight,rgba16f) uniform image2DArray light;

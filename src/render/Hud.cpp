@@ -181,7 +181,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
     }
     packet.counts = {rooms, links, static_cast<std::uint32_t>(flashes), state.dead ? 1u : 0u};
     particles(packet, state, scene, view.eye);
-    static_assert(doorCapacity <= gpu::kDoorWords * 32);
+    static_assert(doorCount <= gpu::kDoorWords * 32);
     for (std::size_t i = 0; i < doors.size(); ++i) {
         packet.transmission[i] = std::clamp(state.lift[i] / doorHeight, 0.f, 1.f);
         const auto bit = 1u << (i % 32);
@@ -190,12 +190,11 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         if (state.lockedDoors[i])
             packet.lockedDoors[i / 32] |= bit;
     }
-    const Vec3 goal = kGoals[level];
-    const auto encounter = encounters[level];
-    if (scene.arenaLevel < 0 && (state.room == encounter.approach || state.room == encounter.chamber)) {
+    const Objective &objective = objectives[level];
+    if (scene.arenaLevel < 0 && (state.room == objective.guardHall || state.room == objective.portalRoom)) {
         unsigned count = 0;
         for (std::size_t i = 0; i < spawns.size() && count < std::size(packet.guards); ++i) {
-            if (!spawns[i].portalGuard || spawnRooms[i] != encounter.approach)
+            if (!spawns[i].portalGuard || spawnRooms[i] != objective.guardHall)
                 continue;
             const auto &p = scene.placements[scene.slots.enemies + i];
             if (p.shown && scene.collision[scene.firstMovingBox + i].hi.y > sectors[spawnRooms[i]].base - 2.f)
@@ -206,8 +205,8 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
         packet.guards[0] = {state.objective.x, state.objective.z,
                             static_cast<float>(sectors[sectorAt(state.objective)].storey), 2.f};
     packet.terminal = scene.activeTerminal;
-    const float portalY = sectors[static_cast<std::size_t>(encounter.chamber)].base + (gpu::kPortalY - floorY);
-    packet.portal = {goal.x, static_cast<float>(level), portalY, state.portalReady ? 1.f : 0.f};
+    const float portalY = sectors[static_cast<std::size_t>(objective.portalRoom)].base + kPortalHeight;
+    packet.portal = {objective.portal.x, static_cast<float>(level), portalY, state.portalReady ? 1.f : 0.f};
     packet.prevEye = {view.eye.x, view.eye.y, view.eye.z, 0.f};
     packet.prevForward = {view.forward.x, view.forward.y, view.forward.z, 0.f};
     packet.prevRight = {view.right.x, view.right.y, view.right.z, 0.f};
@@ -265,7 +264,7 @@ gpu::HudPacket hudPacket(const CameraView &view, const FrameState &state, const 
             const auto &sector = sectors[state.room];
             if (!state.matchStatus.empty())
                 line(gpu::kSectorRow, state.matchStatus);
-            else if (currentLayout >= LayoutVersion::Storeys && scene.arenaLevel < 0)
+            else if (scene.arenaLevel < 0)
                 line(gpu::kSectorRow, std::format("{} - FLOOR {} - SECTOR {:02}", sector.name, activeStorey, state.room + 1));
             else
                 line(gpu::kSectorRow, std::format("{} - SECTOR {:02}", sector.name, state.room + 1));

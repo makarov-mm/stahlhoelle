@@ -1,29 +1,21 @@
 #include "app/Benchmark.h"
 #include "world/Scene.h"
+
 #include <algorithm>
 #include <cmath>
 #include <numeric>
 #include <print>
-#ifdef _WIN32
+
 #include <windows.h>
 
-#include <psapi.h>
-#elif defined(__APPLE__)
-#include <sys/resource.h>
-#endif
+#include <psapi.h> // needs <windows.h>
 
 namespace {
 double millis(Benchmark::Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); }
 std::size_t peakBytes() {
-#ifdef _WIN32
     PROCESS_MEMORY_COUNTERS counters{};
     if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof counters))
         return counters.PeakWorkingSetSize;
-#elif defined(__APPLE__)
-    rusage usage{};
-    if (getrusage(RUSAGE_SELF, &usage) == 0)
-        return usage.ru_maxrss;
-#endif
     return 0;
 }
 } // namespace

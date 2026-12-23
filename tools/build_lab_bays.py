@@ -882,15 +882,13 @@ def shade_observer_eye(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, curv:
 
 
 # ---------------------------------------------------------------------------
-# Monumental Level Sculptures (`temple_guardian.smdl`, `inferno_skull.smdl`, `inferno_egg.smdl`)
+# Monumental Level Sculptures (`temple_guardian.smdl`, `inferno_skull.smdl`)
 # ---------------------------------------------------------------------------
 SM_SANDSTONE = 0  # Carved weathered temple sandstone
 SM_GOLD = 1       # Beaten pharaonic gold headdress, collar & bracelets
 SM_LAPIS = 2      # Dark basalt / lapis-lazuli inlay stripes on Nemes headdress
 SM_BONE = 3       # Charred ancient ossuary cranium bone & teeth
-SM_FLESH_EGG = 4  # Veined leathery biomechanical ovomorph husk
-SM_JADE_GLOW = 5  # Emissive jade guardian eyes
-SM_EMBER_GLOW = 6 # Emissive molten volcanic egg core
+SM_JADE_GLOW = 4  # Emissive jade guardian eyes
 
 
 def build_temple_guardian() -> bpy.types.Object:
@@ -1020,63 +1018,6 @@ def build_inferno_skull() -> bpy.types.Object:
     return finalize_bmesh_to_object(bm, "inferno_skull")
 
 
-def build_inferno_egg() -> bpy.types.Object:
-    """Veined biomechanical ovomorph egg with glowing volcanic ember fissure (`inferno_egg.smdl`, Y = 0..1.16 m)."""
-    reset_scene()
-    mb, mb_obj = new_metaball("InfernoEggMeta", resolution=0.016)
-
-    add_meta_ellipsoid(mb, (0.0, 0.56, 0.0), (0.46, 0.58, 0.46), stiffness=2.0)
-    add_meta_ellipsoid(mb, (0.0, 0.22, 0.0), (0.52, 0.26, 0.52), stiffness=2.05)
-    # 4 organic outer lobes & creeping basal root tendrils
-    for k in range(4):
-        a = k * math.tau / 4.0 + 0.35
-        ca, sa = math.cos(a), math.sin(a)
-        add_meta_curve(
-            mb,
-            [(ca * 0.36, 0.18, sa * 0.36), (ca * 0.44, 0.58, sa * 0.44), (ca * 0.22, 1.02, sa * 0.22)],
-            0.095, 0.048, segs=7, stiffness=2.1,
-        )
-        add_meta_curve(
-            mb,
-            [(ca * 0.38, 0.14, sa * 0.38), (ca * 0.58, 0.05, sa * 0.58), (ca * 0.72, 0.02, sa * 0.70)],
-            0.082, 0.022, segs=6, stiffness=2.1,
-        )
-    # Carved 4-way apical crown split
-    add_meta_ellipsoid(mb, (0.0, 1.06, 0.0), (0.20, 0.18, 0.20), stiffness=2.3, negative=True)
-
-    egg_obj = remesh_metaball(
-        mb, mb_obj, voxel_size=0.016, target_faces=1900,
-        sculpt_fn=lambda c, _n: (0.009 * (ridged3_np(c[:, 0] * 7.5, c[:, 1] * 7.5, c[:, 2] * 7.5) - 0.34)).astype(np.float32),
-    )
-
-    bm = bmesh.new()
-    bm.from_mesh(egg_obj.data)
-    ml = bm.faces.layers.int.new("mat_id")
-    for f in bm.faces:
-        f[ml] = SM_FLESH_EGG
-    bpy.data.objects.remove(egg_obj, do_unlink=True)
-
-    # Inner glowing molten embryonic core & front volcanic fissure seams
-    add_ellipsoid_mesh(bm, ml, (0.0, 0.76, 0.0), (0.27, 0.34, 0.27), SM_EMBER_GLOW, segments=18, rings=14)
-    for k in range(4):
-        a = k * math.tau / 4.0
-        sweep_tube(
-            bm, ml,
-            [(math.cos(a) * 0.06, 1.02, math.sin(a) * 0.06), (math.cos(a) * 0.41, 0.62, math.sin(a) * 0.41), (math.cos(a) * 0.45, 0.36, math.sin(a) * 0.45)],
-            0.036, 0.010, SM_EMBER_GLOW, steps=8, sides=7,
-        )
-
-    obj = finalize_bmesh_to_object(bm, "inferno_egg")
-    me = obj.data
-    coords = np.empty(len(me.vertices) * 3, dtype=np.float32)
-    me.vertices.foreach_get("co", coords)
-    coords = coords.reshape((-1, 3))
-    coords[:, 1] -= float(coords[:, 1].min())
-    me.vertices.foreach_set("co", coords.ravel())
-    me.update()
-    return obj
-
-
 def shade_level_sculptures(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, curv: np.ndarray, mat: np.ndarray):
     px, py, pz = pos[:, :, 0], pos[:, :, 1], pos[:, :, 2]
     h, w = mat.shape
@@ -1086,7 +1027,6 @@ def shade_level_sculptures(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, c
 
     fbm = fbm3_np(px * 4.5, py * 4.5, pz * 4.5, 4)
     fine = fbm3_np(px * 24.0, py * 24.0, pz * 24.0, 3)
-    veins = ridged3_np(px * 9.5, py * 9.5, pz * 9.5, 3)
     edge = smoothstep_np(0.04, 0.52, curv)
 
     # 0: Carved Temple Sandstone with sedimentary strata & worn pale ridges
@@ -1129,26 +1069,11 @@ def shade_level_sculptures(pos: np.ndarray, _norm: np.ndarray, ao: np.ndarray, c
     rgb[m] = c_bone[m]
     height[m] = (0.46 + 0.32 * fine + 0.16 * edge)[m]
 
-    # 4: Veined Leathery Flesh Ovomorph Egg
-    m = mat == SM_FLESH_EGG
-    c_egg = mix_col(
-        np.array([0.11, 0.024, 0.028]),
-        np.array([0.42, 0.12, 0.095]),
-        np.clip(0.24 + 0.48 * veins + 0.32 * edge, 0.0, 1.0),
-    )
-    rgb[m] = c_egg[m]
-    height[m] = (0.38 + 0.44 * veins + 0.12 * fine)[m]
-
     shade = np.clip(0.24 + 0.76 * ao, 0.12, 1.0) * np.clip(1.0 + 0.16 * curv, 0.78, 1.15)
     rgb *= shade[:, :, None]
 
     m = mat == SM_JADE_GLOW
     rgb[m] = np.array([0.22, 0.96, 0.74], dtype=np.float32)
-    height[m] = 0.84
-    glow[m] = np.uint32(1)
-
-    m = mat == SM_EMBER_GLOW
-    rgb[m] = (np.array([0.98, 0.38, 0.06], dtype=np.float32)[None, None, :] * (0.78 + 0.22 * fine[:, :, None]))[m]
     height[m] = 0.84
     glow[m] = np.uint32(1)
 
@@ -1159,7 +1084,7 @@ def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=pathlib.Path, required=True)
-    parser.add_argument("--only-sculptures", action="store_true", help="Only build temple_guardian, inferno_skull, and inferno_egg")
+    parser.add_argument("--only-sculptures", action="store_true", help="Only build temple_guardian and inferno_skull")
     args = parser.parse_args(argv)
 
     if not args.only_sculptures:
@@ -1177,9 +1102,6 @@ def main() -> None:
 
     sk = build_inferno_skull()
     export_smdl_object(sk, args.output / "inferno_skull.smdl", tex_size=256, shader_fn=shade_level_sculptures, max_ao_dist=0.22)
-
-    egg = build_inferno_egg()
-    export_smdl_object(egg, args.output / "inferno_egg.smdl", tex_size=512, shader_fn=shade_level_sculptures, max_ao_dist=0.65)
 
 
 if __name__ == "__main__":

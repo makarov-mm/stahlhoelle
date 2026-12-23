@@ -9,6 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from palette import palette
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKER = ("stahl_plan", "stahl_plan-LICENSE.txt", "stahl_plan-NOTICE.txt")  # from rattle/build.sh
 SHADERS = (
     "raygen.rgen",
     "closesthit.rchit",
@@ -45,7 +46,7 @@ def verify_assets(directory, inventory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--build", type=Path, help="directory containing Stahlhoelle.exe")
+    group.add_argument("--build", type=Path, help="directory containing Stahlhoelle.exe and stahl_plan")
     group.add_argument("--assets", type=Path, help="also check a deployed asset directory")
     parser.add_argument("--zip", type=Path, help="create a new Windows archive from --build")
     args = parser.parse_args()
@@ -64,6 +65,7 @@ def main():
     verify_assets(args.build / "assets", inventory)
     files = [
         "Stahlhoelle.exe",
+        *WORKER,
         *(f"shaders/{name}.spv" for name in SHADERS),
         *(f"assets/{name}" for name in sorted(inventory)),
     ]

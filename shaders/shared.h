@@ -10,15 +10,10 @@ struct alignas(16) uvec4 { uint x,y,z,w; };
 #define CONSTANT inline constexpr
 #else
 #define CONSTANT const
-#ifdef METAL_BACKEND
-#define FRAME_INPUT layout(std140,set=0,binding=kBindingFrame)
-#else
-#define FRAME_INPUT layout(push_constant)
-#endif
 #endif
 CONSTANT uint kBindingScene=0u, kBindingOutput=1u, kBindingAccumulation=2u, kBindingVertices=3u,
               kBindingIndices=4u, kBindingInstances=5u, kBindingWaves=6u, kBindingLamps=7u, kBindingGuide=8u,
-              kBindingHud=9u, kBindingSkins=10u, kBindingFrame=11u,
+              kBindingHud=9u, kBindingSkins=10u,
               kBindingBvhNodes=12u, kBindingBvhTris=13u, kBindingBvhInstances=14u,
               kBindingHistoryIn=15u, kBindingHistoryOut=16u,
               kBindingLight=17u, kBindingGlowIn=18u, kBindingGlowOut=19u;
@@ -28,20 +23,11 @@ CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
               kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u,
-              kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
+              kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u,
               kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
               kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u, kTerminal=34u;
 CONSTANT float kGlassIor=1.52f;
 CONSTANT float kRimGlow=.22f; // share of its colour that the outline of a model gives off
-// The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
-// south of kFoundryZ belongs to the second level.
-CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;
-// The third level, a temple, lies south of kTempleZ; its rift leads to the glacier.
-CONSTANT float kFinalX=64.f, kFinalZ=303.f, kTempleZ=205.f;
-// The later levels lie further south still, each with its rift at kFinalX: the glacier, the orbital
-// station and the inferno.
-CONSTANT float kGlacierZ=345.f, kOrbitalZ=505.f, kInfernoZ=655.f;
-CONSTANT float kGlacierRiftZ=482.f, kOrbitalRiftZ=630.f, kInfernoRiftZ=794.f;
 // Light that is traced with a single ray per pixel and smoothed afterwards by light.comp: what the surroundings throw
 // back on the first surface, and what the haze in front of it scatters. All of it lives in the layers of one
 // half-float image the size of the trace. A history has two layers, one of them for the previous frame.
@@ -151,7 +137,7 @@ static_assert(offsetof(HudPacket, guards) % 16 == 0 &&
               offsetof(HudPacket, text) % 16 == 0 &&
               offsetof(HudPacket, puffSphere) % 16 == 0 &&
               sizeof(HudPacket) % 16 == 0,
-              "HUD vectors and packet size must match std430/MSL 16-byte alignment");
+              "HUD vectors and packet size must match the 16-byte alignment of std430");
 }
 #endif
 #undef CONSTANT

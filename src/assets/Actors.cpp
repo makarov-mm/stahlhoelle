@@ -276,6 +276,30 @@ class Cast {
     unsigned characterSubdiv_, detailSubdiv_;
 };
 
+// The things of the other game modes that have no model of their own.
+void buildExhibit(Builder &b, Exhibit kind) {
+    switch (kind) {
+    case Exhibit::Ring:
+        for (int i = 0; i < 32; ++i) {
+            const auto point = [](int n) {
+                const float a = n * .19634954f;
+                return Vec3{std::cos(a), .045f, std::sin(a)};
+            };
+            b.tube(Ember, point(i), point(i + 1), .027f, 10);
+        }
+        break;
+    case Exhibit::Spark:
+        b.tube(Arc, {0, 0, 0}, {.04f, .14f, .02f}, .016f);
+        break;
+    case Exhibit::Debris:
+        b.box(Rust, {}, {.3f, .21f, .54f});
+        b.box(Gunmetal, {0, .12f, 0}, {.1f, .08f, .62f});
+        break;
+    default:
+        break;
+    }
+}
+
 } // namespace
 
 void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCharacters, AssetCache &cache,
@@ -557,7 +581,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         b.tube(Blood, {-.002f, -.11f, -.095f}, {0, -.11f, -.095f}, .028f, 6);
     }),
                                     kStains);
-    scene.slots.drops = fluidSlots(cast.make([](Builder &b) { ball(b, Blood, {}, .035f); }), kDrops);
+    scene.slots.drops = fluidSlots(cast.make([](Builder &b) { b.ball(Blood, {}, .035f); }), kDrops);
 
     // ---- Loose props: a crate is a cube of one metre that its placement stretches to size ----
     const Cast::Loaded fuel = cast.load("prop_fuel.mdl"), drum = cast.load("prop_drum.mdl"),
@@ -565,8 +589,8 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
     scene.slots.props = static_cast<unsigned>(scene.placements.size());
     for (const Prop &prop : scene.props) {
         const auto slot = cast.slot();
-        // Keep placement IDs stable when restoring old checkpoints with removed decorations.
-        if (!prop.retiredMineral() && scene.includes(sectorAt(prop.base)))
+        // Props of other levels only keep their slot, so that placement numbers never change.
+        if (scene.includes(sectorAt(prop.base)))
             cast.show(prop.kind == Prop::Kind::Fuel ? fuel : prop.kind == Prop::Kind::Drum ? drum : box, slot);
     }
 
@@ -601,7 +625,7 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
                 b.triangle(Glass, a, c, d);
             } else if (frame >= 4) {
                 // Glowing pressurized bio-gel globule (Jade for A-07, Violet for A-08)
-                ball(b, frame == 4 ? Jade : Violet, {0, .05f, 0}, .058f);
+                b.ball(frame == 4 ? Jade : Violet, {0, .05f, 0}, .058f);
             } else {
                 const auto f = frame == 1 ? Ice : Gold;
                 const Vec3 a{-.08f, 0, -.05f}, c{.09f, 0, -.03f}, d{0, .02f, .06f}, tip{.04f, .22f, 0};

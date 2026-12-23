@@ -1,9 +1,7 @@
 #include "app/PhotoMode.h"
 #include "game/Station.h"
 #include "world/Scene.h"
-#ifdef _WIN32
 #include "platform/windows/Window.h"
-#endif
 
 #include <algorithm>
 #include <array>
@@ -163,13 +161,7 @@ void PhotoMode::autofocus(const Scene &scene, const Station &station, Vec3 playe
 std::filesystem::path nextPhotoScreenshotPath(const std::filesystem::path &saveDir, int &outNumber) {
     namespace fs = std::filesystem;
     std::error_code ec;
-#ifdef __APPLE__
-    fs::path dir = saveDir / "screenshots";
-    if (const char *home = std::getenv("HOME"); home && *home)
-        dir = fs::path(home) / "Pictures/Stahlhoelle";
-#else
     fs::path dir = resourceDirectory() / "screenshots";
-#endif
     fs::create_directories(dir, ec);
 
     if (ec && !saveDir.empty()) {

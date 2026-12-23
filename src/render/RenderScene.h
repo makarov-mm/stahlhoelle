@@ -8,7 +8,7 @@ struct MeshRange {
     std::uint32_t firstVertex, vertexCount, firstIndex, indexCount;
 };
 struct RenderGeometry {
-    explicit RenderGeometry(const Scene &scene, size_t bufferAlignment = 1);
+    explicit RenderGeometry(const Scene &scene);
     std::vector<Vertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<MeshRange> meshes;
@@ -31,7 +31,7 @@ struct RenderScene {
         int room;
         float time, rotorAngle, machineTime, cableAngle;
         Vec3 playerEye;
-        std::array<float, doorCapacity> doors;
+        std::array<float, doorCount> doors;
         bool operator==(const PoseInputs &) const = default;
     };
 

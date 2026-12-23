@@ -1,61 +1,64 @@
 # Stahlhölle
 
-[![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE) [Asset licences](docs/rights.md)
+[![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
+[![Asset licences](docs/asset-licences.svg)](docs/rights.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
-![Vulkan](https://img.shields.io/badge/Vulkan-AC162C?logo=vulkan&logoColor=white)
-![Windows](https://img.shields.io/badge/Windows-0078D6)
+![Windows with Vulkan](https://img.shields.io/badge/Windows-Vulkan-AC162C?logo=vulkan&logoColor=white)
+
+Stahlhölle is a first-person shooter with real-time ray tracing on Windows. Fight through nine procedurally generated levels, find each key and defeat the guards sealing the next portal.
+
+![The Intake level in Stahlhölle, looking across the flooded turbine hall with an axe equipped](docs/intake.png)
 
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/makarov-mm?style=flat&logo=github)](https://github.com/sponsors/makarov-mm)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-0A66C2?logo=linkedin&logoColor=white)](https://www.linkedin.com/in/makarov-mm/)
 [![Threads](https://img.shields.io/badge/Threads-000000?logo=threads&logoColor=white)](https://www.threads.net/@m.m.makarov)
 [![Instagram](https://img.shields.io/badge/Instagram-E4405F?logo=instagram&logoColor=white)](https://www.instagram.com/m.m.makarov/)
 
-Stahlhölle is a first-person shooter written in C++ with Vulkan ray tracing on Windows and native Metal ray tracing on macOS. The campaign has nine levels, 335 rooms and 1,020 enemies. Find the level key, defeat the marked portal guard detail and step into the active rift. Equipment carries over to the next level. New Campaign offers Easy, Normal, Hard and Hell. New Campaign generates a layered multi-storey complex for every level across floors -1, 0, 1 and 2, connected by switchback stairwell halls. Familiar entrances lead into a new network of rooms, branches and shortcuts with six or seven independent loops per level. Each level rolls merged halls of two to five neighbouring plots. Runs of different lengths and offsets form straight halls, elbows, squares, tees and stepped outlines in either orientation. Each former plot has its own patrol and a distinct themed installation, with open lanes between them. Their shared walls are open across the full width. Each has one room ID and one outline on the 3D map. The generator places the key on the accessible side of the guard hall and moves the portal with its chamber. The portal remains sealed if a guard follows you out of its room.
+## Campaign
+
+Choose Easy, Normal, Hard or Hell. The campaign spans 335 rooms and 1,020 enemies. Your equipment carries over between levels. If a portal guard follows you out of the hall, the portal stays sealed until you defeat that guard.
+
+Each run starts at familiar entrances but changes the routes between them. Switchback stairs connect four floors, from −1 to 2. Each level has six or seven independent loops. The generator merges groups of two to five neighbouring plots into halls with bends, branches and open sightlines. Each plot keeps its patrol and themed installation, while the hall appears as one room on the 3D map. The key is placed on the accessible side of the guard hall.
 
 ## Building and running
 
-### Windows
+The game is written in C++. It leaves the campaigns, the construction of the levels and the behaviour of the enemies to a worker in [Rattle](https://github.com/anthropics/rattle), a verified Rust-like language. Rattle targets only x86-64 Linux, so the worker runs in WSL 2. The game starts it and can't run without it.
+
+### Game
 
 Install Visual Studio 2026 with Desktop development with C++, the v145 toolset and the Windows SDK. Install the Vulkan SDK and set `VULKAN_SDK` to its root. The project selects the latest C++ language mode supported by the installed compiler.
 
-Open `Stahlhoelle.slnx` and select **Release | x64**, or use Developer PowerShell:
+Open `Stahlhoelle.slnx` and select **Release | x64**, or run this in Developer PowerShell for VS. An ordinary PowerShell doesn't find `msbuild`:
 
 ```powershell
 msbuild .\Stahlhoelle.slnx /m /p:Configuration=Release /p:Platform=x64
+```
+
+The build compiles and validates nine SPIR-V shaders and copies the assets.
+
+### Worker
+
+Set up WSL 2 and Rattle as [rattle/README.md](rattle/README.md#build) describes. Then build the worker, which goes to `bin/Release` beside the game:
+
+```powershell
+wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh
 .\bin\Release\Stahlhoelle.exe
 ```
 
-The build compiles and validates nine SPIR-V shaders and copies the assets. Use the [release check](#release-check) to package a verified set of files including the asset licences. Running the game requires Windows x64 and a Vulkan 1.1+ GPU; GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer.
+Playing requires Windows x64, WSL 2 with a distribution named Ubuntu-24.04 and a Vulkan 1.1+ GPU. GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer. Use the [release check](#release-check) to package a verified set of files including the asset licences.
 
-### macOS
+### CMake
 
-Use an Apple Silicon Mac with a ray-tracing-capable Metal device, a C++23 Xcode toolchain, and CMake 3.26 or newer. The Metal build uses SDL3 for the window, input and audio, and libpng for wall panels. It compiles the shared GLSL lighting, material, water and HUD code to Metal Shading Language at build time. Metal creates the pipelines on the selected GPU at launch.
+CMake 3.26 or newer builds the same game in a directory of its own. The game's checks need the worker there too.
 
-```sh
-brew install cmake ninja sdl3 libpng glslang spirv-cross
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-open build/bin/Release/Stahlhoelle.app
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release
+wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh build/bin/Release
+ctest --test-dir build -C Release --output-on-failure
 ```
 
-On macOS, **Settings → Upscaling → AUTO 30 FPS** targets 30 FPS in Live RT. New installations use Auto. On Metal, temporal upscaling uses a narrower reconstruction filter and slightly stronger output sharpening at reduced scales. Existing fixed scale preferences are preserved. Choose **NATIVE 100%** for one primary ray per output pixel. Auto uses GPU timings to adjust the trace resolution between 50% and 100% on each axis. Temporal reconstruction, menus and HUD use the full output size. The frame rate can fall below the target if the GPU reaches the lower limit.
-
-In Auto, Photo Mode, Path Trace and ordinary captures stay at native resolution. Add `--benchmark` to a Live RT capture to exercise adaptive scaling. The last scale is printed for each level. The benchmark ignores saved preferences.
-
-```sh
-build/bin/Release/Stahlhoelle.app/Contents/MacOS/Stahlhoelle --capture timing.bmp --benchmark --seed 173 --size 1920 1080 --frames 181 --level 1 --level 7 --level 9
-```
-
-For a reproducible offscreen frame, run the bundle executable directly:
-
-```sh
-build/bin/Release/Stahlhoelle.app/Contents/MacOS/Stahlhoelle --capture frame.bmp --seed 173 --level 1 --frames 1
-```
-
-CTest exercises the campaign and deathmatch without a window or GPU. When Python 3.9+ is available, CTest also checks the deployed asset inventory. Both offscreen capture and interactive play require a Metal device. macOS stores saves in `~/Library/Application Support/Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to select another slot directory.
-
-The [CI workflow](.github/workflows/build.yml) builds Release on Windows and macOS, runs the headless checks and uploads a verified Windows ZIP. It runs on pushes, pull requests and manual dispatch. The archive is a test build. Publishing, signing and Steamworks integration require separate release work.
+CTest runs the campaign and deathmatch checks, which need no window or GPU. When Python 3.9+ is available, it also checks the deployed asset inventory. The [CI workflow](.github/workflows/build.yml) builds Release on pushes, pull requests and manual dispatch. It checks only the assets, since it has no worker.
 
 ## Playing
 
@@ -77,11 +80,11 @@ In **Settings**, choose English, Russian, German, French, Italian, Spanish, Ukra
 
 The body has weight: running takes a moment to start and to stop, a jump keeps its momentum and explosions throw the player. A jump pressed just before landing or just past an edge still counts, and so does a trigger pressed just before the weapon is ready. Four strokes at the sight confirm a hit, and red ones that leap apart confirm a kill; switching the crosshair off hides them. Below 30 health the heart is heard. Footsteps give away enemies nearby. On Easy every wound stops an enemy. From Normal on it takes a heavy blow or several light ones, and for a while after that rapid fire does not stop the same enemy again.
 
-A controller uses XInput on Windows or SDL on macOS. Move and look with the sticks. Use A to jump or accept, X to interact, Y to swap, B or Start to pause or go back, Back to show the map, the right trigger to fire, the left trigger to walk and the bumpers to cycle weapons. Navigate menus with the D-pad.
+A controller uses XInput. Move and look with the sticks. Use A to jump or accept, X to interact, Y to swap, B or Start to pause or go back, Back to show the map, the right trigger to fire, the left trigger to walk and the bumpers to cycle weapons. Navigate menus with the D-pad.
 
 Press **F5** during play (or choose **Photo Mode** in the pause menu) to freeze the world in time and fly a 6-DoF ray-traced camera (`WASD`, `Space` up, `C` or `Ctrl` down, `Shift` slow) through visited sectors, with your 3rd-person character visible once the camera leaves first-person position. Press **F** or click the left mouse button to autofocus on the aimed surface or actor, scroll the mouse wheel or press `Up`/`Down` to pull focus manually, press `Left`/`Right` to adjust thin-lens depth-of-field aperture (`OFF` to `F/1.2` physical bokeh), `-`/`=` to zoom FOV (`30°`–`120°`), `F3` to toggle the viewfinder overlay, and **F12** or **Enter** to save a clean HUD-free BMP (`screenshots/shot-NNNN.bmp`) without losing accumulated Path Trace samples.
 
-Choose **Settings** in the menu to adjust mouse sensitivity, vertical look inversion, field of view, camera motion (the sway of the stride and the jolts of landings, wounds and explosions), sound and music volume, full screen, V-Sync, hardware vs. compute BVH ray tracing, Live RT or Path Trace, indirect light (Windows; Live RT traces the light that surfaces throw on each other and the haze around the lamps instead of estimating them, which takes about 180 MB of video memory at 1080p; `ON` by default with hardware ray tracing), anti-aliasing (`OFF` / `FXAA` / `TAA`), temporal upscaling (`100%` / `67%` / `58%` / `50%` with native-resolution HUD), model detail (`HIGH` / `LOW`: characters with 2.5 times the triangles and skins of twice the resolution, and finer weapons and pickups, which take about 1.5 GB more video memory; `LOW` by default on GPUs with less than 8 GB, applied when the levels are next built), brightness, crosshair style and the frame-rate counter. Only modes supported by the active GPU and driver can be selected; if hardware ray tracing fails or crashes, the game switches to the compute BVH tracer automatically. Preferences are stored in `settings.cfg` alongside the save slot.
+Choose **Settings** in the menu to adjust mouse sensitivity, vertical look inversion, field of view, camera motion (the sway of the stride and the jolts of landings, wounds and explosions), sound and music volume, full screen, V-Sync, hardware vs. compute BVH ray tracing, Live RT or Path Trace, indirect light (Live RT traces the light that surfaces throw on each other and the haze around the lamps instead of estimating them, which takes about 180 MB of video memory at 1080p; `ON` by default with hardware ray tracing), anti-aliasing (`OFF` / `FXAA` / `TAA`), temporal upscaling (`100%` / `67%` / `58%` / `50%` with native-resolution HUD), model detail (`HIGH` / `LOW`: characters with 2.5 times the triangles and skins of twice the resolution, and finer weapons and pickups, which take about 1.5 GB more video memory; `LOW` by default on GPUs with less than 8 GB, applied when the levels are next built), brightness, crosshair style and the frame-rate counter. Only modes supported by the active GPU and driver can be selected; if hardware ray tracing fails or crashes, the game switches to the compute BVH tracer automatically. Preferences are stored in `settings.cfg` alongside the save slot.
 
 Each room has up to two placed pickups, including at most one medkit. Shell boxes scale to the level's enemy health and difficulty. Enemies can drop a backpack when ammunition for an owned weapon falls below two thirds of capacity. The axe uses no ammunition. Weapon caches offer missed guns. As soon as you acquire one, its other pickups disappear. Check high galleries for armour and a 30-second invulnerability ward. Freight lifts stop at both landings for three seconds. Transfer docks have a ladder to the boarding deck, a horizontal platform and a ward on the opposite deck. Rotfish patrol the intake and the new treatment pools. The translucent isometric map shows visited sectors, the player's heading and door status. The portal approach shows the number of surviving guards. See the [campaign guide](docs/guide.md) for keys and weapon introductions.
 
@@ -110,21 +113,21 @@ Use `--ui-scale 105` to capture the interface at 105% without changing your save
 
 Choose **Game Modes** and **Deathmatch**, then select one of the nine levels. The default match lasts ten minutes with five colour-coded bots. Kills score a frag, self-frags cost one, and everybody respawns after 2.5 seconds with a shotgun. Weapons return after 20 seconds, health, armour and ammunition after 15. Escape pauses the match. The final standings rank frags, then fewer deaths. Choose **Rematch** in the standings to play the same layout with fresh fighters and supplies, or **New Layout** to reroll that level. In the Reservoir, the high bridge overlooks a flooded shortcut with a rocket launcher. A dry pipe route circles the basin and the side pump holds health. Cobalt favours high ground, Rust shifts firing positions and a wounded Jade prioritises medkits. Campaign saves are separate.
 
-In Deathmatch, bots can investigate nearby shots and footsteps for four seconds after losing sight. Bots spot movement at the edge of their vision and turn to aim before firing. After a hit, an armed bot can duck behind a nearby obstacle and reappear at its edge when its weapon is ready. Cobalt watches the channel exits from the bridge, Rust flanks the last contact, and a wounded Jade watches the approach while heading for health. Hold Shift to walk quietly. Running on metal carries farther than steps on concrete; wading is louder still. Shut doors muffle sounds. In new Foundry campaigns, operate the amber casting control with **E**, then take the upper gallery back across the molten bed to the portal.
+In Deathmatch, bots can investigate nearby shots and footsteps for four seconds after losing sight. Bots spot movement at the edge of their vision and turn to aim before firing. After a hit, an armed bot can duck behind a nearby obstacle and reappear at its edge when its weapon is ready. Cobalt watches the channel exits from the bridge, Rust flanks the last contact, and a wounded Jade watches the approach while heading for health. Hold Shift to walk quietly. Running on metal carries farther than steps on concrete; wading is louder still. Shut doors muffle sounds. In the Foundry, operate the amber casting control with **E**, then take the upper gallery back across the molten bed to the portal.
 
-In a newly generated Reservoir campaign, face the pump panel and press **E** to drain the channel and reach its supply cache. The gate stays open while you stand in its path. Listen for the warning tones before the water returns.
+In the Reservoir, face the pump panel and press **E** to drain the channel and reach its supply cache. The gate stays open while you stand in its path. Listen for the warning tones before the water returns.
 
 ## Checkpoints
 
-The original profile remains the automatic slot. Pause and open **Save / Load**, then use Left or Right to switch between loading and saving. Three manual slots and a separate quick slot store independent checkpoints and frame previews. The automatic slot has no preview. Confirm before overwriting a manual slot. Older games without previews remain loadable.
+Pause and open **Save / Load**, then use Left or Right to switch between loading and saving. Three manual slots and a separate quick slot store independent checkpoints and frame previews. The automatic slot has no preview. Confirm before overwriting a manual slot.
 
-Each level has its own wall details, portal frame, lighting and spatial portal sound. A sealed portal has a dark core and a segmented amber lock. After the last guard falls, the core lights up and the flow accelerates. The gate remains in its original location for existing saves.
+Each level has its own wall details, portal frame, lighting and spatial portal sound. A sealed portal has a dark core and a segmented amber lock. After the last guard falls, the core lights up and the flow accelerates.
 
-Suspended lights at the entrances flicker and can be broken. Their state and breached incubators persist in the checkpoint. Each level keeps a share of the bounded blood and scorch pools. Only the first intake pod opens on its own. The second stays sealed until broken. In new campaigns, one A-09 runner patrols each stairwell alongside a regular enemy. Juvenile pods outside the intake also release A-09 runners. They can climb an unobstructed wall, run across the ceiling and drop back down before attacking.
+Suspended lights at the entrances flicker and can be broken. Their state and breached incubators persist in the checkpoint. Each level keeps a share of the bounded blood and scorch pools. Only the first intake pod opens on its own. The second stays sealed until broken. One A-09 runner patrols each stairwell alongside a regular enemy. Juvenile pods outside the intake also release A-09 runners. They can climb an unobstructed wall, run across the ceiling and drop back down before attacking.
 
 The 3D corner map and Tab overview render the current floor solidly while showing adjacent floors above and below as faint translucent 3D layers. After you enter a key room, an amber highlight and a 3D key marker remain until you collect the key. An amber halo marks keys and cards in the world. Medical cases carry a turquoise pulse trace.
 
-The game saves on sector changes, at 15-second intervals and on normal exit. The version 23 slot records the generator version, seed, generation decisions and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading reconstructs the saved layout before applying the snapshot. Saves and their previous backup live in `%LOCALAPPDATA%\Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to use a separate profile. On first use of the default profile, the game copies the previous installation’s save, backup and preferences if available. It leaves the original files intact. A custom directory bypasses this import. Versions 19 through 22 keep their generator layouts, including the original empty stairwells in version 22. Version 18 saves resume with the updated combat AI. Version 17 saves keep their original 510 enemies and single-storey hall interiors. Version 16 saves retain the original merged-hall furnishings and patrols. Version 15 saves keep their original three merged halls. Version 14 saves retain their floor plans and supplies. Version 13 saves retain their compact room footprints. Version 12 saves retain the original dimensions of their furnished rooms. Version 11 saves retain their original compound-room interiors. Version 10 saves retain their rectangular rooms. Version 9 saves resume on their original wing layouts, including after saving again. Versions 7 and 8 migrate onto the wing campaign at Normal difficulty.
+The game saves on sector changes, at 15-second intervals and on normal exit. A save records the campaign's seed and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading generates the campaign again from its seed before applying the snapshot. Only saves of the current version 24 can be loaded. An older one counts as unreadable, and the game keeps it until you confirm a new campaign in its slot. Saves and their previous backup live in `%LOCALAPPDATA%\Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to use a separate profile.
 
 ## Checking a build
 
@@ -134,6 +137,7 @@ To inspect the menu at a given resolution, repeat `--menu` to capture several pa
 .\bin\Release\Stahlhoelle.exe --capture menu.bmp --size 800 600 --menu main --menu pause --menu records --menu modes --frames 2
 ```
 
+Check the campaign and a deathmatch without opening a window, or capture a level. PowerShell doesn't wait for a Windows program, so append `| Out-Host` to get the whole output before the next prompt:
 
 ```powershell
 .\bin\Release\Stahlhoelle.exe --check-campaign --seed 173
@@ -145,9 +149,9 @@ To inspect the menu at a given resolution, repeat `--menu` to capture several pa
 
 The west gallery of the first hall has three observation bays. From the starting bridge, turn left for the incubators, then follow the gallery towards the turbine to see the autopsy room and the Observer.
 
-Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [EntranceScenes.cpp](src/levels/authored/EntranceScenes.cpp).
+Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [exhibits.rs](rattle/stahl/src/exhibits.rs).
 
-[SceneryMotion.cpp](src/levels/authored/SceneryMotion.cpp) animates the exhibits on the renderer's clock. The Observer tracks the player's eye position. Photo mode freezes the exhibits, so moving the free camera leaves the gaze and the poses unchanged. The moving parts have no collision shapes or gameplay triggers.
+[SceneryMotion.cpp](src/world/SceneryMotion.cpp) animates the exhibits on the renderer's clock. The Observer tracks the player's eye position. Photo mode freezes the exhibits, so moving the free camera leaves the gaze and the poses unchanged. The moving parts have no collision shapes or gameplay triggers.
 
 The exhibits have [original synthesized sound loops](assets/sounds/scenery/) mixed with the sound effects. Follow the stereo cues to find each source. Each capsule bubbles independently, and the heartbeat follows the two contractions of the model. Distance, walls and closed doors attenuate the sound. Pausing or entering photo mode fades out these loops.
 
@@ -161,7 +165,7 @@ Run a Release build with a fixed seed, size and frame count. To measure a transi
 
 The report separates CPU scene preparation, renderer setup and the first frame. The mean, 95th percentile and FPS use the remaining presented frames. Timings cover the frame loop through submission and presentation, excluding BMP readback. The memory figure is the process peak resident set since launch. Each level produces a numbered BMP. Use a single level when capturing menus or scripted cameras.
 
-Normal play builds render geometry and the navigation grid for the active level. The campaign keeps its shared layout, collision data and placement IDs so existing saves and returning players keep the same world state. Prepared animation meshes, skins and processed wall panels are reused during the session. Characters are unpacked again for every level, which is quick and keeps their poses out of the cache. Changing asset root or model detail clears the CPU cache. Vulkan reuses compiled pipelines on the same device and prepares the software tracer on first use. When the driver supplies reusable cache data, normal play stores it in `pipelines.vkcache` in the profile directory. Benchmarks use `Stahlhoelle.vkcache` next to the capture instead. A changed GPU or driver, a missing cache or an invalid checksum causes a fresh compilation. Full campaign checks and camera scripts spanning multiple levels can still build all the geometry at once.
+Normal play builds render geometry and the navigation grid for the active level. The campaign keeps its shared layout, collision data and placement IDs so returning players find the same world state. Prepared animation meshes, skins and processed wall panels are reused during the session. Characters are unpacked again for every level, which is quick and keeps their poses out of the cache. Changing asset root or model detail clears the CPU cache. Vulkan reuses compiled pipelines on the same device and prepares the software tracer on first use. When the driver supplies reusable cache data, normal play stores it in `pipelines.vkcache` in the profile directory. Benchmarks use `Stahlhoelle.vkcache` next to the capture instead. A changed GPU or driver, a missing cache or an invalid checksum causes a fresh compilation. Full campaign checks and camera scripts spanning multiple levels can still build all the geometry at once.
 
 Add `--indirect on` or `--indirect off` to compare the cost and the look of indirect light without changing your saved preferences.
 
@@ -172,11 +176,12 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 ## Code and assets
 
 - [src/main.cpp](src/main.cpp) handles platform startup. [src/app/](src/app/) contains the session, fixed-step loop, command line, settings, movement, feedback and photo mode. [src/ui/](src/ui/) prepares the menu pages and gameplay HUD. [src/storage/](src/storage/) handles campaign checkpoints.
-- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [authored/](src/levels/authored/) contains the original floor plan, themed scenery, enemy rosters and pickups. [generation/](src/levels/generation/) lays out the campaign and reconstructs older layouts for saved games. [rooms/](src/levels/rooms/) builds and furnishes rooms. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
-- [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, geometry builder and reusable construction pieces. [src/physics/](src/physics/) resolves collisions for crates and barrels.
-- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) contains enemy behaviour and navigation. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
-- [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling for Windows and macOS.
-- [src/render/](src/render/) shares scene preparation, software BVH and HUD code between [Vulkan](src/render/vulkan/) and [Metal](src/render/metal/). Both backends use [shaders/](shaders/) for Live RT and accumulating Path Trace. On Vulkan, Live RT samples bounced light and lit haze with blue noise at one ray per pixel each; [light.comp](shaders/light.comp) gathers the samples over time and smooths them along the surfaces, and [glow.comp](shaders/glow.comp) makes the glow around lamps and adapts the exposure. Metal estimates both kinds of light. Animation frames share meshes across actors. Weapons and pickups blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).
+- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [Campaign.cpp](src/levels/Campaign.cpp) reads the campaign that the worker has generated, and [ScenePlan.cpp](src/levels/ScenePlan.cpp) the parts of its levels. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
+- [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, the geometry builder and the motion of machines and exhibits. [src/physics/](src/physics/) resolves collisions for crates and barrels.
+- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) keeps the state of the enemies, whom the worker moves, and the navigation grid. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
+- [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling and the connection to the worker.
+- [rattle/](rattle/) contains the worker. [Its README](rattle/README.md) describes the code, the messages and what is proved.
+- [src/render/](src/render/) prepares the scene, the software BVH and the HUD for the [Vulkan renderer](src/render/vulkan/). It uses [shaders/](shaders/) for Live RT and accumulating Path Trace. Live RT samples bounced light and lit haze with blue noise at one ray per pixel each. [light.comp](shaders/light.comp) gathers the samples over time and smooths them along the surfaces. [glow.comp](shaders/glow.comp) makes the glow around lamps and adapts the exposure. Animation frames share meshes across actors. Weapons and pickups blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).
 - Characters are skinned models with a physically based material: colour, relief, roughness, metalness, openness and glow, with mip levels. The ray generation shader passes the width of the ray to [hit.glsl](shaders/hit.glsl), which picks the level. [CharacterModel.cpp](src/assets/CharacterModel.cpp) reads the format and poses the mesh. [tools/forge](tools/forge/) makes the models from code: it meshes signed distance fields, simplifies and unwraps them, bakes the skin and computes 30 poses a second. The commands to build and run it are in its [CMakeLists.txt](tools/forge/CMakeLists.txt). After a new build of the models, update their digests in the [inventory](docs/asset-sources.csv).
 - Nine portal tones are synthesized on load. The indexed model palette and thirteen recorded scenery loops have [generators](tools/). LibreQuake supplies six wall panels, 111 recorded effects and ten music tracks. The [licence notices](assets/NOTICES.txt) and [asset inventory](docs/asset-sources.csv) identify the sources and terms.
 
@@ -188,4 +193,4 @@ Use Python 3.9 or later. No extra Python packages are needed for verification.
 python tools/release.py --build bin/Release --zip bin/Stahlhoelle-Windows-x64.zip
 ```
 
-The check compares source and deployed files to the inventory, then writes a new archive containing the executable, nine shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.
+The check compares source and deployed files to the inventory, then writes a new archive containing the executable, the worker with its licence, nine shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.

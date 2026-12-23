@@ -5,6 +5,7 @@
 
 #include "shaders/shared.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -117,7 +118,7 @@ inline constexpr float kGrenadeSpeed = 15, kGrenadeFuse = 2.5f, kBeamReach = 22;
 inline constexpr float kRocketSpeed = 26, kRocketRadius = 4.f;                      // m/s, metres
 inline constexpr float kBarrelHealth = 50, kBarrelRadius = 3.6f, kBarrelDamage = 90; // a barrel takes two shells
 inline constexpr float kGrenadeRadius = 2.7f;
-inline constexpr float kLavaBurn = 12, kLavaEvery = .3f; // health lost in lava, and how often, seconds
+inline constexpr float kLavaBurn = 12, kLavaEvery = .3f; // health lost in hot metal, and how often, seconds
 
 // A fallen enemy leaves a backpack with rounds; the oldest one goes when there are too many.
 inline constexpr unsigned kPacks = 12;
