@@ -4,7 +4,9 @@
 #include "core/Camera.h"
 #include "world/Scene.h"
 
-// Input of one physics step; strafe and advance are in [-1, 1].
+#include <utility>
+
+// Input of one physics step; strafe and advance are in [-1, 1]. A stick that is pushed halfway gives half the speed.
 struct Movement {
     float strafe{}, advance{};
     bool jump{}, walk{};
@@ -23,6 +25,9 @@ public:
         punch_ += radians;
     }
 
+    // Throws the player by a change of velocity, m/s.
+    void shove(Vec3 velocity);
+
     // `alpha` blends from the previous physics step (0) to the current one (1).
     [[nodiscard]] CameraView view(float aspect, float alpha = 1.f, float tanHalfFov = kTanHalfFov) const;
 
@@ -31,6 +36,11 @@ public:
     [[nodiscard]] Vec3 position() const { return feet_; }
     [[nodiscard]] bool grounded() const { return grounded_; }
     [[nodiscard]] float verticalSpeed() const { return vertical_; }
+    // Over the ground, m/s.
+    [[nodiscard]] Vec3 velocity() const { return drift_; }
+    // Whether a jump has left the ground since the last call, and how fast the player has come down since, m/s.
+    [[nodiscard]] bool takeLeap() { return std::exchange(leapt_, false); }
+    [[nodiscard]] float takeLanding() { return std::exchange(landing_, 0.f); }
     [[nodiscard]] float yaw() const { return yaw_; }
     [[nodiscard]] float pitch() const { return pitch_; }
 
@@ -57,4 +67,11 @@ private:
     float stairOffset_{}; // eases the camera over steps
     bool poolWading_{};
     float punch_{}; // recoil, radians
+    // The rest is not worth saving: a loaded game starts at a standstill.
+    Vec3 drift_{};        // velocity over the ground, m/s
+    float jumpWish_{};    // seconds for which a press of the jump key is still remembered
+    float sinceGround_{}; // seconds
+    bool airborne_{};     // because of a jump, not of walking off an edge
+    bool leapt_{};
+    float landing_{}; // m/s
 };

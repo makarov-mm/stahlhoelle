@@ -6,6 +6,12 @@
 namespace {
     constexpr float radius = .26f, height = 1.65f, stepHeight = .25f, tolerance = .0002f;
     constexpr float kGravity = 18.f, kTerminalSpeed = 20.f, kJumpSpeed = 6.8f, kWetJumpSpeed = 6.0f;
+    constexpr float kWalkSpeed = 1.65f;
+    // The legs need a moment to get going and to stop; in the air the player can only steer, and drifts on. m/s^2
+    constexpr float kGain = 95.f, kBrake = 80.f, kSteer = 30.f, kDrag = 9.f;
+    // A jump may be asked for a little before landing, or a little after walking off an edge. Seconds.
+    constexpr float kJumpMemory = .12f, kEdgeGrace = .09f;
+    constexpr float kMaxShove = 11.f; // m/s
 
     // True if the player's cylinder at `p` overlaps `b` in plan.
     bool footprint(const Vec3& p, const Box &b) {
@@ -19,6 +25,17 @@ namespace {
 
 void Player::look(float dx, float dy, float sensitivity, bool invertY) {
     turnCamera(yaw_, pitch_, dx, dy, sensitivity, invertY);
+}
+
+void Player::shove(Vec3 velocity) {
+    if (const float speed = length(velocity); speed > kMaxShove)
+        velocity = velocity * (kMaxShove / speed);
+    drift_ = drift_ + Vec3{velocity.x, 0, velocity.z};
+    if (velocity.y > 0) {
+        vertical_ = std::max(vertical_, velocity.y);
+        grounded_ = false;
+        airborne_ = true;
+    }
 }
 
 bool Player::wading() const {
@@ -42,8 +59,14 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     const float startY = feet_.y;
     const bool startedGrounded = grounded_;
     const Vec3 forward{std::sin(yaw_), 0, -std::cos(yaw_)}, right{std::cos(yaw_), 0, std::sin(yaw_)};
-    const Vec3 wish = normalize(forward * input.advance + right * input.strafe);
-    const Vec3 travel = wish * ((input.walk ? 1.65f : wading() ? kWadeSpeed : kRunSpeed) * dt);
+    Vec3 wish = forward * input.advance + right * input.strafe;
+    if (length(wish) > 1.f)
+        wish = normalize(wish);
+    const bool idle = length(wish) < .01f;
+    const Vec3 change = wish * (input.walk ? kWalkSpeed : wading() ? kWadeSpeed : kRunSpeed) - drift_;
+    const float limit = dt * (grounded_ ? (idle ? kBrake : kGain) : (idle ? kDrag : kSteer));
+    drift_ = length(change) <= limit ? drift_ + change : drift_ + normalize(change) * limit;
+    const Vec3 travel = drift_ * dt;
 
     // Only the boxes around the current room are tested.
     const auto &nearby = scene.solids[static_cast<std::size_t>(sectorAt(feet_))];
@@ -75,7 +98,9 @@ void Player::move(const Scene &scene, Movement input, float dt) {
             ladderDirection_ = 0;
         }
         vertical_ = 0;
+        drift_ = {};
         grounded_ = true;
+        airborne_ = false;
         return;
     }
     ladderDirection_ = 0;
@@ -92,25 +117,34 @@ void Player::move(const Scene &scene, Movement input, float dt) {
         }
 
         if (top > next.y && (!grounded_ || top - next.y > stepHeight))
-            return;
+            return false;
         next.y = top;
 
         for (const std::size_t i : nearby) {
             if (inside(next, scene.collision[i])) {
-                return;
+                return false;
             }
         }
 
         feet_ = next;
+        return true;
     };
 
-    slide({travel.x, 0, 0});
-    slide({0, 0, travel.z});
+    // A wall takes away the speed towards it, and leaves the one along it.
+    if (!slide({travel.x, 0, 0}))
+        drift_.x = 0;
+    if (!slide({0, 0, travel.z}))
+        drift_.z = 0;
     float stepped = feet_.y - startY;
 
-    if (input.jump && grounded_) {
+    jumpWish_ = input.jump ? kJumpMemory : std::max(0.f, jumpWish_ - dt);
+    sinceGround_ = grounded_ ? 0.f : sinceGround_ + dt;
+    const bool jump = jumpWish_ > 0 && (grounded_ || (!airborne_ && sinceGround_ < kEdgeGrace));
+    if (jump) {
         vertical_ = wading() ? kWetJumpSpeed : kJumpSpeed;
         grounded_ = false;
+        airborne_ = leapt_ = true;
+        jumpWish_ = 0;
     }
 
     vertical_ = std::max(vertical_ - kGravity * dt, -kTerminalSpeed);
@@ -133,7 +167,7 @@ void Player::move(const Scene &scene, Movement input, float dt) {
     }
 
     // Walking off a low edge keeps the feet on the ground instead of starting a fall.
-    if (startedGrounded && !input.jump && !grounded_ && vertical_ <= 0) {
+    if (startedGrounded && !jump && !grounded_ && vertical_ <= 0) {
         float support = feet_.y - stepHeight - tolerance;
         for (auto i : nearby) {
             const auto &b = scene.collision[i];
@@ -156,8 +190,12 @@ void Player::move(const Scene &scene, Movement input, float dt) {
 
     feet_.y = y;
 
-    if (grounded_)
+    if (grounded_) {
+        if (!startedGrounded)
+            landing_ = std::max(landing_, -vertical_);
         vertical_ = 0;
+        airborne_ = false;
+    }
 }
 
 CameraView Player::view(float aspect, float alpha, float tanHalfFov) const {

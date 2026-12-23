@@ -36,6 +36,7 @@
     <ClCompile Include="src\app\Benchmark.cpp"><Filter>src\app</Filter></ClCompile>
     <ClCompile Include="src\ui\GameHud.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\app\GameFeedback.cpp"><Filter>src\app</Filter></ClCompile>
+    <ClCompile Include="src\app\CameraMotion.cpp"><Filter>src\app</Filter></ClCompile>
     <ClCompile Include="src\app\Controls.cpp"><Filter>src\app</Filter></ClCompile>
     <ClCompile Include="src\ui\Localization.cpp"><Filter>src\ui</Filter></ClCompile>
     <ClCompile Include="src\app\Menu.cpp"><Filter>src\app</Filter></ClCompile>
@@ -48,6 +49,7 @@
     <ClCompile Include="src\assets\SceneryModels.cpp"><Filter>src\assets</Filter></ClCompile>
     <ClCompile Include="src\assets\Skin.cpp"><Filter>src\assets</Filter></ClCompile>
     <ClCompile Include="src\assets\WallPanels.cpp"><Filter>src\assets</Filter></ClCompile>
+    <ClCompile Include="src\audio\Reverb.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="src\audio\SceneryAudio.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="src\audio\Sound.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="src\game\ai\Garrison.cpp"><Filter>src\game\ai</Filter></ClCompile>
@@ -130,6 +132,7 @@
     <ClInclude Include="src\app\Benchmark.h"><Filter>src\app</Filter></ClInclude>
     <ClInclude Include="src\ui\GameHud.h"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\app\GameFeedback.h"><Filter>src\app</Filter></ClInclude>
+    <ClInclude Include="src\app\CameraMotion.h"><Filter>src\app</Filter></ClInclude>
     <ClInclude Include="src\app\Controls.h"><Filter>src\app</Filter></ClInclude>
     <ClInclude Include="src\ui\Phrases.inc"><Filter>src\ui</Filter></ClInclude>
     <ClInclude Include="src\ui\Localization.h"><Filter>src\ui</Filter></ClInclude>
@@ -143,6 +146,7 @@
     <ClInclude Include="src\assets\SceneryModels.h"><Filter>src\assets</Filter></ClInclude>
     <ClInclude Include="src\assets\Skin.h"><Filter>src\assets</Filter></ClInclude>
     <ClInclude Include="src\assets\WallPanels.h"><Filter>src\assets</Filter></ClInclude>
+    <ClInclude Include="src\audio\Reverb.h"><Filter>src\audio</Filter></ClInclude>
     <ClInclude Include="src\audio\SceneryAudio.h"><Filter>src\audio</Filter></ClInclude>
     <ClInclude Include="src\audio\Sound.h"><Filter>src\audio</Filter></ClInclude>
     <ClInclude Include="src\core\Camera.h"><Filter>src\core</Filter></ClInclude>
@@ -214,12 +218,16 @@
     <None Include="shaders\hit.glsl"><Filter>shaders</Filter></None>
     <None Include="shaders\surfaces.glsl"><Filter>shaders</Filter></None>
     <None Include="shaders\hud.glsl"><Filter>shaders</Filter></None>
+    <None Include="shaders\glow.glsl"><Filter>shaders</Filter></None>
+    <None Include="shaders\noise.glsl"><Filter>shaders</Filter></None>
     <None Include="shaders\raygen.rgen"><Filter>shaders</Filter></None>
     <None Include="shaders\closesthit.rchit"><Filter>shaders</Filter></None>
     <None Include="shaders\miss.rmiss"><Filter>shaders</Filter></None>
     <None Include="shaders\shadow.rmiss"><Filter>shaders</Filter></None>
     <None Include="shaders\bvh.comp"><Filter>shaders</Filter></None>
     <None Include="shaders\water.comp"><Filter>shaders</Filter></None>
+    <None Include="shaders\light.comp"><Filter>shaders</Filter></None>
+    <None Include="shaders\glow.comp"><Filter>shaders</Filter></None>
     <None Include="shaders\display.comp"><Filter>shaders</Filter></None>
   </ItemGroup>
 </Project>

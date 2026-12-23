@@ -103,6 +103,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\app\Benchmark.cpp" />
     <ClCompile Include="src\ui\GameHud.cpp" />
     <ClCompile Include="src\app\GameFeedback.cpp" />
+    <ClCompile Include="src\app\CameraMotion.cpp" />
     <ClCompile Include="src\app\Controls.cpp" />
     <ClCompile Include="src\ui\Localization.cpp" />
     <ClCompile Include="src\app\Menu.cpp" />
@@ -115,6 +116,7 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\assets\SceneryModels.cpp" />
     <ClCompile Include="src\assets\Skin.cpp" />
     <ClCompile Include="src\assets\WallPanels.cpp" />
+    <ClCompile Include="src\audio\Reverb.cpp" />
     <ClCompile Include="src\audio\SceneryAudio.cpp" />
     <ClCompile Include="src\audio\Sound.cpp" />
     <ClCompile Include="src\game\ai\Garrison.cpp" />
@@ -202,6 +204,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\app\Benchmark.h" />
     <ClInclude Include="src\ui\GameHud.h" />
     <ClInclude Include="src\app\GameFeedback.h" />
+    <ClInclude Include="src\app\CameraMotion.h" />
     <ClInclude Include="src\app\Controls.h" />
     <ClInclude Include="src\ui\Phrases.inc" />
     <ClInclude Include="src\ui\Localization.h" />
@@ -215,6 +218,7 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\assets\SceneryModels.h" />
     <ClInclude Include="src\assets\Skin.h" />
     <ClInclude Include="src\assets\WallPanels.h" />
+    <ClInclude Include="src\audio\Reverb.h" />
     <ClInclude Include="src\audio\SceneryAudio.h" />
     <ClInclude Include="src\audio\Sound.h" />
     <ClInclude Include="src\core\Camera.h" />
@@ -285,12 +289,16 @@ if errorlevel 1 exit /b 1
     <None Include="shaders\hit.glsl" />
     <None Include="shaders\surfaces.glsl" />
     <None Include="shaders\hud.glsl" />
+    <None Include="shaders\glow.glsl" />
+    <None Include="shaders\noise.glsl" />
     <None Include="shaders\raygen.rgen" />
     <None Include="shaders\closesthit.rchit" />
     <None Include="shaders\miss.rmiss" />
     <None Include="shaders\shadow.rmiss" />
     <None Include="shaders\bvh.comp" />
     <None Include="shaders\water.comp" />
+    <None Include="shaders\light.comp" />
+    <None Include="shaders\glow.comp" />
     <None Include="shaders\display.comp" />
     <None Include="compile_shaders.bat" />
     <None Include="README.md" />

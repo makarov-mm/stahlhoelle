@@ -16,6 +16,8 @@ SHADERS = (
     "shadow.rmiss",
     "bvh.comp",
     "water.comp",
+    "light.comp",
+    "glow.comp",
     "display.comp",
 )
 NOTICES = {

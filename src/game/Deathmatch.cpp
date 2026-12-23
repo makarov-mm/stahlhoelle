@@ -215,7 +215,10 @@ void Deathmatch::damage(Station &s, int victim, int shooter, float amount, std::
         if (shooter >= 0 && shooter != victim && f.coverCooldown <= 0)
             f.hitBy = shooter;
     }
-    if (victim ? f.kit.health > 0 : !s.dead)
+    const bool fatal = victim ? f.kit.health <= 0 : s.dead;
+    if (victim && !shooter)
+        s.credit(fatal);
+    if (!fatal)
         return;
     fall(victim);
     if (shooter >= 0)

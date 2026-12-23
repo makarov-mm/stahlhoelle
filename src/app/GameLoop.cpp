@@ -40,6 +40,8 @@ StepResult GameLoop::advance(GameSession &session, Scene &scene, Movement move, 
             return StepResult::MatchOver;
         }
 
+        if (const Vec3 shove = std::exchange(station.shove, {}); shove != Vec3{})
+            player.shove(shove);
         if (!station.dead)
             player.move(scene, move, kPhysicsStep);
     }

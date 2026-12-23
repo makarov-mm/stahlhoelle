@@ -614,6 +614,22 @@ void addActors(Scene &scene, const std::filesystem::path &assets, bool smoothCha
         for (unsigned n = 0; n < kDebris; ++n)
             cast.show(shard, scene.slots.debris + n, frame);
     }
+    // Picture 6 is an empty shell, picture 7 a splinter of a wall.
+    const auto shell = cast.make([](Builder &b) {
+        b.tube(Gold, {-.034f, 0, 0}, {-.014f, 0, 0}, .0125f, 8);
+        b.tube(Crimson, {-.014f, 0, 0}, {.034f, 0, 0}, .0115f, 8);
+    });
+    const auto splinter = cast.make([](Builder &b) {
+        const Vec3 a{-.02f, 0, -.012f}, c{.022f, 0, -.008f}, d{0, .004f, .017f}, tip{.006f, .024f, 0};
+        b.triangle(Cobble, a, tip, c);
+        b.triangle(Cobble, c, tip, d);
+        b.triangle(Cobble, d, tip, a);
+        b.triangle(Cobble, a, c, d);
+    });
+    for (unsigned n = 0; n < kDebris; ++n) {
+        cast.show(shell, scene.slots.debris + n, 6);
+        cast.show(splinter, scene.slots.debris + n, 7);
+    }
     // ---- The arc of the thunderbolt: one metre along +X, stretched to its length ----
     scene.slots.beam = cast.slot();
     cast.show(cast.make([](Builder &b) {

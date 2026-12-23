@@ -25,6 +25,7 @@ class MetalRenderer {
     MetalRenderer(MetalContext &, const Scene &, const std::filesystem::path &shaders,
                   std::function<void(float)> progress);
     ~MetalRenderer();
+    void await() {} // render() paces itself
     // Resolve Auto into the actual scale on the caller's per-frame copy.
     bool render(const CameraView &, PixelSize, FrameState &);
     void captureBmp(const std::filesystem::path &path, Thumbnail *preview = nullptr) const;

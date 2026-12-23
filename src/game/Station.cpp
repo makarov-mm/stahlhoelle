@@ -24,6 +24,7 @@ constexpr float kOwnShare = .5f;                                    // of his ow
 constexpr float kFadeTime = 1.8f;                                   // seconds for the picture to go dark in the portal
 constexpr float kPlayerRadius = .42f, kPlayerHeight = 1.7f;         // of the body that pushes props aside
 constexpr float kGrenadeBounce = .45f, kGravity = 9.8f;
+constexpr float kBlastPush = 9.f, kBlastLift = 5.f;                 // m/s that an explosion at the feet gives
 constexpr Vec3 kMuzzleFlash{22, 13, 5}, kImpactFlash{6, 4, 1.5f}, kBlastFlash{110, 52, 14}, kExhaust{7, 3, .8f},
     kArcFlash{6, 12, 26}, kWoundFlash{16, 2.2f, 1.4f}, kAcidFlash{4.f, 16.f, .65f};
 constexpr Vec3 kChest{0, .9f, 0};
@@ -99,6 +100,11 @@ void Station::hurt(float damage, std::optional<Vec3> from) {
         combat.damageFrom = *from;
     score.wounds += damage;
     dead = dead || loadout.health <= 0;
+}
+
+void Station::credit(bool fatal) {
+    combat.struck = true;
+    combat.felled = combat.felled || fatal;
 }
 
 void Station::collect(Scene &scene, Vec3 feet) {
@@ -257,8 +263,11 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
             if (part > 0)
                 match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f), centre);
         }
-    } else
+    } else {
         garrison_.blast(centre, radius, damage, combat);
+        if (owner == 0 && !combat.blastWounds.empty())
+            credit(!combat.falls.empty());
+    }
     for (const auto &[at, fluid] : combat.blastWounds)
         effects_.bleed(at, normalize(at - centre), fluid);
     combat.blastWounds.clear();
@@ -281,6 +290,12 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
     if (const float part = 1 - length(feet_ + kChest - centre) / radius; part > 0 && !match) {
         hurt(damage * share * part, centre);
         recoil += .05f * part; // the blast jolts the view
+    }
+    // It throws the player back and off his feet, whoever has set it off.
+    if (const Vec3 away = feet_ + kChest - centre; length(away) < radius && !dead && !complete) {
+        const float part = 1 - length(away) / radius;
+        const Vec3 way = normalize(Vec3{away.x, 0, away.z});
+        shove = shove + way * (kBlastPush * part) + Vec3{0, kBlastLift * part, 0};
     }
     effects_.burst(centre, radius);
     flash(centre + Vec3{0, .3f, 0}, kBlastFlash, kBlastLife);
@@ -417,6 +432,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     }
     const Vec3 walked = placed_ && dt > 0 ? (feet - feet_) * (1 / dt) : Vec3{};
     speed_ = std::hypot(walked.x, walked.z);
+    pace_ = walked;
     placed_ = true;
     feet_ = feet;
     updateRig(scene, feet, walked, dt);
@@ -522,7 +538,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         trodden_.resize(enemies.size());
         std::ranges::transform(enemies, trodden_.begin(), &Garrison::Body::feet);
         for (const Vec3 at : props_.tick(scene, walkers, dt))
-            explode(scene, at, kBarrelRadius, kBarrelDamage);
+            explode(scene, at, kBarrelRadius, kBarrelDamage, 1, match ? -1 : 0);
         for (const auto &[point, ice] : props_.shards)
             effects_.shatter(point, ice);
         props_.shards.clear();
@@ -603,7 +619,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         if (machine.room == room) {
             const Vec3 at = machine.lamp(machine.pose(elapsed));
             const Vec3 rgb = machine.kind == Scene::Machine::Kind::SpikeRotor ? Vec3{12, 3.8f, .8f} : Vec3{7, 11, 14};
-            scene.flashes.push_back({{at.x, at.y, at.z, .19f}, {rgb.x, rgb.y, rgb.z, 0}, {}});
+            scene.flashes.push_back({{at.x, at.y, at.z, .19f}, {rgb.x, rgb.y, rgb.z, 0}, {.y = 1}});
         }
     }
 
@@ -832,9 +848,10 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
         WoundFluid fluid = WoundFluid::Blood;
         if (match)
             match->damage(*this, victim, shooter, damage);
-        else if (const auto hit = garrison_.shoot(scene, eye, direction, limit, damage, combat))
+        else if (const auto hit = garrison_.shoot(scene, eye, direction, limit, damage, combat)) {
             fluid = *hit;
-        else
+            credit(!combat.falls.empty());
+        } else
             return limit;
         effects_.bleed(eye + direction * enemy, direction, fluid);
         drop(combat.falls);
@@ -846,7 +863,9 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
         return reach;
     const Vec3 at = eye + direction * limit + normal * .012f;
     flash(at + normal * .1f, kImpactFlash, kFlashLife);
-    effects_.sparks(at, normal, 3);
+    const bool heavy = damage > 20;
+    effects_.sparks(at, normal, heavy ? 5 : 3);
+    effects_.splinter(at, normal, heavy ? 2 : 1);
     if (prop != Props::kNone) {
         props_.hit(prop, eye + direction * limit, direction, damage);
         return limit;
@@ -895,16 +914,25 @@ void Station::discharge(Scene &scene, const CameraView &view, Weapon weapon, int
     const Vec3 muzzle = view.eye + direction * .8f + right * kGunRight;
     if (gun.fire != Fire::Melee)
         flash(muzzle, gun.fire == Fire::Beam ? kArcFlash : kMuzzleFlash, kFlashLife);
+    if (gun.fire != Fire::Melee && !gun.automatic)
+        effects_.smoke(muzzle + direction * .25f, .07f);
+    if (gun.ammo == Ammo::Shells && gun.perShot && !shooter)
+        for (int i = 0; i < gun.perShot; ++i)
+            effects_.eject(view.eye + direction * .45f + right * .3f - normalize(view.up) * .12f,
+                           pace_ + right * 1.7f + Vec3{0, 1.9f, 0} - direction * .3f);
+    const auto round = [&](Vec3 way) {
+        effects_.tracer(muzzle, view.eye + way * shot(scene, view.eye, way, gun.damage, kReach, shooter, true));
+    };
     switch (gun.fire) {
     case Fire::Melee:
         shot(scene, view.eye, direction, gun.damage, 1.8f, shooter);
         break;
     case Fire::Ray:
-        shot(scene, view.eye, direction, gun.damage, kReach, shooter, true);
+        round(direction);
         break;
     case Fire::TwinRay:
         for (const float side : {-.5f, .5f})
-            shot(scene, view.eye, normalize(direction + right * (side * kSpread)), gun.damage, kReach, shooter, true);
+            round(normalize(direction + right * (side * kSpread)));
         break;
     case Fire::Beam: {
         const auto end = view.eye + direction * shot(scene, view.eye, direction, gun.damage, kBeamReach, shooter);

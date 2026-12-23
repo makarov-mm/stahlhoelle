@@ -42,6 +42,7 @@ class Station {
     std::vector<Take> taken; // what has been picked up since the caller last cleared it
     int refused = -1;        // a door that stayed locked before the player since the caller last cleared it
     float recoil{};          // radians of kick since the caller last cleared it
+    Vec3 shove{};            // velocity that explosions have given the player since then, m/s
     std::string message;     // the latest notice for the player; empty when it has faded
     bool complete{};         // a portal has been entered
     bool dead{};             // the player has been killed
@@ -86,6 +87,8 @@ class Station {
     // Updates viewmodel sway, stride bob, landing dip, equip raise and recoil recovery.
     void sway(float dx, float dy, float dt, bool grounded, float verticalSpeed);
     [[nodiscard]] bool viewmodelMoving() const;
+    // How far the player's legs have come, radians: a foot comes down at every multiple of pi.
+    [[nodiscard]] float gait() const { return bobPhase_; }
     // Puts the weapon into the picture: at the right hip of the camera.
     void hold(Scene &scene, const CameraView &view, bool showWeapon = true);
 
@@ -120,6 +123,8 @@ class Station {
     float shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float reach, int shooter, bool canBounce = false);
     float nearestFighter(const Scene &, Vec3 eye, Vec3 direction, float reach, int shooter) const;
     void discharge(Scene &, const CameraView &, Weapon weapon, int shooter);
+    // Notes a wound that the player has dealt.
+    void credit(bool fatal);
     // `share` is the part of the damage that reaches the player.
     void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1, int owner = -1);
     void fly(Scene &scene, float dt);
@@ -152,6 +157,7 @@ class Station {
     float scald_{};                                 // seconds until lava burns again
     float spare_{};                                 // seconds without a round for any weapon
     bool briefed_{}, placed_{};
+    Vec3 pace_{}; // of the player, m/s; not saved
     // Transient viewmodel feel & quick-switch state (not part of save files).
     Weapon previousWeapon_ = Weapon::Axe;
     float swayX_{}, swayY_{}, bobPhase_{}, bobWeight_{};

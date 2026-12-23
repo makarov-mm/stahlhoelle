@@ -560,6 +560,67 @@ void checkNearMiss(Scene &scene) {
     throw std::runtime_error("No grunt evaded a near miss in the generated campaign");
 }
 
+// Rapid fire stops an enemy now and then, but it pins one down only on easy.
+void checkPoise(Scene &scene) {
+    const auto boxes = scene.collision;
+    const auto poses = scene.placements;
+    const auto find = [](Kind kind) {
+        return static_cast<std::size_t>(
+            std::ranges::find_if(spawns, [&](const Spawn &spawn) { return spawn.kind == kind && !spawn.crawler; }) -
+            spawns.begin());
+    };
+    const auto middle = [&](std::size_t i) {
+        const Box &body = scene.collision[scene.firstMovingBox + i];
+        return (body.lo + body.hi) * .5f;
+    };
+    const auto cries = [&](Difficulty skill, int rounds) {
+        const Difficulty before = std::exchange(difficulty, skill);
+        const std::size_t i = find(Kind::Ogre);
+        const Vec3 player = kArrivals[sectors[spawnRooms[i]].level].feet;
+        Garrison garrison;
+        Combat combat;
+        garrison.tick(scene, player, 0, combat);
+        for (int round = 0; round < rounds; ++round) {
+            require(garrison.shoot(scene, middle(i) + Vec3{0, 0, 1.5f}, {0, 0, -1}, 3, 9, combat).has_value(),
+                    "Test round missed the ogre");
+            for (int tick = 0; tick < kPhysicsHz / 10; ++tick)
+                garrison.tick(scene, player, kPhysicsStep, combat);
+        }
+        difficulty = before;
+        return std::ranges::count(combat.heard, Noise::Pain, &Combat::Heard::noise);
+    };
+    const auto easy = cries(Difficulty::Easy, 12), normal = cries(Difficulty::Normal, 18);
+    require(easy == 12, "On easy a wound did not stop the enemy");
+    require(normal >= 1 && normal <= 2, "Rapid fire never stops an ogre, or pins it down");
+
+    // The sight tells of a hit, and of the last one.
+    const std::size_t i = find(Kind::Grunt);
+    Station station;
+    station.loadout.owned.fill(true);
+    station.loadout.ammo.fill(50);
+    station.loadout.weapon = Weapon::Shotgun;
+    station.tick(scene, kArrivals[sectors[spawnRooms[i]].level].feet, 0);
+    CameraView view = Player{}.view(1);
+    view.forward = {0, 0, -1};
+    view.eye = middle(i) + Vec3{0, 0, 1.2f};
+    require(station.fire(scene, view) && station.combat.struck && !station.combat.felled, "A hit was not reported");
+    station.combat = {};
+    for (int tick = 0; tick < kPhysicsHz; ++tick)
+        station.tick(scene, kArrivals[sectors[spawnRooms[i]].level].feet, kPhysicsStep);
+    require(!station.combat.struck, "A hit was reported without a shot");
+    view.eye = middle(i) + Vec3{0, 0, 1.2f};
+    require(station.fire(scene, view) && station.combat.struck && station.combat.felled, "A kill was not reported");
+
+    Garrison patrol;
+    Combat combat;
+    for (int tick = 0; tick < 6 * kPhysicsHz; ++tick)
+        patrol.tick(scene, kArrivals[0].feet, kPhysicsStep, combat);
+    require(!combat.steps.empty(), "The patrols walk without a sound");
+    scene.collision = boxes;
+    scene.placements = poses;
+    std::println("Poise under rapid fire ({} and {} stops), hit reports and footsteps: PASS", easy, normal);
+}
+
 void checkRicochet() {
     // Two parallel walls leave space for several rebounds if the one-bounce budget is lost.
     const auto test = [](Vec3 direction, Weapon weapon, bool wall, bool expectBounce) {
@@ -631,6 +692,58 @@ void checkFreezeAndReset(Scene &scene) {
     require(std::ranges::any_of(actors, active), "Reset prevented actors from spawning");
 }
 
+// The feel of running and jumping, on level ground at `at`.
+void checkFootwork(const Scene &scene, Vec3 at) {
+    Player player;
+    const auto move = [&](Movement input, int ticks = 1) {
+        for (int tick = 0; tick < ticks; ++tick)
+            player.move(scene, input, kPhysicsStep);
+    };
+    const auto speed = [&] { return length(player.velocity()); };
+    player.arrive(at, 0);
+    move({.advance = 1}, 4);
+    require(speed() > 2 && speed() < Player::kRunSpeed, "The legs do not need a moment to get going");
+    move({.advance = 1}, 8);
+    require(speed() > Player::kRunSpeed - .01f, "Running does not reach full speed within a tenth of a second");
+    move({}, 12);
+    require(speed() == 0, "Running does not come to a stop within a tenth of a second");
+    player.arrive(at, 0);
+    move({.advance = .5f}, 12);
+    require(std::abs(speed() - .5f * Player::kRunSpeed) < .01f, "Half a stick does not give half the speed");
+
+    player.arrive(at, 0);
+    move({.jump = true});
+    require(player.takeLeap() && !player.takeLeap() && !player.grounded(), "A jump did not leave the ground once");
+    int airborne = 1;
+    for (; !player.grounded() && airborne < kPhysicsHz; ++airborne)
+        move({});
+    const float landing = player.takeLanding();
+    require(landing > 6 && landing < 8 && player.takeLanding() == 0, "A landing was not reported once");
+    player.arrive(at, 0);
+    move({.jump = true});
+    move({}, airborne - 9);
+    require(!player.grounded() && player.takeLeap(), "The second jump was not pressed in the air");
+    move({.jump = true});
+    move({}, 14);
+    require(player.takeLeap() && !player.grounded(), "A jump pressed just before landing was lost");
+
+    // Off the ground for a moment without having jumped, as over an edge: the jump still counts.
+    player.arrive(at + Vec3{0, 1, 0}, 0);
+    move({}, 6);
+    require(!player.grounded(), "Nothing to fall from");
+    move({.jump = true});
+    require(player.takeLeap() && player.verticalSpeed() > 6, "A jump just past an edge was refused");
+    player.arrive(at + Vec3{0, 1, 0}, 0);
+    move({}, 16);
+    move({.jump = true});
+    require(!player.takeLeap(), "A jump in the middle of a fall was granted");
+
+    player.arrive(at, 0);
+    player.shove({40, 9, 0});
+    move({});
+    require(!player.grounded() && speed() > 5 && speed() < 12, "An explosion does not throw the player, or too far");
+}
+
 void checkPhysicsAndEffects(Scene &scene) {
     constexpr float step = kPhysicsStep;
     const auto &platform = *std::ranges::find_if(scene.lifts, [](const auto &l) { return l.slide == 0; });
@@ -640,13 +753,17 @@ void checkPhysicsAndEffects(Scene &scene) {
     const Vec3 at{(box.lo.x + box.hi.x) * .5f, box.hi.y, (box.lo.z + box.hi.z) * .5f};
     for (const Movement input : {Movement{.advance = 1}, Movement{.strafe = 1, .advance = 1}}) {
         rider.arrive(at, 0);
-        constexpr int ticks = 15;
+        constexpr int start = 12, ticks = 15;
+        for (int tick = 0; tick < start; ++tick)
+            rider.move(scene, input, step);
+        const Vec3 from = rider.position();
         for (int tick = 0; tick < ticks; ++tick)
             rider.move(scene, input, step);
-        const auto displacement = rider.position() - at;
+        const auto displacement = rider.position() - from;
         const float speed = std::hypot(displacement.x, displacement.z) / (ticks * step);
         require(std::abs(speed - Player::kRunSpeed) < .02f, "Default ground movement must use full run speed");
     }
+    checkFootwork(scene, at);
     rider.arrive(at, 0);
     for (int tick = 0; tick < 200; ++tick) {
         station.tick(scene, rider.position(), step);
@@ -1498,6 +1615,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
     }
     require(std::ranges::none_of(scene.props, &Prop::retiredMineral), "Mineral decoration in compact campaign");
     checkNearMiss(scene);
+    checkPoise(scene);
     checkCompoundRooms(scene);
     checkInventory(scene, assets);
     checkRicochet();
@@ -1560,6 +1678,7 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(cfg.change(Settings::InvertY, 0, true) && cfg.invertY, "Invert Y toggle failed");
         require(cfg.change(Settings::FieldOfView, -1) && cfg.fov == 95 && cfg.tanHalfVerticalFov() < kTanHalfFov,
                 "FOV step failed");
+        require(cfg.change(Settings::CameraSway, 0, true) && !cfg.cameraMotion, "Camera motion toggle failed");
         require(cfg.change(Settings::SoundVolume, -1) && cfg.soundVolume == 90, "Sound volume step failed");
         require(cfg.change(Settings::MusicVolume, -2) && cfg.musicVolume == 80, "Music volume step failed");
         require(cfg.change(Settings::Fullscreen, 1) && !cfg.fullscreen, "Fullscreen toggle failed");
@@ -1579,6 +1698,22 @@ void checkCampaign(const std::filesystem::path &assets, unsigned seed) {
         require(cfg.change(Settings::RenderMode, 1) && cfg.pathTraced && cfg.effectiveAa() == AntiAliasing::Off &&
                     !cfg.change(Settings::AntiAliasingMode, 1),
                 "Render mode toggle or PT AA lock failed");
+        {
+            // Indirect light follows the tracer until the player decides, and the path tracer always has it.
+            Settings light;
+            const RenderCaps hardware{.hardwareRt = true}, none{.hardwareRt = true, .indirectLight = false};
+            require(light.usesIndirectLight(hardware) && !light.usesIndirectLight({.hardwareRt = false}) &&
+                        !light.usesIndirectLight(none) && !light.change(Settings::IndirectLight, 1, true, none),
+                    "Indirect light has the wrong default");
+            require(light.change(Settings::IndirectLight, 1, true, hardware) && light.indirectLight == false &&
+                        !light.usesIndirectLight(hardware) &&
+                        light.change(Settings::IndirectLight, 1, true, {.hardwareRt = false}) &&
+                        light.usesIndirectLight({.hardwareRt = false}),
+                    "Indirect light toggle failed");
+            light.pathTraced = true;
+            require(!light.change(Settings::IndirectLight, 1, true, hardware), "Path tracing let go of indirect light");
+        }
+        cfg.indirectLight = false;
         require(cfg.change(Settings::Brightness, 1) && cfg.brightness == 110, "Brightness step failed");
         require(cfg.change(Settings::CrosshairStyle, 1) && cfg.crosshair == Crosshair::Dot, "Crosshair step failed");
         require(cfg.change(Settings::ShowFps, 0, true) && !cfg.showFps, "Show FPS toggle failed");

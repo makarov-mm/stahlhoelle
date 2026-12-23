@@ -132,9 +132,15 @@ struct Combat {
         int voice = -1;
     };
     float damage{};             // dealt to the player
+    bool struck{}, felled{};    // whether the player has wounded somebody, and killed somebody
     bool scalded{};             // some of it by lava
     std::optional<Vec3> damageFrom; // world-space origin of directional damage, if any
     std::vector<Heard> heard;   // what made a noise, and where
+    struct Step {
+        Vec3 at;
+        bool heavy{};
+    };
+    std::vector<Step> steps; // where enemies have set their feet
     struct BlastWound {
         Vec3 at;
         WoundFluid fluid;
@@ -206,6 +212,9 @@ class Garrison {
         float replan{};   // seconds until the route is looked up again
         float health{};
         float struck{};     // seconds left of the start that a wound gives the body
+        float shaken{};     // damage since the body last gave way to it
+        float braced{};     // seconds for which only a heavy blow can stop it again
+        float tread{};      // metres since its last step
         unsigned strikes{}; // of the current attack
         unsigned specimen{}; // 0: patrol breed, 1: A-07, 2: A-08, 3: A-09
         float leap{};        // seconds remaining in capsule-breach leap arc

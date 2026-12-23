@@ -26,7 +26,13 @@ constexpr float kGravity = 9.8f;               // on a grenade, m/s^2
 constexpr float kReplan = .4f;                 // seconds between route look-ups
 constexpr float kBuild = .08f;                 // no two of a kind are the same size: up to this share either way
 constexpr float kStruck = .12f, kStart = .07f; // seconds a wounded body swells for, and by what share
+constexpr float kYield = .2f, kHeavy = .45f;   // shares of its health that stop an enemy, over time or in one blow
+constexpr float kStride = .8f;                 // of an enemy, as a share of its height
 constexpr float kBreachLeapSeconds = .62f;
+
+// How long an enemy that has been stopped by a wound shrugs off the next ones, or rapid fire would pin it down for
+// good. On easy it does, as every wound stops an enemy.
+float braceTime() { return std::array{0.f, .7f, 1.1f, 1.5f}[static_cast<unsigned>(difficulty)]; }
 
 float planar(Vec3 v) { return std::hypot(v.x, v.z); }
 
@@ -277,18 +283,28 @@ void Garrison::wound(std::size_t i, float damage, Combat &combat) {
     enemy.struck = kStruck;
     if (!std::exchange(enemy.aware, true))
         combat.heard.push_back({Noise::Alert, enemy.position, spawns[i].kind, voiceOf(i)});
-    if (!enraged(i) || enemy.health <= 0) {
-        enemy.clock = 0;
-        if (enemy.health <= 0)
-            enemy.leap = 0;
-    }
     if (enemy.health <= 0) {
+        enemy.clock = 0;
+        enemy.leap = 0;
         enemy.mode = Mode::Dying;
         combat.heard.push_back({Noise::Death, enemy.position, spawns[i].kind, voiceOf(i)});
         combat.falls.push_back({enemy.specimen ? Kind::Dog : spawns[i].kind, enemy.position});
-    } else if (!enraged(i) && enemy.leap <= 0 && enemy.mode != Mode::Traverse) {
+        return;
+    }
+    if (enraged(i) || enemy.leap > 0 || enemy.mode == Mode::Traverse)
+        return;
+    enemy.shaken += damage;
+    const float whole = activeBreed(i).health * enemyHealthScale() * healthFactor;
+    if (difficulty == Difficulty::Easy || damage >= kHeavy * whole ||
+        (enemy.braced <= 0 && enemy.shaken >= kYield * whole)) {
         enemy.mode = Mode::Pain;
+        enemy.clock = 0;
+        enemy.shaken = 0;
+        enemy.braced = braceTime();
         combat.heard.push_back({Noise::Pain, enemy.position, spawns[i].kind, voiceOf(i)});
+    } else if (enemy.mode == Mode::Duty) {
+        enemy.mode = Mode::Hunt;
+        enemy.clock = enemy.rest = 0;
     }
 }
 
@@ -453,6 +469,8 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
                                                   : breed.first(Act::Stand));
         }
 
+        if (enemy.mode != Mode::Pain)
+            enemy.braced = std::max(0.f, enemy.braced - dt);
         const Vec3 previousPosition = enemy.position;
         int enemyRoom = sectorAt(previousPosition);
         Vec3 visualPos = enemy.position;
@@ -571,8 +589,18 @@ void Garrison::tick(Scene &scene, Vec3 player, float dt, Combat &combat) {
         box.hi = visualPos + Vec3{breed.halfWidth, top - sunk, breed.halfWidth};
         const bool dissolved =
             enemy.mode == Mode::Dead && !enemy.specimen && (spawn.kind == Kind::OldOne || spawn.kind == Kind::Tarspawn);
-        if (enemy.position.x != previousPosition.x || enemy.position.z != previousPosition.z)
+        if (enemy.position.x != previousPosition.x || enemy.position.z != previousPosition.z) {
             enemyRoom = sectorAt(enemy.position);
+            // One that floats, swims or flows makes no steps.
+            const bool walks = enemy.specimen || (spawn.kind != Kind::Scrag && spawn.kind != Kind::Rotfish &&
+                                                  spawn.kind != Kind::Tarspawn);
+            enemy.tread += planar(enemy.position - previousPosition);
+            if (walks && standing && enemy.leap <= 0 && enemy.mode != Mode::Traverse &&
+                enemy.tread > kStride * std::max(1.f, breed.height)) {
+                enemy.tread = 0;
+                combat.steps.push_back({enemy.position, breed.height > 2});
+            }
+        }
         Placement placement{.shown = !dissolved, .frame = enemy.picture, .room = enemyRoom};
         const float hover =
             !enemy.specimen && spawn.kind == Kind::Scrag && standing ? .38f + .12f * std::sin(enemy.clock * 3.f) : 0.f;
@@ -728,8 +756,9 @@ bool Garrison::hunting(const Door &door, float distance) const {
 void Garrison::glow(std::vector<gpu::Lamp> &lamps) const {
     if (boss_ && bossHealth() > 0 && lamps.size() < gpu::kFlashes) {
         const auto p = enemies_[*boss_].position;
-        lamps.push_back(
-            {{p.x, p.y + 1.3f, p.z, .35f}, enraged(*boss_) ? gpu::vec4{18, .4f, .1f, 0} : gpu::vec4{2, 4, 9, 0}, {}});
+        lamps.push_back({{p.x, p.y + 1.3f, p.z, .35f},
+                         enraged(*boss_) ? gpu::vec4{18, .4f, .1f, 0} : gpu::vec4{2, 4, 9, 0},
+                         {.y = 1}});
     }
     for (const Projectile &shot : projectiles_)
         if (shot.life > 0 && lamps.size() < gpu::kFlashes)
