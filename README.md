@@ -9,6 +9,8 @@ This version runs natively on Windows without WSL. See the [Rattle port](https:/
 
 Stahlhölle is a first-person shooter with real-time ray tracing on Windows. Fight through nine procedurally generated levels, find each key and defeat the guards sealing the next portal.
 
+**[⬇ Download the latest release (Windows x64, ZIP)](https://github.com/makarov-mm/stahlhoelle-public/releases/latest/download/Stahlhoelle-Windows-x64.zip)** · [Release notes](https://github.com/makarov-mm/stahlhoelle-public/releases/latest)
+
 ![The Intake level in Stahlhölle, looking across the flooded turbine hall with an axe equipped](docs/intake.png)
 
 [![GitHub Sponsors](https://img.shields.io/github/sponsors/makarov-mm?style=flat&logo=github)](https://github.com/sponsors/makarov-mm)
