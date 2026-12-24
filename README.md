@@ -1,9 +1,11 @@
-# Stahlhölle
+# Stahlhölle — Original C++ game
 
 [![Code licence MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
 [![Asset licences](docs/asset-licences.svg)](docs/rights.md)
 ![C++](https://img.shields.io/badge/C%2B%2B-00599C?logo=cplusplus&logoColor=white)
 ![Windows with Vulkan](https://img.shields.io/badge/Windows-Vulkan-AC162C?logo=vulkan&logoColor=white)
+
+This version runs natively on Windows without WSL. See the [Rattle port](https://github.com/makarov-mm/stahlhoelle-rattle) for an alternative implementation of level generation, enemy AI and Deathmatch bots.
 
 Stahlhölle is a first-person shooter with real-time ray tracing on Windows. Fight through nine procedurally generated levels, find each key and defeat the guards sealing the next portal.
 
