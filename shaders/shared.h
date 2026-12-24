@@ -23,11 +23,20 @@ CONSTANT uint kVertexStride=8u; // position, normal, skin coordinates
 CONSTANT uint kConcrete=0u, kSteel=1u, kDeck=2u, kOxide=3u, kHazard=4u, kWater=5u, kEmitter=6u, kPaint=7u,
               kCeramic=8u, kGlass=9u, kMirror=10u, kInterlock=11u, kPlanet=12u, kDawn=13u, kStarfield=14u,
               kCoolant=15u, kBasinTile=16u, kPanel=17u, kPortal=18u,
-              kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u,
+              kBrick=20u, kWood=21u, kRust=22u, kCobble=23u, kPlaster=24u, kSky=25u,
               kSandstone=26u, kMarble=27u, kMossy=28u, kLava=29u,
               kSnow=30u, kIce=31u, kBasalt=32u, kFlesh=33u, kTerminal=34u;
 CONSTANT float kGlassIor=1.52f;
 CONSTANT float kRimGlow=.22f; // share of its colour that the outline of a model gives off
+// The middle of the rift in the gateway, and of the one that ends the second level, in the crypt. Everything
+// south of kFoundryZ belongs to the second level.
+CONSTANT float kPortalX=98.8f, kPortalY=4.0f, kPortalZ=52.4f, kExitX=62.f, kExitZ=180.f, kFoundryZ=90.f;
+// The third level, a temple, lies south of kTempleZ; its rift leads to the glacier.
+CONSTANT float kFinalX=64.f, kFinalZ=303.f, kTempleZ=205.f;
+// The later levels lie further south still, each with its rift at kFinalX: the glacier, the orbital
+// station and the inferno.
+CONSTANT float kGlacierZ=345.f, kOrbitalZ=505.f, kInfernoZ=655.f;
+CONSTANT float kGlacierRiftZ=482.f, kOrbitalRiftZ=630.f, kInfernoRiftZ=794.f;
 // Light that is traced with a single ray per pixel and smoothed afterwards by light.comp: what the surroundings throw
 // back on the first surface, and what the haze in front of it scatters. All of it lives in the layers of one
 // half-float image the size of the trace. A history has two layers, one of them for the previous frame.

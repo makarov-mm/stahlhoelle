@@ -19,8 +19,8 @@ public:
         damaged // neither could be read; both are kept until confirmNewGame()
     };
 
-    // Generates another campaign and loads the level that the given place belongs to.
-    using Rebuild = std::function<void(unsigned seed, Difficulty, Vec3 feet)>;
+    // The destination is resolved against the regenerated layout, not the current one.
+    using Rebuild = std::function<void(unsigned, Difficulty, std::span<const unsigned>, LayoutVersion, Vec3)>;
     // An empty directory gives a slot that never loads or saves.
     explicit Checkpoint(const std::filesystem::path &directory, Rebuild rebuild = {});
     ~Checkpoint();
@@ -52,10 +52,14 @@ private:
     std::unique_ptr<Writer> writer_;
     bool writeSnapshot(Snapshot &);
     std::filesystem::path file_;
+#ifdef _WIN32
     void *lock_{};
+#else
+    int lockFd_ = -1;
+#endif
     bool preserveDamaged_{}, useBackup_{};
-    template <class Visit> static void fields(Visit &, Player &, Station &);
-    template <class Visit> static bool simulation(Visit &, Player &, Station &);
+    template <class Visit> static void fields(Visit &, Player &, Station &, LayoutVersion, bool old = false);
+    template <class Visit> static bool simulation(Visit &, Player &, Station &, LayoutVersion);
     Rebuild rebuild_;
     bool restore(const std::filesystem::path &, Player &, Station &, Scene &);
 };

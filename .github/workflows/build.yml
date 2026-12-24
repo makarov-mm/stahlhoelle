@@ -26,5 +26,4 @@ jobs:
           "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
       - run: cmake -S . -B build -A x64 -DBUILD_TESTING=ON
       - run: cmake --build build --config Release --parallel 4
-      # The other checks run the game, which needs the Rattle worker and WSL 2.
-      - run: ctest --test-dir build -C Release -R asset_inventory --output-on-failure --no-tests=error
+      - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error

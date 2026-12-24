@@ -54,6 +54,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
+      <StackReserveSize>8388608</StackReserveSize>
       <AdditionalLibraryDirectories>$(VULKAN_SDK)\Lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
       <AdditionalDependencies>vulkan-1.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
@@ -120,29 +121,59 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\audio\SceneryAudio.cpp" />
     <ClCompile Include="src\audio\Sound.cpp" />
     <ClCompile Include="src\game\ai\Garrison.cpp" />
+    <ClCompile Include="src\game\ai\Traversal.cpp" />
     <ClCompile Include="src\game\ai\Navigation.cpp" />
     <ClCompile Include="src\game\Blood.cpp" />
     <ClCompile Include="src\game\modes\Rewards.cpp" />
     <ClCompile Include="src\game\modes\FieldMissions.cpp" />
     <ClCompile Include="src\storage\SaveSlots.cpp" />
     <ClCompile Include="src\game\modes\ArenaRules.cpp" />
+    <ClCompile Include="src\levels\authored\MissionProps.cpp" />
     <ClCompile Include="src\game\modes\Events.cpp" />
+    <ClCompile Include="src\levels\authored\ServiceRigs.cpp" />
     <ClCompile Include="src\game\Atmosphere.cpp" />
     <ClCompile Include="src\game\Challenge.cpp" />
+    <ClCompile Include="src\game\Waves.cpp" />
     <ClCompile Include="src\game\Deathmatch.cpp" />
     <ClCompile Include="src\game\Effects.cpp" />
     <ClCompile Include="src\game\Player.cpp" />
     <ClCompile Include="src\game\Props.cpp" />
     <ClCompile Include="src\game\Station.cpp" />
     <ClCompile Include="src\game\WaterInteraction.cpp" />
+    <ClCompile Include="src\levels\authored\Annexes.cpp" />
+    <ClCompile Include="src\levels\authored\ArchiveWing.cpp" />
+    <ClCompile Include="src\levels\authored\BaseWing.cpp" />
+    <ClCompile Include="src\levels\authored\CitadelWing.cpp" />
+    <ClCompile Include="src\levels\authored\EntranceScenes.cpp" />
+    <ClCompile Include="src\levels\authored\SceneryMotion.cpp" />
+    <ClCompile Include="src\levels\authored\Foundry.cpp" />
+    <ClCompile Include="src\levels\authored\FoundryWing.cpp" />
+    <ClCompile Include="src\levels\authored\Glacier.cpp" />
+    <ClCompile Include="src\levels\authored\GlacierWing.cpp" />
+    <ClCompile Include="src\levels\authored\Inferno.cpp" />
+    <ClCompile Include="src\levels\authored\InfernoWing.cpp" />
+    <ClCompile Include="src\levels\authored\Intake.cpp" />
+    <ClCompile Include="src\levels\authored\IntakeLaboratory.cpp" />
+    <ClCompile Include="src\levels\authored\Orbital.cpp" />
+    <ClCompile Include="src\levels\authored\OrbitalWing.cpp" />
+    <ClCompile Include="src\levels\authored\Outskirts.cpp" />
+    <ClCompile Include="src\levels\authored\ReservoirWing.cpp" />
+    <ClCompile Include="src\levels\authored\Sectors.cpp" />
+    <ClCompile Include="src\levels\authored\Temple.cpp" />
+    <ClCompile Include="src\levels\authored\TempleWing.cpp" />
     <ClCompile Include="src\levels\BuildLevel.cpp" />
-    <ClCompile Include="src\levels\Campaign.cpp" />
+    <ClCompile Include="src\levels\generation\BranchedCampaign.cpp" />
+    <ClCompile Include="src\levels\generation\Expedition.cpp" />
+    <ClCompile Include="src\levels\generation\WholeCampaign.cpp" />
     <ClCompile Include="src\levels\Level.cpp" />
-    <ClCompile Include="src\levels\ScenePlan.cpp" />
+    <ClCompile Include="src\levels\rooms\CampaignRooms.cpp" />
+    <ClCompile Include="src\levels\rooms\RoomArchitecture.cpp" />
+    <ClCompile Include="src\levels\rooms\Storeys.cpp" />
+    <ClCompile Include="src\levels\rooms\Portals.cpp" />
+    <ClCompile Include="src\levels\rooms\RoomFacades.cpp" />
+    <ClCompile Include="src\levels\rooms\RoomInteriors.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\physics\ContactWorld.cpp" />
-    <ClCompile Include="src\platform\RattleLink.cpp" />
-    <ClCompile Include="src\platform\windows\RattleWorker.cpp" />
     <ClCompile Include="src\platform\windows\Window.cpp" />
     <ClCompile Include="src\render\Bvh.cpp" />
     <ClCompile Include="src\render\Hud.cpp" />
@@ -154,9 +185,9 @@ if errorlevel 1 exit /b 1
     <ClCompile Include="src\storage\Records.cpp" />
     <ClCompile Include="src\storage\Checkpoint.cpp" />
     <ClCompile Include="src\world\Builder.cpp" />
-    <ClCompile Include="src\world\Machinery.cpp" />
+    <ClCompile Include="src\world\DetailFrame.cpp" />
+    <ClCompile Include="src\world\Kit.cpp" />
     <ClCompile Include="src\world\Scene.cpp" />
-    <ClCompile Include="src\world\SceneryMotion.cpp" />
     <ClCompile Include="tests\CampaignCheck.cpp" />
     <ClCompile Include="third_party\stb_vorbis.c">
       <CompileAs>CompileAsC</CompileAs>
@@ -209,20 +240,32 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\game\Simulation.h" />
     <ClInclude Include="src\game\Station.h" />
     <ClInclude Include="src\game\WaterInteraction.h" />
+    <ClInclude Include="src\levels\authored\ArchivePopulation.h" />
+    <ClInclude Include="src\levels\authored\BasePopulation.h" />
+    <ClInclude Include="src\levels\authored\CitadelPopulation.h" />
+    <ClInclude Include="src\levels\authored\FloorPlan.h" />
+    <ClInclude Include="src\levels\authored\FoundryPopulation.h" />
+    <ClInclude Include="src\levels\authored\GlacierPopulation.h" />
+    <ClInclude Include="src\levels\authored\InfernoPopulation.h" />
+    <ClInclude Include="src\levels\authored\OrbitalPopulation.h" />
+    <ClInclude Include="src\levels\authored\ReservoirPopulation.h" />
+    <ClInclude Include="src\levels\authored\Rooms.h" />
+    <ClInclude Include="src\levels\authored\SceneryMotion.h" />
+    <ClInclude Include="src\levels\authored\TemplePopulation.h" />
     <ClInclude Include="src\levels\BuildLevel.h" />
-    <ClInclude Include="src\levels\Campaign.h" />
+    <ClInclude Include="src\levels\generation\CampaignPlan.h" />
     <ClInclude Include="src\levels\Level.h" />
     <ClInclude Include="src\levels\LevelId.h" />
     <ClInclude Include="src\levels\LevelThemes.h" />
     <ClInclude Include="src\levels\Objectives.h" />
     <ClInclude Include="src\levels\Population.h" />
-    <ClInclude Include="src\levels\ScenePlan.h" />
+    <ClInclude Include="src\levels\PopulationTypes.h" />
     <ClInclude Include="src\levels\Terminal.h" />
+    <ClInclude Include="src\levels\rooms\CampaignRooms.h" />
+    <ClInclude Include="src\levels\rooms\RoomArchitecture.h" />
     <ClInclude Include="src\physics\ContactBody.h" />
     <ClInclude Include="src\physics\ContactWorld.h" />
     <ClInclude Include="src\platform\Input.h" />
-    <ClInclude Include="src\platform\RattleLink.h" />
-    <ClInclude Include="src\platform\windows\RattleWorker.h" />
     <ClInclude Include="src\platform\windows\Window.h" />
     <ClInclude Include="src\render\Bvh.h" />
     <ClInclude Include="src\render\Hud.h" />
@@ -233,9 +276,10 @@ if errorlevel 1 exit /b 1
     <ClInclude Include="src\render\vulkan\VulkanContext.h" />
     <ClInclude Include="src\storage\Records.h" />
     <ClInclude Include="src\storage\Checkpoint.h" />
+    <ClInclude Include="src\storage\Profile.h" />
     <ClInclude Include="src\world\Builder.h" />
+    <ClInclude Include="src\world\DetailFrame.h" />
     <ClInclude Include="src\world\Scene.h" />
-    <ClInclude Include="src\world\SceneryMotion.h" />
     <ClInclude Include="tests\CampaignCheck.h" />
     <ClInclude Include="shaders\lettering.h" />
     <ClInclude Include="shaders\shared.h" />

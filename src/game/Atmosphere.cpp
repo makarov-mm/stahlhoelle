@@ -7,7 +7,9 @@ bool Station::breachPod(Scene &scene, unsigned index, bool forceBreak) {
     if (index >= scene.pods.size() || index >= Scene::kMaxPods || (openPods_ & (1ull << index)))
         return false;
     const auto &pod = scene.pods[index];
-    if (!garrison_.releaseSpecimen(scene, index, combat) && !forceBreak)
+    const bool released =
+        garrison_.releaseSpecimen(scene, pod.room, pod.centre, pod.forward, pod.landing, pod.mature, combat);
+    if (!released && !forceBreak)
         return false;
     scene.openPods = openPods_ |= (1ull << index);
     ++scene.revision;

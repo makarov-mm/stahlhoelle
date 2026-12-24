@@ -1,61 +1,42 @@
 #pragma once
-#include "levels/Level.h"
+#include "levels/authored/ArchivePopulation.h"
+#include "levels/authored/BasePopulation.h"
+#include "levels/authored/CitadelPopulation.h"
+#include "levels/authored/FoundryPopulation.h"
+#include "levels/authored/GlacierPopulation.h"
+#include "levels/authored/InfernoPopulation.h"
+#include "levels/authored/OrbitalPopulation.h"
+#include "levels/authored/ReservoirPopulation.h"
+#include "levels/authored/TemplePopulation.h"
 
-enum class Kind {
-    Enforcer,
-    Dog,
-    Grunt,
-    Knight,
-    Ogre,
-    Fiend,
-    HellKnight,
-    Shambler,
-    Shalrath,
-    Scrag,
-    Zombie,
-    Tarspawn,
-    Rotfish,
-    Chthon,
-    OldOne,
-    Count
-};
+#include <algorithm>
+namespace population {
+template <class T, std::size_t... N> consteval auto combine(const std::array<T, N> &...parts) {
+    std::array<T, (N + ...)> result{};
+    auto end = result.begin();
+    ((end = std::ranges::copy(parts, end).out), ...);
+    return result;
+}
+} // namespace population
+inline constexpr auto authoredSpawns =
+    population::combine(population::base::spawns, population::foundry::spawns, population::temple::spawns,
+                        population::glacier::spawns, population::orbital::spawns, population::inferno::spawns,
+                        population::reservoir::spawns, population::archive::spawns, population::citadel::spawns);
+inline constexpr auto authoredPickups =
+    population::combine(population::base::pickups, population::foundry::pickups, population::temple::pickups,
+                        population::glacier::pickups, population::orbital::pickups, population::inferno::pickups,
+                        population::reservoir::pickups, population::archive::pickups, population::citadel::pickups);
 
-struct Spawn {
-    Kind kind;
-    Vec3 post, beat;
-    bool portalGuard{};
-    bool crawler{};
-};
-
-enum class Item {
-    Shotgun,
-    Health,
-    Shells,
-    Nails,
-    Rockets,
-    Cells,
-    Armour,
-    SuperShotgun,
-    Nailgun,
-    SuperNailgun,
-    GrenadeLauncher,
-    RocketLauncher,
-    Thunderbolt,
-    Ward,
-    Keycard,
-    Count
-};
-
-struct Pickup {
-    Item item;
-    Vec3 at; // on the floor
-};
-
-// The numbers of enemies and items are the same in every campaign.
-inline constexpr std::size_t enemyCount = 1020, pickupCount = 362;
-inline std::vector<Spawn> spawns(enemyCount);
-inline std::vector<Pickup> pickups(pickupCount);
-
-inline std::vector<int> spawnRooms(enemyCount);
-inline std::array<int, pickupCount> pickupRooms{};
+inline constexpr std::size_t originalRosterSize = authoredSpawns.size() + sector::authoredCount + kLevels;
+constexpr std::size_t rosterSize(LayoutVersion version) {
+    return originalRosterSize * (version >= LayoutVersion::Strongholds ? 2 : 1);
+}
+inline std::vector<Spawn> spawns(originalRosterSize);
+inline std::array<std::vector<Vec3>, sector::count> plannedPickupSites;
+inline std::vector<Spawn> plannedPatrols; // pre-furnishing positions for repeatable scene builds
+inline constexpr int suppliesPerRoom = 4;
+inline constexpr auto pickupCapacity = authoredPickups.size() + (suppliesPerRoom + 2) * sector::authoredCount;
+inline std::vector<Pickup> pickups(pickupCapacity);
+inline std::vector<int> spawnRooms(originalRosterSize);
 inline std::array<std::vector<std::size_t>, kLevels> levelPatrols;
+inline std::array<int, pickupCapacity> pickupRooms{};

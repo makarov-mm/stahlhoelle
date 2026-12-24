@@ -31,7 +31,7 @@ struct RenderScene {
         int room;
         float time, rotorAngle, machineTime, cableAngle;
         Vec3 playerEye;
-        std::array<float, doorCount> doors;
+        std::array<float, doorCapacity> doors;
         bool operator==(const PoseInputs &) const = default;
     };
 

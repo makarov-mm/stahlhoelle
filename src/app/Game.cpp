@@ -16,10 +16,8 @@
 #include "game/Station.h"
 #include "game/WaterInteraction.h"
 #include "levels/BuildLevel.h"
-#include "levels/Campaign.h"
 #include "levels/LevelThemes.h"
 #include "levels/Objectives.h"
-#include "platform/windows/RattleWorker.h"
 #include "storage/Checkpoint.h"
 #include "storage/Records.h"
 #include "storage/SaveSlots.h"
@@ -66,7 +64,6 @@ constexpr unsigned kProbeFrames = 240;
 } // namespace
 
 void run(const Options &opt) {
-    rattle::connect(rattle::startWorker(resourceDirectory()));
     if (opt.checkDeathmatch || opt.checkCampaign) {
         const unsigned seed = opt.seed.value_or(kScriptedSeed);
         if (opt.checkDeathmatch)
@@ -195,13 +192,14 @@ void run(const Options &opt) {
         window.endProgress();
         last = Clock::now(); // Loading is outside the challenge clock.
     };
-    const auto buildWorld = [&](unsigned seed, Difficulty skill, int arenaLevel = -1, int level = 0,
+    const auto buildWorld = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls = {},
+                                LayoutVersion format = kLatestLayout, int arenaLevel = -1, int level = 0,
                                 std::optional<Vec3> resume = {}) {
         render.reset();
         scene = Scene{};
         if (opt.benchmark)
             benchmark.emplace();
-        generateCampaign(seed, skill);
+        generateCampaign(seed, skill, rolls, format);
         if (resume)
             level = sectors[sectorAt(*resume)].level;
         if (std::ranges::any_of(opt.cameras,
@@ -220,8 +218,8 @@ void run(const Options &opt) {
         loadLevelView(scene, assetRoot, levelProgress, smoothCharactersLoaded, {level, &assets});
         finishWorld();
     };
-    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal, -1,
-               opt.captureLevel);
+    buildWorld(opt.seed.value_or(capture ? kScriptedSeed : std::random_device{}()), Difficulty::Normal, {},
+               kLatestLayout, -1, opt.captureLevel);
     bool freshPreview = true;
     Sound sound(!capture, resourceDirectory() / "assets");
     sound.setVolumes(settings.sfxGain(), settings.musicGain());
@@ -255,9 +253,9 @@ void run(const Options &opt) {
     std::optional<Checkpoint> checkpoint;
     bool saveWarning = false; // a failed write is reported once, not every 15 seconds
     bool settingsSaveFailed = false;
-    const Checkpoint::Rebuild rebuild = [&](unsigned seed, Difficulty skill, Vec3 feet) {
-        buildWorld(seed, skill, -1, 0, feet);
-    };
+    const Checkpoint::Rebuild rebuild = [&](unsigned seed, Difficulty skill, std::span<const unsigned> rolls,
+                                            LayoutVersion format,
+                                            Vec3 feet) { buildWorld(seed, skill, rolls, format, -1, 0, feet); };
     Controls bindings;
     SaveSlots slots;
     if (!capture) {
@@ -430,7 +428,7 @@ void run(const Options &opt) {
             if (type == GameType::Daily)
                 level = Challenge::dailyLevel(seed);
             if (run.arena() || !freshPreview || type == GameType::Daily || level != scene.loadedLevel)
-                buildWorld(seed, Difficulty::Normal, run.arena() ? level : -1, level);
+                buildWorld(seed, Difficulty::Normal, {}, kLatestLayout, run.arena() ? level : -1, level);
             else
                 run.seed = campaignSeed;
             freshPreview = false;

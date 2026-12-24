@@ -22,7 +22,7 @@ struct Scene;
 
 class Station {
   public:
-    std::array<float, doorCount> lift{}; // how far each door has risen
+    std::array<float, doorCapacity> lift{}; // how far each door has risen
     SectorSet visited = 1;                  // one bit per sector
     Loadout loadout;
     // Transient challenge rules never enter campaign snapshots.
@@ -129,13 +129,13 @@ class Station {
     void explode(Scene &scene, Vec3 centre, float radius, float damage, float share = 1, int owner = -1);
     void fly(Scene &scene, float dt);
 
-    std::array<bool, doorCount> opening_{};
-    std::array<float, doorCount> phase_{}; // 0 shut .. 1 open
+    std::array<bool, doorCapacity> opening_{};
+    std::array<float, doorCapacity> phase_{}; // 0 shut .. 1 open
     Garrison garrison_;
     Props props_;
     Effects effects_;
-    std::array<bool, pickupCount> taken_{};
-    std::array<int, pickupCount> remaining_{}; // rounds left in a partly collected ammunition box
+    std::array<bool, pickupCapacity> taken_{};
+    std::array<int, pickupCapacity> remaining_{}; // rounds left in a partly collected ammunition box
     std::array<Flash, 6> flashes_{};
     std::array<Missile, kRockets> missiles_{};
     std::array<Pack, kPacks> packs_{};

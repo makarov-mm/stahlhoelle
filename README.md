@@ -22,9 +22,7 @@ Each run starts at familiar entrances but changes the routes between them. Switc
 
 ## Building and running
 
-The game is written in C++. It leaves the campaigns, the construction of the levels and the behaviour of the enemies to a worker in [Rattle](https://github.com/anthropics/rattle), a verified Rust-like language. Rattle targets only x86-64 Linux, so the worker runs in WSL 2. The game starts it and can't run without it.
-
-### Game
+The game generates campaigns, builds levels and runs enemy AI in C++ on Windows.
 
 Install Visual Studio 2026 with Desktop development with C++, the v145 toolset and the Windows SDK. Install the Vulkan SDK and set `VULKAN_SDK` to its root. The project selects the latest C++ language mode supported by the installed compiler.
 
@@ -36,29 +34,19 @@ msbuild .\Stahlhoelle.slnx /m /p:Configuration=Release /p:Platform=x64
 
 The build compiles and validates nine SPIR-V shaders and copies the assets.
 
-### Worker
-
-Set up WSL 2 and Rattle as [rattle/README.md](rattle/README.md#build) describes. Then build the worker, which goes to `bin/Release` beside the game:
-
-```powershell
-wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh
-.\bin\Release\Stahlhoelle.exe
-```
-
-Playing requires Windows x64, WSL 2 with a distribution named Ubuntu-24.04 and a Vulkan 1.1+ GPU. GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer. Use the [release check](#release-check) to package a verified set of files including the asset licences.
+Run **bin/Release/Stahlhoelle.exe** after the build finishes. Playing requires Windows x64 and a Vulkan 1.1+ GPU. GPUs without hardware ray tracing (or with a failing RT driver) automatically use the software BVH compute ray tracer. Use the [release check](#release-check) to package a verified set of files including the asset licences.
 
 ### CMake
 
-CMake 3.26 or newer builds the same game in a directory of its own. The game's checks need the worker there too.
+CMake 3.26 or newer builds the same game in a directory of its own.
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
-wsl.exe -d Ubuntu-24.04 --exec bash rattle/build.sh build/bin/Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-CTest runs the campaign and deathmatch checks, which need no window or GPU. When Python 3.9+ is available, it also checks the deployed asset inventory. The [CI workflow](.github/workflows/build.yml) builds Release on pushes, pull requests and manual dispatch. It checks only the assets, since it has no worker.
+CTest runs the campaign and deathmatch checks, which need no window or GPU. When Python 3.9+ is available, it also checks the deployed asset inventory. The [CI workflow](.github/workflows/build.yml) builds Release on pushes, pull requests and manual dispatch. It runs all three checks.
 
 ## Playing
 
@@ -127,7 +115,7 @@ Suspended lights at the entrances flicker and can be broken. Their state and bre
 
 The 3D corner map and Tab overview render the current floor solidly while showing adjacent floors above and below as faint translucent 3D layers. After you enter a key room, an amber highlight and a 3D key marker remain until you collect the key. An amber halo marks keys and cards in the world. Medical cases carry a turquoise pulse trace.
 
-The game saves on sector changes, at 15-second intervals and on normal exit. A save records the campaign's seed and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading generates the campaign again from its seed before applying the snapshot. Only saves of the current version 24 can be loaded. An older one counts as unreadable, and the game keeps it until you confirm a new campaign in its slot. Saves and their previous backup live in `%LOCALAPPDATA%\Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to use a separate profile.
+The game saves on sector changes, at 15-second intervals and on normal exit. A save records the campaign's seed and difficulty, actor positions and AI, projectiles, inventory, partial ammo boxes, doors, platforms, loose and broken props, particle effects and the player. Loading rebuilds the campaign from its seed and recorded random choices. New saves use format 26. Formats 7–23 are supported. Formats 24 and 25 use a different generator and cannot be loaded. The game keeps unreadable saves until you confirm a new campaign in the same slot. Saves and their previous backup live in `%LOCALAPPDATA%\Stahlhoelle`. Set `STAHLHOELLE_SAVE_DIR` to use a separate profile.
 
 ## Checking a build
 
@@ -149,7 +137,7 @@ Check the campaign and a deathmatch without opening a window, or capture a level
 
 The west gallery of the first hall has three observation bays. From the starting bridge, turn left for the incubators, then follow the gallery towards the turbine to see the autopsy room and the Observer.
 
-Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [exhibits.rs](rattle/stahl/src/exhibits.rs).
+Each later level has a scene in its arrival hall. Turn around at the spawn point to see it, except in the Reservoir, where the flooded hatch is on your left. These scenes occupy closed recesses outside the playable floor. Their geometry lives in [EntranceScenes.cpp](src/levels/authored/EntranceScenes.cpp).
 
 [SceneryMotion.cpp](src/world/SceneryMotion.cpp) animates the exhibits on the renderer's clock. The Observer tracks the player's eye position. Photo mode freezes the exhibits, so moving the free camera leaves the gaze and the poses unchanged. The moving parts have no collision shapes or gameplay triggers.
 
@@ -176,11 +164,10 @@ The campaign check uses the built level geometry and navigation grid. It checks 
 ## Code and assets
 
 - [src/main.cpp](src/main.cpp) handles platform startup. [src/app/](src/app/) contains the session, fixed-step loop, command line, settings, movement, feedback and photo mode. [src/ui/](src/ui/) prepares the menu pages and gameplay HUD. [src/storage/](src/storage/) handles campaign checkpoints.
-- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [Campaign.cpp](src/levels/Campaign.cpp) reads the campaign that the worker has generated, and [ScenePlan.cpp](src/levels/ScenePlan.cpp) the parts of its levels. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
+- [src/levels/BuildLevel.cpp](src/levels/BuildLevel.cpp) assembles the playable scene. [Generation](src/levels/generation/) lays out the campaign. [Room builders](src/levels/rooms/) add architecture, furniture and portals. Level order, themes and objectives live in [LevelId.h](src/levels/LevelId.h), [LevelThemes.h](src/levels/LevelThemes.h) and [Objectives.h](src/levels/Objectives.h).
 - [src/core/](src/core/) provides vectors, camera math and parallel loops. [src/world/](src/world/) contains the scene, the geometry builder and the motion of machines and exhibits. [src/physics/](src/physics/) resolves collisions for crates and barrels.
-- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) keeps the state of the enemies, whom the worker moves, and the navigation grid. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
-- [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling and the connection to the worker.
-- [rattle/](rattle/) contains the worker. [Its README](rattle/README.md) describes the code, the messages and what is proved.
+- [src/game/](src/game/) runs the 120 Hz simulation, including player movement, combat and effects. [game/ai/](src/game/ai/) runs enemy behaviour and pathfinding. [game/modes/](src/game/modes/) handles field objectives and rewards. A fixed pool holds the last 64 stains and footprints. Marks attached to props follow their motion.
+- [src/assets/](src/assets/) prepares models, animation frames, skins and wall panels. [src/audio/](src/audio/) plays sound and music. [src/platform/](src/platform/) contains input and window handling.
 - [src/render/](src/render/) prepares the scene, the software BVH and the HUD for the [Vulkan renderer](src/render/vulkan/). It uses [shaders/](shaders/) for Live RT and accumulating Path Trace. Live RT samples bounced light and lit haze with blue noise at one ray per pixel each. [light.comp](shaders/light.comp) gathers the samples over time and smooths them along the surfaces. [glow.comp](shaders/glow.comp) makes the glow around lamps and adapts the exposure. Animation frames share meshes across actors. Weapons and pickups blend between key frames with tensioned cubic splines. MDL meshes are de-quantized and subdivided into watertight curved PN-triangles, while skins and wall panels are upscaled with a perceptual directional filter, bilateral de-banding and multi-scale cubic B-spline normal relief alongside 3D procedural surface relief on concrete, metal decks and tiles. See [Model.cpp](src/assets/Model.cpp), [Skin.cpp](src/assets/Skin.cpp), [hit.glsl](shaders/hit.glsl) and [surfaces.glsl](shaders/surfaces.glsl).
 - Characters are skinned models with a physically based material: colour, relief, roughness, metalness, openness and glow, with mip levels. The ray generation shader passes the width of the ray to [hit.glsl](shaders/hit.glsl), which picks the level. [CharacterModel.cpp](src/assets/CharacterModel.cpp) reads the format and poses the mesh. [tools/forge](tools/forge/) makes the models from code: it meshes signed distance fields, simplifies and unwraps them, bakes the skin and computes 30 poses a second. The commands to build and run it are in its [CMakeLists.txt](tools/forge/CMakeLists.txt). After a new build of the models, update their digests in the [inventory](docs/asset-sources.csv).
 - Nine portal tones are synthesized on load. The indexed model palette and thirteen recorded scenery loops have [generators](tools/). LibreQuake supplies six wall panels, 111 recorded effects and ten music tracks. The [licence notices](assets/NOTICES.txt) and [asset inventory](docs/asset-sources.csv) identify the sources and terms.
@@ -193,4 +180,4 @@ Use Python 3.9 or later. No extra Python packages are needed for verification.
 python tools/release.py --build bin/Release --zip bin/Stahlhoelle-Windows-x64.zip
 ```
 
-The check compares source and deployed files to the inventory, then writes a new archive containing the executable, the worker with its licence, nine shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.
+The check compares source and deployed files to the inventory, then writes a new archive containing the executable, nine shaders and the verified assets. Choose an unused archive name. Run `python tools/release.py` for a source-only check. Review [distribution notes](docs/rights.md) before publishing.

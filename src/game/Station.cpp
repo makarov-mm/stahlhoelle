@@ -54,9 +54,9 @@ DoorSet Station::openDoors() const {
 DoorSet Station::lockedDoors() const {
     DoorSet mask;
     if (match) return mask;
-    for (std::size_t level = 0; level < objectives.size(); ++level)
+    for (std::size_t level = 0; level < kLocks.size(); ++level)
         if (!((loadout.keys >> level) & 1u))
-            mask.set(objectives[level].lock);
+            mask |= kLocks[level].doors;
     return mask;
 }
 
@@ -205,7 +205,7 @@ void Station::collect(Scene &scene, Vec3 feet) {
                 break;
             case Item::Keycard:
                 loadout.keys |= 1u << level();
-                notify(kKeyFound);
+                notify(kLocks[static_cast<std::size_t>(level())].found);
                 break;
             case Item::Count:
                 break;
@@ -263,7 +263,7 @@ void Station::explode(Scene &scene, Vec3 centre, float radius, float damage, flo
                 match->damage(*this, id, owner, damage * part * (owner == id ? share : 1.f), centre);
         }
     } else {
-        garrison_.blast(scene, centre, radius, damage, combat);
+        garrison_.blast(centre, radius, damage, combat);
         if (owner == 0 && !combat.blastWounds.empty())
             credit(!combat.falls.empty());
     }
@@ -545,25 +545,28 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         effects_.tick(scene, dt);
         effects_.track(scene, feet, walked, dt);
         if (!match) collect(scene, feet);
-        // The molten metal burns whoever stands in it.
+        // Lava burns whoever stands in it.
         scald_ = std::max(0.f, scald_ - dt);
-        const Box &bed = scene.casting.channel;
-        if (scald_ <= 0 && scene.casting.depth > .38f && feet.x > bed.lo.x && feet.x < bed.hi.x && feet.z > bed.lo.z &&
-            feet.z < bed.hi.z && feet.y < bed.hi.y) {
+        const auto inHotMetal = [&](const Box &pool) {
+            return feet.x > pool.lo.x && feet.x < pool.hi.x && feet.z > pool.lo.z && feet.z < pool.hi.z &&
+                   feet.y < pool.hi.y;
+        };
+        if (scald_ <= 0 && (std::ranges::any_of(scene.lava, inHotMetal) ||
+                            (scene.casting.depth > .38f && inHotMetal(scene.casting.channel)))) {
             hurt(kLavaBurn);
             combat.scalded = true;
             scald_ = kLavaEvery;
         }
         if (scald_ <= 0) {
             const int room = sectorAt(feet);
-            for (const auto &rotor : scene.rotors)
+            for (const auto &rotor : scene.machines)
                 if (rotor.room == room && rotor.touches(feet, elapsed)) {
                     hurt(12.f, rotor.pose(elapsed).origin);
                     scald_ = .60f;
                     break;
                 }
         }
-        if (const Vec3 d = feet - objectives[static_cast<std::size_t>(level())].portal;
+        if (const Vec3 d = feet - kGoals[static_cast<std::size_t>(level())];
             !match && !waves && !fieldMission && std::hypot(d.x, d.z) < kPortalRadius && std::abs(d.y) < 1.5f) {
             if (portalReady() && !dead) {
                 complete = true;
@@ -610,7 +613,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     garrison_.glow(scene.flashes);
     scene.machineTime = elapsed;
     const int room = sectorAt(feet);
-    for (const auto &rotor : scene.rotors) {
+    for (const auto &rotor : scene.machines) {
         if (scene.flashes.size() >= gpu::kFlashes)
             break;
         if (rotor.room == room) {
@@ -629,7 +632,7 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
         const bool player = std::abs(feet.y - doors[i].base) < kStorey && doors[i].distance(feet) < within;
         const bool locked = locks.test(i);
         if (player && locked && !opening_[i] && messageLife_ <= 0) {
-            notify(kKeyMissing[static_cast<std::size_t>(level())]);
+            notify(kLocks[static_cast<std::size_t>(level())].missing);
             refused = static_cast<int>(i);
         }
         opening_[i] = waves   ? false
@@ -643,21 +646,13 @@ void Station::tick(Scene &scene, Vec3 feet, float dt) {
     }
 }
 
-unsigned Station::startWave(Scene &scene, Vec3 player, int stage, unsigned number, bool rush) {
-    waves = true;
-    missiles_ = {};
-    protection = 2.f;
-    message.clear();
-    return garrison_.wave(scene, player, stage, number, rush);
-}
-
 bool portalOpen(int stage, unsigned keys, const Garrison &garrison) {
     return (keys & (1u << stage)) && !garrison.guardsLeft(stage);
 }
 
 bool Station::portalReady() const {
     return !waves && !fieldMission && !match &&
-           (level() != levels::Foundry || pourProgress >= 1.f) &&
+           (level() != levels::Foundry || currentLayout < LayoutVersion::CastHouse || pourProgress >= 1.f) &&
            portalOpen(level(), loadout.keys, garrison_);
 }
 
@@ -847,7 +842,7 @@ float Station::shot(Scene &scene, Vec3 eye, Vec3 direction, float damage, float 
         }
     }
     if (!match && reach > 2.f)
-        garrison_.reactToShot(scene, eye, direction, enemy, combat);
+        garrison_.reactToShot(scene, eye, direction, enemy);
     if (enemy < limit) {
         WoundFluid fluid = WoundFluid::Blood;
         if (match)

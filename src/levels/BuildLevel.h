@@ -17,7 +17,7 @@ struct LevelView {
 [[nodiscard]] Scene buildBase(const std::filesystem::path &assets, const std::function<void(float)> &progress = {},
                               int arenaLevel = -1, bool smoothCharacters = true, LevelView view = {});
 
-// Replace only the resources that depend on the loaded level. Placements, physical bodies, doors
-// and all other mutable world state keep their indices.
+// Replace only the resources derived from the current layout. Existing saves, placements,
+// physical bodies, doors and all other mutable world state keep their indices.
 void loadLevelView(Scene &scene, const std::filesystem::path &assets, const std::function<void(float)> &progress,
                    bool smoothCharacters, LevelView view);

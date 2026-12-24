@@ -31,7 +31,7 @@ struct FrameState {
     float rotorAngle{}; // turbine
     Vec3 playerEye{}; // target for scenery, independent of the free camera
     int room{}; // sector of the camera
-    std::array<float, doorCount> lift{};
+    std::array<float, doorCapacity> lift{};
     DoorSet openDoors{}; // Station::openDoors
     SectorSet visited{}; // Station::visited
     DoorSet lockedDoors{}; // Station::lockedDoors

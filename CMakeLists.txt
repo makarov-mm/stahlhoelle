@@ -17,6 +17,8 @@ target_include_directories(Stahlhoelle PRIVATE src "${CMAKE_CURRENT_SOURCE_DIR}"
 target_link_libraries(Stahlhoelle PRIVATE Vulkan::Vulkan windowscodecs winmm xinput9_1_0 shell32 ole32 uuid)
 target_compile_definitions(Stahlhoelle PRIVATE UNICODE _UNICODE)
 if(MSVC)
+    # Campaign checks build several complete simulation snapshots on the main thread.
+    target_link_options(Stahlhoelle PRIVATE /STACK:8388608)
     set_property(TARGET Stahlhoelle PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_compile_options(Stahlhoelle PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>" "$<$<COMPILE_LANGUAGE:CXX>:/std:c++latest;/W4>")
     if(CMAKE_GENERATOR MATCHES "^Visual Studio")
@@ -69,7 +71,6 @@ add_dependencies(Stahlhoelle game_shaders game_assets)
 
 include(CTest)
 if(BUILD_TESTING)
-    # Both checks need the Rattle worker beside the game: bash rattle/build.sh build/bin/Release
     add_test(NAME campaign COMMAND Stahlhoelle --check-campaign)
     add_test(NAME deathmatch COMMAND Stahlhoelle --check-deathmatch)
     find_package(Python3 3.9 QUIET COMPONENTS Interpreter)

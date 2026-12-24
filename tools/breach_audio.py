@@ -162,7 +162,7 @@ def synth_mutant_voice(
     rise = np.clip(u / 0.24, 0.0, 1.0)
     fall = np.clip((u - 0.24) / 0.76, 0.0, 1.0)
     f0 = np.where(u < 0.24, f_start + (f_peak - f_start) * (rise ** 0.75), f_peak + (f_end - f_peak) * (fall ** 1.10))
-    # Coarse vocal-cord rumble & wet throat rattle
+    # Coarse vocal-cord rumble & wet throat rasp
     f0 *= 1.0 + 0.055 * np.sin(math.tau * rasp_hz * t) + 0.028 * np.sin(math.tau * (rasp_hz * 2.13) * t)
 
     phase0 = np.cumsum(math.tau * f0 / RATE)

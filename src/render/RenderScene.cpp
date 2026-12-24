@@ -186,13 +186,13 @@ std::vector<InstancePose> RenderScene::visibleInstances(const FrameState &state)
                             {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
             break;
         }
-        case Motion::SpikeRotor:
+        case Motion::Machine:
         case Motion::Decoration: {
             if (part.motion == Motion::Decoration && (level_.decorations[part.motionIndex].podMask & level_.openPods))
                 continue;
             const auto pose = part.motion == Motion::Decoration
                                   ? level_.decorations[part.motionIndex].pose(state.time, state.playerEye)
-                                  : level_.rotors[part.motionIndex].pose(level_.machineTime);
+                                  : level_.machines[part.motionIndex].pose(level_.machineTime);
             e.transform = {{{pose.x.x, pose.y.x, pose.z.x, pose.origin.x},
                             {pose.x.y, pose.y.y, pose.z.y, pose.origin.y},
                             {pose.x.z, pose.y.z, pose.z.z, pose.origin.z}}};
